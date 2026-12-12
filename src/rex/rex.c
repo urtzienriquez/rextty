@@ -1,0 +1,447 @@
+
+
+// API revisions this client speaks (checked against the server's in welcome)
+#define API_MIN 20
+#define API_MAX 40
+
+// the Rex server's socket path; -1 (fail) when it doesn't fit (a path cut short would name another socket)
+static s32 rex_default_socket(char *out, u64 n)
+{
+    const char *s = getenv("REX_SOCKET");
+    const char *rt = getenv("REX_RUNTIME_DIR");
+    s32 len;
+    if (s && *s)
+    {
+        len = snprintf(out, n, "%s", strncmp(s, "unix://", 7) ? s : s + 7);
+    }
+    else if (rt && rt[0] == '/')
+    {
+        len = snprintf(out, n, "%s/server.sock", rt);
+    }
+    else
+    {
+        len = snprintf(out, n, "/run/user/%u/rex/server.sock", (u32)getuid());
+    }
+    if (len < 0 || (u64)len >= n)
+    {
+        fail("the Rex socket path is too long");
+        return -1;
+    }
+    return 0;
+}
+
+#ifndef REX_UNIT_SOCKET
+#define REX_UNIT_SOCKET "/run/user/%u/rex/server.sock"
+#endif
+
+// someone accepts connections on this Unix socket
+static bool rex_answers(const char *sock)
+{
+    bool had_error = error_message()[0] != 0;
+    s32 fd = websocket_connect_unix(sock);
+    if (fd < 0)
+    {
+        if (!had_error)
+        {
+            clear_error(); // (no answer is the answer: an error waiting from before stays)
+        }
+        return false;
+    }
+    close(fd);
+    return true;
+}
+
+// run a program quietly; its exit status (-1 if it couldn't run)
+static s32 rex_run_quiet(char *const argv[])
+{
+    pid_t pid = fork();
+    if (pid < 0)
+    {
+        return -1;
+    }
+    if (pid == 0)
+    {
+        process_exec_quiet((const char *const *)argv); // (a server it starts outlives us, outside our terminal)
+    }
+    s32 st;
+    while (waitpid(pid, &st, 0) < 0)
+    {
+        if (errno != EINTR)
+        {
+            return -1;
+        }
+    }
+    return WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+static bool rex_ensure_server(const char *sock)
+{
+    char def[108];
+    if (getenv("REX_SOCKET") && *getenv("REX_SOCKET"))
+    {
+        return rex_answers(sock); // (someone else's server: as given)
+    }
+    if (rex_default_socket(def, sizeof def) || strcmp(sock, def) || rex_answers(sock))
+    {
+        return rex_answers(sock);
+    }
+    // Nobody answers. Usually systemd's rex.socket lost its socket file to a server started
+    // outside it (which removed the file when it stopped): restarting the unit makes the file
+    // again, and systemd starts the server on the first connection. Without systemd: rex.
+    char *systemd[] = {"systemctl", "--user", "restart", "rex.socket", NULL};
+    char *rex[] = {"rex", "server", "start", NULL};
+    char unit[108]; // (the socket systemd's rex.socket listens on)
+    snprintf(unit, sizeof unit, REX_UNIT_SOCKET, (u32)getuid());
+    bool via_systemd = !strcmp(sock, unit) && rex_run_quiet(systemd) == 0;
+    if (!via_systemd && rex_run_quiet(rex) != 0)
+    {
+        return false;
+    }
+    for (s32 i = 0; i < 100; i++)
+    { // (up to 10 s)
+        if (rex_answers(sock))
+        {
+            return true;
+        }
+        usleep(100000);
+    }
+    return false;
+}
+
+// wait for one complete message (text) on the control socket
+static Json *rex_receive(Rex *rex, s32 timeout_ms)
+{
+    f64 deadline = time_now_ms() + timeout_ms;
+    for (;;)
+    {
+        s32 op;
+        const u8 *d;
+        u64 len;
+        if (websocket_next(&rex->ws, &op, &d, &len) == 1)
+        {
+            if (op != WS_TEXT)
+            {
+                continue;
+            }
+            Json *j = json_parse((const char *)d, len);
+            if (!j)
+            { // (one bad message doesn't end the wait for the next)
+                LOG("rex: bad JSON: %.200s", (const char *)d);
+                continue;
+            }
+            return j;
+        }
+        if (rex->ws.closed)
+        {
+            return NULL;
+        }
+        s32 left = (s32)(deadline - time_now_ms());
+        if (left <= 0)
+        {
+            return NULL;
+        }
+        struct pollfd pfd = {rex->ws.fd, POLLIN, 0};
+        if (poll(&pfd, 1, left) <= 0)
+        {
+            continue;
+        }
+        if (websocket_read(&rex->ws) < 0)
+        {
+            return NULL;
+        }
+    }
+}
+
+static s32 rex_connect(Rex *rex, const char *sock)
+{
+    *rex = (Rex){0};
+    snprintf(rex->sock, sizeof rex->sock, "%s", sock);
+    if (websocket_connect(&rex->ws, sock, "/api/control", "rex.control.v1"))
+    {
+        return -1;
+    }
+    Buffer hello = {0};
+    buffer_printf(&hello,
+                  "{\"type\":\"hello\",\"api_min_revision\":%d,\"api_revision\":%d,"
+                  "\"client\":{\"kind\":\"app\",\"platform\":\"linux\",\"name\":\"rextty\",\"version\":\"0.1.0\"}}",
+                  API_MIN, API_MAX);
+    websocket_send(&rex->ws, WS_TEXT, hello.p, hello.len);
+    buffer_free(&hello);
+    Json *w = rex_receive(rex, 5000);
+    if (!w || strcmp(json_get_str(w, "type", ""), "welcome") != 0)
+    {
+        if (rex->ws.closed && rex->ws.close_reason[0])
+        {
+            fail("the Rex server refused rextty: %s", rex->ws.close_reason);
+        }
+        else
+        {
+            fail("no welcome from the Rex server");
+        }
+        json_free(w);
+        websocket_close(&rex->ws);
+        return -1;
+    }
+    rex->api_revision = (s32)json_get_int(w, "api_revision", 0, 0, INT32_MAX);
+    rex->max_message = (u64)json_get_int(json_get(w, "limits"), "max_message_bytes", 65536, 4096, 1 << 30);
+    snprintf(rex->client_id, sizeof rex->client_id, "%s", json_get_str(json_get(w, "client"), "id", ""));
+    json_free(w);
+    if (rex->api_revision < API_MIN)
+    {
+        fail("the Rex server's API (revision %d) is too old for rextty", rex->api_revision);
+        websocket_close(&rex->ws);
+        return -1;
+    }
+    LOG("rex: connected, api revision %d, client %s", rex->api_revision, rex->client_id);
+    return 0;
+}
+
+static void rex_disconnect(Rex *rex)
+{
+    websocket_close(&rex->ws);
+    for (s32 i = 0; i < rex->pending_count; i++)
+    {
+        RexPending *p = &rex->pending[i];
+        if (p->dropped)
+        {
+            p->dropped(p->context_size ? p->context : p->context_pointer);
+        }
+    }
+    for (s32 i = 0; i < rex->queued_count; i++)
+    {
+        json_free(rex->queued[i]);
+    }
+    arena_release(rex->arena);
+    rex->arena = NULL;
+    rex->pending = NULL;
+    rex->queued = NULL;
+    rex->pending_count = rex->pending_capacity = 0;
+    rex->queued_count = rex->queued_capacity = 0;
+}
+
+static s64 rex_send_request(Rex *rex, const char *method, const char *payload_json)
+{
+    s64 id = ++rex->next_id;
+    Buffer b = {0};
+    buffer_printf(&b, "{\"type\":\"request\",\"id\":\"req-%" PRId64 "\",\"method\":", id);
+    json_quote_str(&b, method);
+    buffer_append_text(&b, ",\"payload\":");
+    buffer_append_text(&b, payload_json && *payload_json ? payload_json : "{}");
+    buffer_append_byte(&b, '}');
+    if (b.len > rex->max_message)
+    {
+        LOG("rex: request %s too large (%" PRIu64 " bytes)", method, b.len);
+        buffer_free(&b);
+        return -1;
+    }
+    s32 r = websocket_send(&rex->ws, WS_TEXT, b.p, b.len);
+    buffer_free(&b);
+    return r ? -1 : id;
+}
+
+static s32 rex_request(Rex *rex, const char *method, const char *payload_json, RexReply cb, RexDropped dropped,
+                       void *context_pointer, const void *context, u64 context_size)
+{
+    if (context_size > REX_CONTEXT_SIZE)
+    {
+        LOG("rex: %s: context too large (%" PRIu64 " bytes)", method, context_size);
+        return -1;
+    }
+    s64 id = rex_send_request(rex, method, payload_json);
+    if (id < 0)
+    {
+        return -1;
+    }
+    if (cb)
+    {
+        if (!rex->arena)
+        {
+            rex->arena = arena_create(64 * 1024);
+        }
+        RexPending *p = arena_array_push(rex->arena, rex->pending, rex->pending_count, rex->pending_capacity);
+        *p = (RexPending){
+            .id = id, .cb = cb, .dropped = dropped, .context_pointer = context_pointer, .context_size = context_size};
+        if (context_size)
+        {
+            memcpy(p->context, context, context_size);
+        }
+    }
+    return 0;
+}
+
+static s32 rex_call(Rex *rex, const char *method, const char *payload_json, RexReply cb, void *context)
+{
+    return rex_request(rex, method, payload_json, cb, NULL, context, NULL, 0);
+}
+
+static s32 rex_call_with(Rex *rex, const char *method, const char *payload_json, RexReply cb, RexDropped dropped,
+                         const void *context, u64 context_size)
+{
+    return rex_request(rex, method, payload_json, cb, dropped, NULL, context, context_size);
+}
+
+static s64 rex_reply_id(const Json *m)
+{
+    const char *s = json_get_str(m, "id", "");
+    return !strncmp(s, "req-", 4) ? strtol(s + 4, NULL, 10) : -1;
+}
+
+static void rex_queue_message(Rex *rex, Json *m)
+{
+    if (!rex->arena)
+    {
+        rex->arena = arena_create(64 * 1024);
+    }
+    *arena_array_push(rex->arena, rex->queued, rex->queued_count, rex->queued_capacity) = m;
+}
+
+// route a message: a reply to its callback, an event to the handler
+static void rex_handle(Rex *rex, Json *m)
+{
+    const char *type = json_get_str(m, "type", "");
+    if (!strcmp(type, "response"))
+    {
+        s64 id = rex_reply_id(m);
+        for (s32 i = 0; i < rex->pending_count; i++)
+        {
+            if (rex->pending[i].id != id)
+            {
+                continue;
+            }
+            RexPending p = rex->pending[i]; // (a copy: the callback may make requests, which move the array)
+            rex->pending[i] = rex->pending[--rex->pending_count];
+            const Json *e = json_get(m, "error");
+            p.cb(p.context_size ? p.context : p.context_pointer, e ? NULL : json_get(m, "payload"), e);
+            break;
+        }
+        json_free(m);
+    }
+    else if (!strcmp(type, "event"))
+    {
+        if (rex->on_event)
+        {
+            rex->on_event(rex->event_context, json_get(m, "payload"));
+        }
+        json_free(m);
+    }
+    else
+    {
+        json_free(m);
+    }
+}
+
+// the queued reply to request id, taken out of the queue (NULL: not there)
+static Json *rex_take_queued_reply(Rex *rex, s64 id)
+{
+    for (s32 i = 0; i < rex->queued_count; i++)
+    {
+        Json *m = rex->queued[i];
+        if (!strcmp(json_get_str(m, "type", ""), "response") && rex_reply_id(m) == id)
+        {
+            memmove(&rex->queued[i], &rex->queued[i + 1], sizeof *rex->queued * (u64)(rex->queued_count - i - 1));
+            rex->queued_count--;
+            return m;
+        }
+    }
+    return NULL;
+}
+
+static Json *rex_call_sync(Rex *rex, const char *method, const char *payload_json, s32 timeout_ms)
+{
+    s64 id = rex_send_request(rex, method, payload_json);
+    if (id < 0)
+    {
+        fail("can't send %s", method);
+        return NULL;
+    }
+    f64 deadline = time_now_ms() + timeout_ms;
+    for (;;)
+    {
+        Json *m = rex_take_queued_reply(rex, id); // (it came while a call inside ours waited)
+        s32 left = (s32)(deadline - time_now_ms());
+        if (!m)
+        {
+            m = left > 0 ? rex_receive(rex, left) : NULL;
+        }
+        if (!m)
+        {
+            fail(rex->ws.closed ? "the Rex server closed the connection" : "%s timed out", method);
+            return NULL;
+        }
+        if (strcmp(json_get_str(m, "type", ""), "response") != 0 || rex_reply_id(m) != id)
+        {
+            rex_queue_message(rex, m); // (not ours: handled after the call)
+            continue;
+        }
+        const Json *e = json_get(m, "error");
+        if (e)
+        {
+            fail("%s", json_get_str(e, "message", json_get_str(e, "code", "error")));
+            json_free(m);
+            return NULL;
+        }
+        // the payload: its tree is the message's, given back when the caller frees it
+        Json *payload = (Json *)json_get(m, "payload");
+        if (!payload)
+        {
+            payload = arena_push_struct(m->arena, Json);
+            payload->type = J_NULL;
+            payload->arena = m->arena;
+        }
+        return payload;
+    }
+}
+
+// the messages already read (a synchronous call can leave some behind it, and
+// poll() won't say so: they aren't in the socket any more)
+static void rex_drain(Rex *rex)
+{
+    s32 op;
+    const u8 *d;
+    u64 len;
+    while (rex->ws.in.len > rex->ws.in_off && websocket_next(&rex->ws, &op, &d, &len) == 1)
+    {
+        Json *m = op == WS_TEXT ? json_parse((const char *)d, len) : NULL;
+        if (m)
+        {
+            rex_queue_message(rex, m); // (after what a synchronous call queued before it: in order)
+        }
+    }
+    rex_dispatch_queued(rex);
+}
+
+static s32 rex_on_readable(Rex *rex)
+{
+    s32 r = websocket_read(&rex->ws);
+    s32 op;
+    const u8 *d;
+    u64 len;
+    while (websocket_next(&rex->ws, &op, &d, &len) == 1)
+    {
+        Json *m = op == WS_TEXT ? json_parse((const char *)d, len) : NULL;
+        if (m)
+        {
+            rex_queue_message(rex, m); // (after what a synchronous call queued before it: in order)
+        }
+    }
+    rex_dispatch_queued(rex);
+    return r < 0 || rex->ws.closed ? -1 : 0;
+}
+
+static void rex_dispatch_queued(Rex *rex)
+{
+    // (handlers may queue more by making synchronous calls: take the list)
+    while (rex->queued_count)
+    {
+        s32 n = rex->queued_count;
+        ArenaTemp scratch = scratch_begin(NULL);
+        Json **q = arena_push_array(scratch.arena, Json *, n);
+        memcpy(q, rex->queued, sizeof *q * (u64)n);
+        rex->queued_count = 0;
+        for (s32 i = 0; i < n; i++)
+        {
+            rex_handle(rex, q[i]);
+        }
+        scratch_end(scratch);
+    }
+}

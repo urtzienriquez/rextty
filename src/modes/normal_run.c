@@ -1,0 +1,394 @@
+// Entering and leaving NORMAL mode, and running its commands.
+
+static void normal_reset_keys(void)
+{
+    normal_state.sequence_count = 0;
+    normal_state.count = 0;
+    normal_state.op = false;
+    normal_state.op_count = 0;
+    normal_state.wait_char = -1;
+}
+
+static void normal_enter(bool by_wheel)
+{
+    Pane *p = pane_focused();
+    if (!p || !p->term)
+    {
+        notify(true, "NORMAL mode: no pane");
+        return;
+    }
+    if (normal_state.on)
+    {
+        return;
+    }
+    normal_binds_default();
+    normal_state.on = true;
+    normal_state.gen = p->gen;
+    normal_state.by_wheel = by_wheel;
+    normal_state.follow = !by_wheel;
+    normal_state.vmode = V_NONE;
+    normal_state.want_x = 0;
+    normal_state.last_find = -1;
+    normal_matches_clear();
+    normal_reset_keys();
+    normal_row_text.valid = false;
+    normal_begin();
+    // start on the terminal's cursor (or the bottom of the screen when it's scrolled away)
+    u16 cx = 0, cy = 0;
+    ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_CURSOR_X, &cx);
+    ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cy);
+    u16 rows = 0;
+    ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_ROWS, &rows);
+    normal_state.cur = (Point){cx, normal_rows - rows + cy};
+    normal_cursor_into_view();
+    normal_state.want_x = normal_state.cur.x;
+    ghostty_terminal_set(normal_term, GHOSTTY_TERMINAL_OPT_SELECTION, NULL);
+    normal_pane->dirty = true;
+    app.bar_dirty = true;
+}
+
+static void normal_exit(void)
+{
+    if (!normal_state.on)
+    {
+        return;
+    }
+    if (normal_state.search_typing)
+    {
+        picker_close();
+    }
+    if (normal_begin())
+    {
+        ghostty_terminal_set(normal_term, GHOSTTY_TERMINAL_OPT_SELECTION, NULL);
+        GhosttyTerminalScrollViewport s = {.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM};
+        ghostty_terminal_scroll_viewport(normal_term, s);
+        normal_pane->dirty = normal_pane->redraw = true;
+    }
+    if (normal_state.search)
+    {
+        ghostty_search_free(normal_state.search);
+    }
+    normal_state.search = NULL;
+    normal_matches_clear();
+    normal_state.on = false;
+    normal_reset_keys();
+    normal_row_text.valid = false;
+    app.bar_dirty = true;
+}
+
+static void normal_pane_gone(Pane *p)
+{
+    if (!normal_state.on || p->gen != normal_state.gen)
+    {
+        return;
+    }
+    normal_state.on = false; // (first: the search prompt's callback mustn't go looking for panes being freed)
+    if (normal_state.search_typing)
+    {
+        picker_close();
+    }
+    if (normal_state.search)
+    {
+        ghostty_search_free(normal_state.search); // (before its terminal goes)
+    }
+    normal_state.search = NULL;
+    normal_matches_clear();
+    normal_reset_keys();
+    app.bar_dirty = true;
+}
+
+static void normal_free(void)
+{
+    if (normal_state.on)
+    {
+        Pane *p = app_pane_by_gen(normal_state.gen);
+        if (p)
+        {
+            normal_pane_gone(p);
+        }
+    }
+    normal_state.on = false;
+    if (normal_state.search)
+    {
+        ghostty_search_free(normal_state.search);
+    }
+    normal_state.search = NULL;
+    normal_matches_clear();
+    normal_binds_free();
+}
+
+// ---------------------------------------------------------------------------
+// running a command
+
+static void normal_moved(void)
+{ // the cursor moved: the view, the selection, the bar
+    normal_show_cursor();
+    if (normal_state.vmode)
+    {
+        normal_update_selection();
+    }
+    app.bar_dirty = true;
+}
+
+static void normal_set_visual(s32 mode)
+{
+    if (normal_state.vmode == mode)
+    {
+        normal_state.vmode = V_NONE; // (v again leaves it, as in Neovim)
+    }
+    else
+    {
+        if (!normal_state.vmode)
+        {
+            normal_state.anchor = normal_state.cur;
+        }
+        normal_state.vmode = mode;
+    }
+    normal_update_selection();
+}
+
+static void normal_run_command(s32 cmd, s32 count, u32 ch)
+{
+    s32 kind = normal_commands[cmd].kind, flags = normal_commands[cmd].flags;
+    if (cmd != A_ESCAPE && cmd != A_TERMINAL)
+    {
+        normal_state.follow = false;
+    }
+    if (kind == MOTION)
+    {
+        Point t;
+        if (!normal_motion(cmd, normal_state.cur, count, ch, &t))
+        {
+            normal_state.op = false;
+            return;
+        }
+        if (normal_state.op)
+        { // y + motion
+            normal_state.op = false;
+            Point a = normal_state.cur, b = t;
+            if (normal_point_compare(a, b) > 0)
+            {
+                a = t, b = normal_state.cur;
+            }
+            s32 mode = flags & LINEWISE ? V_LINE : V_CHAR;
+            if (mode == V_CHAR && !(flags & INCLUSIVE))
+            { // exclusive: up to the cell before it
+                if (normal_point_compare(a, b) == 0)
+                {
+                    return;
+                }
+                if (!normal_back(&b))
+                {
+                    return;
+                }
+            }
+            normal_yank_range(a, b, mode);
+            normal_after_yank(a);
+            return;
+        }
+        normal_state.cur = t;
+        if (cmd == M_LINE_END)
+        {
+            normal_state.want_x = INT_MAX;
+        }
+        else if (cmd != M_UP && cmd != M_DOWN)
+        {
+            normal_state.want_x = t.x;
+        }
+        else
+        {
+            normal_state.cur.x =
+                normal_state.want_x == INT_MAX ? normal_line_end(t.y) : MIN(normal_state.want_x, normal_width - 1),
+            normal_clamp(&normal_state.cur);
+        }
+        normal_moved();
+        return;
+    }
+    if (kind == OBJECT)
+    {
+        Point a, b;
+        bool linewise;
+        if (!normal_object(cmd, normal_state.cur, &a, &b, &linewise))
+        {
+            normal_state.op = false;
+            return;
+        }
+        if (normal_state.op)
+        {
+            normal_state.op = false;
+            normal_yank_range(a, b, linewise ? V_LINE : V_CHAR);
+            normal_after_yank(a);
+            return;
+        }
+        normal_state.vmode = linewise ? V_LINE : normal_state.vmode == V_BLOCK ? V_BLOCK : V_CHAR;
+        normal_state.anchor = a, normal_state.cur = b;
+        normal_state.want_x = b.x;
+        normal_moved();
+        return;
+    }
+    s32 n = count < 1 ? 1 : count;
+    switch (cmd)
+    {
+        case A_SCROLL_UP:
+        case A_SCROLL_DOWN: {
+            s64 off = (s64)view_off + (cmd == A_SCROLL_UP ? -n : n);
+            normal_scroll_to((u64)MAX(off, 0));
+            normal_cursor_into_view();
+            if (normal_state.vmode)
+            {
+                normal_update_selection();
+            }
+            app.bar_dirty = true;
+            break;
+        }
+        case A_CENTER:
+            normal_scroll_to((u64)MAX((s64)normal_state.cur.y - (s64)view_len / 2, 0));
+            break;
+        case A_VIEW_TOP:
+            normal_scroll_to((u64)normal_state.cur.y);
+            break;
+        case A_VIEW_BOTTOM:
+            normal_scroll_to((u64)MAX((s64)normal_state.cur.y - (s64)view_len + 1, 0));
+            break;
+        case A_SEARCH:
+        case A_SEARCH_BACK:
+            normal_search_open(cmd == A_SEARCH_BACK);
+            break;
+        case A_SEARCH_WORD:
+        case A_SEARCH_WORD_BACK:
+            normal_search_word(cmd == A_SEARCH_WORD_BACK);
+            normal_moved();
+            break;
+        case A_VISUAL:
+            normal_set_visual(V_CHAR);
+            break;
+        case A_VISUAL_LINE:
+            normal_set_visual(V_LINE);
+            break;
+        case A_VISUAL_BLOCK:
+            normal_set_visual(V_BLOCK);
+            break;
+        case A_OTHER_END: {
+            Point t = normal_state.cur;
+            normal_state.cur = normal_state.anchor, normal_state.anchor = t;
+            normal_state.want_x = normal_state.cur.x;
+            normal_moved();
+            break;
+        }
+        case A_YANK:
+            if (normal_state.vmode)
+            {
+                Point a = normal_point_compare(normal_state.anchor, normal_state.cur) <= 0 ? normal_state.anchor
+                                                                                           : normal_state.cur;
+                if (normal_state.vmode == V_BLOCK)
+                {
+                    a = (Point){MIN(normal_state.anchor.x, normal_state.cur.x),
+                                MIN(normal_state.anchor.y, normal_state.cur.y)};
+                }
+                normal_yank_range(normal_state.anchor, normal_state.cur, normal_state.vmode);
+                normal_after_yank(a);
+            }
+            else
+            {
+                normal_state.op = true; // (y waits for a motion or an object)
+                normal_state.op_count = count;
+            }
+            break;
+        case A_YANK_LINE: {
+            normal_state.op = false;
+            Point a = normal_state.vmode ? normal_state.anchor : normal_state.cur,
+                  b = normal_state.vmode
+                          ? normal_state.cur
+                          : (Point){normal_state.cur.x, MIN(normal_state.cur.y + n - 1, normal_rows - 1)};
+            if (normal_point_compare(a, b) > 0)
+            {
+                Point t = a;
+                a = b, b = t;
+            }
+            normal_yank_range(a, b, V_LINE);
+            normal_after_yank((Point){normal_state.cur.x, a.y});
+            break;
+        }
+        case A_YANK_TO_END: {
+            Point e = {normal_line_end(normal_state.cur.y), normal_state.cur.y};
+            if (normal_point_compare(e, normal_state.cur) < 0)
+            {
+                e = normal_state.cur;
+            }
+            normal_yank_range(normal_state.cur, e, V_CHAR);
+            normal_after_yank(normal_state.cur);
+            break;
+        }
+        case A_ESCAPE:
+            if (normal_state.op)
+            {
+                normal_state.op = false;
+            }
+            else if (normal_state.vmode)
+            {
+                normal_state.vmode = V_NONE, normal_update_selection();
+            }
+            else if (normal_state.match_count)
+            {
+                normal_matches_clear(), normal_pane->dirty = normal_pane->redraw = true;
+            }
+            else if (normal_state.by_wheel)
+            {
+                mode_set(MODE_TERMINAL);
+            }
+            break;
+        case A_TERMINAL:
+            mode_set(MODE_TERMINAL);
+            return;
+        case A_OPEN_LINK: {
+            char url[LINK_MAX_BYTES + 1];
+            clear_error();
+            if (!pane_url_at(normal_term, GHOSTTY_POINT_TAG_SCREEN, normal_state.cur.x, normal_state.cur.y, url,
+                             sizeof url))
+            {
+                notify(false, "no link under the cursor");
+            }
+            else if (link_open(url))
+            {
+                notify_failure(NULL);
+            }
+            else
+            {
+                notify(false, "opened %.200s", url);
+            }
+            break;
+        }
+        case A_HELP_FOLLOW:
+        case A_HELP_BACK:
+        case A_HELP_FORWARD:
+            clear_error();
+            if ((cmd == A_HELP_FOLLOW ? help_follow() : help_jump(cmd == A_HELP_BACK ? -1 : 1)))
+            {
+                notify_failure(NULL);
+            }
+            break;
+        case A_HELP: {
+            char word[256];
+            clear_error();
+            if (!normal_word_under_cursor(word, sizeof word))
+            {
+                notify(false, "no word under the cursor");
+            }
+            else if (help_word(word))
+            {
+                notify_failure(NULL);
+            }
+            break;
+        }
+        default:
+            break;
+    }
+    app.bar_dirty = true;
+}
+
+// a NORMAL command, then the tutor told (after: a lesson redrawn keeps where the command put the cursor)
+static void normal_run(s32 cmd, s32 count, u32 ch)
+{
+    normal_run_command(cmd, count, ch);
+    tutor_note_normal(normal_commands[cmd].name);
+}

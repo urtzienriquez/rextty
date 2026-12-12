@@ -1,0 +1,109 @@
+*terminal.txt*  What the programs inside can do
+
+A pane is a full terminal: libghostty-vt, Ghostty's engine, so programs see
+what they see in Ghostty. These are the parts rextty adds or passes on.
+
+1. Shell integration      |shell-integration|
+2. Colours                |terminal-colours|
+3. The clipboard          |terminal-clipboard|
+4. Links                  |links|
+5. Images                 |images|
+6. Activity               |activity|
+7. Titles                 |titles|
+
+==============================================================================
+1. Shell integration                                      *shell-integration*
+
+Bash doesn't mark its prompt, so resizing a pane makes it redraw the prompt
+over the wrong lines. As Ghostty does, rextty starts bash (4.4 or later) with
+an integration of its own: it marks the prompt and each command's output
+(OSC 133) and says the directory (OSC 7). Your startup files still run,
+through `~/.local/share/rextty/bash-startup.bash`, and `~/.bashrc` isn't
+touched. |'shell_integration'| = false turns it off.
+
+With the marks, a bash at its prompt gets the next size once it has redrawn
+for the last one, and `[[` and `]]` move between prompts (|[[|). (A new tab or
+split starts in the focused pane's directory with any shell: rextty asks Rex
+where its program is.)
+
+A bash that rextty doesn't start (from zsh, or over ssh) has no marks. To give
+it them, add to the end of its `~/.bashrc` (rextty writes the file when it
+starts; `REX_BLOCK` is set only in Rex's panes): >
+    if [ -n "$REX_BLOCK" ] && [ -r "${XDG_DATA_HOME:-$HOME/.local/share}/rextty/bash-integration.bash" ]; then
+      . "${XDG_DATA_HOME:-$HOME/.local/share}/rextty/bash-integration.bash"
+    fi
+<
+A bash that rextty starts loads it once either way. |'shell'| chooses the
+shell for new panes.
+
+==============================================================================
+2. Colours                                                *terminal-colours*
+
+With no theme (|'theme'|), the programs inside see the colours of the terminal
+rextty runs in. rextty asks it for them at start and again whenever it
+switches between light and dark (mode 2031), and gives them to Rex, so
+Neovim, say, gets a light or dark background along with the terminal. A
+terminal that doesn't answer leaves things as they were.
+
+With a theme, rextty gives the terminal the theme's colours while it runs
+(and the programs inside, through Rex), and puts the terminal's own back when
+it leaves.
+
+==============================================================================
+3. The clipboard                                        *terminal-clipboard*
+
+What a program copies (OSC 52: an editor's yank, Claude Code's `/copy`) goes
+to your clipboard when it comes from the focused pane; a pane out of sight
+can't overwrite it. In a terminal, rextty passes it on with OSC 52; in
+the window, it sets the clipboard itself. A yank in NORMAL mode goes the same
+way (|clipboard|).
+
+==============================================================================
+4. Links                                                             *links*
+
+Rex sets `BROWSER=rex-open` in its terminals, so a link a program opens (a
+pull request, a sign-in page) opens in your browser, through rextty: from
+the `rex` command on this machine only, at most 5 in 30 seconds (|rex-open|).
+
+`:open {url}` opens one yourself, `gx` in NORMAL mode opens the link under the
+cursor (an OSC 8 link, or a URL in the text), and in the window ctrl+click
+opens one (the pointer becomes a hand while ctrl is held). Only http, https,
+mailto and file links, and paths of files, are opened; a link to a program or
+a `.desktop` file is refused.
+
+==============================================================================
+5. Images                                                           *images*
+
+Programs can show images with the Kitty graphics protocol: Neovim's
+`vim.ui.img`, `kitten icat`, image previews. The window draws them itself. In
+a terminal, rextty sends them on to that terminal, which needs the protocol
+too (Ghostty and kitty have it). Either way they're cut to their pane and
+stay out of the minibuffer.
+
+==============================================================================
+6. Activity                                                       *activity*
+
+Programs tell Rex what they're doing (OSC 7501, |rex-status|): working, done,
+failed, or waiting for you, and why: "needs permission", "has a question" or
+"needs a sign-in". Claude Code does.
+
+When a pane out of sight finishes, fails or waits for you, rextty
+  - shows a note at the bottom of the screen;
+  - marks its tab with ● (|tab|) and the title with `● N` (|titles|);
+  - sends a desktop notification (|'notify_desktop'|), at most a few at a
+    time.
+A bell (BEL) from a pane out of sight marks it the same way, and a desktop
+notification a program sends (OSC 9 or OSC 777) shows as a message and a
+desktop notification. Marks go when you see the pane.
+
+`:activity` (<leader>fa) lists what programs are doing in every session;
+`:panes` finds a pane by its state (`blocked`). `:tabmute` keeps a tab quiet:
+no bells, marks or notifications from it.
+
+==============================================================================
+7. Titles                                                           *titles*
+
+rextty sets the terminal's (or its window's) title to
+`● 2 · session · tab`: how many panes need you, the session, the tab (|'title'|). A pane's
+own title (what its program sets) shows on its float's frame, its tab, and
+the lists; `:panerename` gives it a name of yours.

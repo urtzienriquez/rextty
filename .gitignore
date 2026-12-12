@@ -1,0 +1,15 @@
+build/
+vendor/luajit/src/*.o
+vendor/luajit/src/*.a
+vendor/luajit/src/host/minilua
+vendor/luajit/src/host/buildvm
+vendor/luajit/src/host/*.o
+vendor/luajit/src/lj_*def.h
+vendor/luajit/src/lj_folddef.h
+vendor/luajit/src/lj_vm.S
+vendor/luajit/src/host/buildvm_arch.h
+vendor/luajit/src/jit/vmdef.lua
+vendor/luajit/src/luajit_relver.txt
+vendor/luajit/src/luajit.h
+vendor/luajit/build.log
+vendor/libghostty-vt/

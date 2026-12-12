@@ -1,0 +1,90 @@
+*modes.txt*  NORMAL, TERMINAL, visual and after an operator; the clue box
+
+rextty is modal, like Neovim. The mode decides where a key goes: to rextty,
+or to the program in the focused pane.
+
+==============================================================================
+NORMAL MODE                                                  *NORMAL* *normal-mode*
+
+Keys move through the focused pane's text and run rextty's keys; nothing you
+type reaches the program. Space is the leader (|'leader'|). The block cursor
+starts on the program's cursor, and the pane holds still: output that keeps
+coming (an agent writing, a build) doesn't scroll the text away while you
+read or select. TERMINAL mode shows what came meanwhile.
+
+rextty starts in NORMAL mode (|'start_mode'|). |normal.txt| has its keys.
+
+==============================================================================
+TERMINAL MODE                                            *TERMINAL* *terminal-mode*
+
+Every key goes to the program (your shell, Neovim and its own modes) except:
+  - <C-\><C-n>, back to NORMAL mode;
+  - the keys mapped for every mode: `alt+h/j/k/l`, `alt+shift+h/j/k/l`,
+    `ctrl+alt+h/l` (|rextty-keys|), and yours of mode `""`;
+  - your keys of mode `t` (|rextty.keymap.set()|).
+
+                                                           *i* *a* *I* *A*
+i  a  I  A          From NORMAL mode: TERMINAL mode. All four do the same: the
+                    program has its own cursor.
+
+                                                           *<C-\><C-n>*
+<C-\><C-n>          From TERMINAL mode: NORMAL mode. It is Neovim's way out of
+                    its terminal mode, and works in any terminal. <C-\> and
+                    another key send both to the program, so <C-\> still
+                    reaches it.
+                    Inside Neovim it leaves Neovim's own mode first, as Neovim
+                    expects: from its terminal, insert or visual mode it goes
+                    to Neovim's normal mode; again (Neovim already in normal
+                    mode), to rextty's NORMAL. rextty asks Neovim its mode
+                    through Neovim's socket: no setup.
+                    Another key back: map it in mode `t`, as >
+                        rextty.keymap.set("t", "<C-[>", ":mode normal")
+<                   (<C-[> needs the kitty keyboard protocol, as in Ghostty,
+                    to tell it from <Esc>.)
+
+                                                                    *:mode*
+:mode normal|terminal
+                    Change the mode.
+
+Going between the two by themselves:
+  - Scrolling back with the wheel in TERMINAL mode goes to NORMAL mode, and
+    back to TERMINAL at the bottom (|'scroll_enters_normal'|).
+  - A yank can go back to TERMINAL mode (|'yank_enters_terminal'|).
+  - The help pane is read in NORMAL mode (|help.txt|).
+
+==============================================================================
+VISUAL MODE                                                     *visual-mode*
+
+`v`, `V` and <C-v> in NORMAL mode select characters, lines or a block; `y`
+yanks the selection. Keys of mode `v` (or `x`) apply. |v|
+
+==============================================================================
+AFTER AN OPERATOR                                        *operator-pending*
+
+After `y`, a motion or a text object says what to yank: `yw`, `y$`, `yi(`.
+Keys of mode `o` apply. |y|
+
+==============================================================================
+REX'S MODES
+
+A mode made in Rex's init.lua (|rex-modes|) is on top of these: while it's on,
+its keys come first, and the bar shows its name.
+
+==============================================================================
+THE BAR AND THE MODE                                               *mode-bar*
+
+With a bar (|'bar'|), it reads `MODE session  1 tab  2 tab …` from the left,
+and at the right the keys of a sequence you are typing (`space`, `2y`) and, in
+NORMAL mode, your line (`12/340`). The bar takes a tint in TERMINAL mode
+(teal) and in VISUAL (purple), so you see where keys go; NORMAL keeps the
+plain bar. With no bar, the bottom-right corner shows the mode. Colours:
+`mode_text`, `mode_terminal`, `mode_visual` (|rextty.color.set()|).
+
+==============================================================================
+THE CLUE BOX                                                     *clue-box*
+
+If you stop partway through a key sequence (`space`, `g`, <C-w>, `yi`) for
+half a second, a box in the bottom-right corner lists the keys that can come
+next and what they do, as mini.clue does. `+name` marks a group of more keys;
+|rextty.keymap.group()| names your own. |'clue_delay_ms'| sets the wait, or
+turns it off.

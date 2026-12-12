@@ -1,0 +1,26 @@
+// What the rest of rextty uses from keyboard.c (the file says what it does).
+#ifndef REXTTY_CLIENT_KEYBOARD_H
+#define REXTTY_CLIENT_KEYBOARD_H
+
+static void key_flush_forward(void);
+// send what was typed so far to the pane
+static void key_flush_typed(void);
+// the key being handled was typed (app_pass_key can pass it)
+static bool app_key_held(void);
+// (from a key's action) give the key to the focused program after all
+static bool app_pass_key(void);
+static bool key_focused_runs_vim(void);
+// a key press, and its bytes for the pane
+static void app_key(Key k, const u8 *raw, u64 len);
+static void app_release(Key k, const u8 *raw, u64 len);
+// bytes for the focused pane (not keys)
+static void app_forward(const u8 *raw, u64 len);
+// a report to the focused program (focus, a modifier alone): it doesn't scroll the pane to the bottom
+static void app_report(const u8 *raw, u64 len);
+// text (typed by an input method, pasted)
+static void app_text(const char *s, u64 n);
+static void app_paste_line(const char *text, u64 size);
+// the prompt or the minibuffer has the keys
+static bool app_modal(void);
+
+#endif

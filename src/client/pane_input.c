@@ -1,0 +1,262 @@
+// What is typed or sent into a pane: the parts of Rex's input method (text, a paste, a key), in a queue for each
+// pane, one call in flight at a time and the rest batched behind it, so nothing overtakes what was sent before it
+// (Rex doesn't order block calls). A pane in another tab or session has its queue too.
+
+// the queue of a pane (made when nothing is queued for it); NULL when there are too many
+static PaneInputQueue *pane_input_queue(const char *session_id, const char *block_id)
+{
+    for (s32 i = 0; i < app.input_queue_count; i++)
+    {
+        if (!strcmp(app.input_queues[i].block_id, block_id))
+        {
+            return &app.input_queues[i];
+        }
+    }
+    PaneInputQueue *queue =
+        arena_array_push(app_arena(), app.input_queues, app.input_queue_count, app.input_queue_capacity);
+    *queue = (PaneInputQueue){0};
+    copy_text(queue->session_id, sizeof queue->session_id, session_id);
+    copy_text(queue->block_id, sizeof queue->block_id, block_id);
+    return queue;
+}
+
+static void pane_input_flush(PaneInputQueue *queue);
+
+static void pane_input_on_written(void *context, const Json *payload, const Json *error)
+{
+    const char *block_id = context;
+    for (s32 i = 0; i < app.input_queue_count; i++)
+    {
+        PaneInputQueue *queue = &app.input_queues[i];
+        if (strcmp(queue->block_id, block_id) != 0)
+        {
+            continue;
+        }
+        if (error)
+        {
+            LOG("input %s: %s", block_id, json_get_str(error, "message", "?"));
+        }
+        queue->writing = false;
+        pane_input_flush(queue);
+        if (!queue->writing && !queue->parts.len)
+        { // (done: the queue goes, its room with it)
+            buffer_free(&queue->parts);
+            app.input_queues[i] = app.input_queues[--app.input_queue_count];
+        }
+        return;
+    }
+}
+
+// what is queued, as parts of one call of about WRITE_CHUNK bytes at most (at least one part)
+static void pane_input_flush(PaneInputQueue *queue)
+{
+    if (queue->writing || !queue->parts.len)
+    {
+        return;
+    }
+    const char *parts = (const char *)queue->parts.p;
+    u64 size = 0;
+    while (size < queue->parts.len && (size == 0 || size < WRITE_CHUNK))
+    { // (whole parts: each ends with a newline, which no JSON string holds)
+        const char *end = memchr(parts + size, '\n', queue->parts.len - size);
+        size = end ? (u64)(end - parts) + 1 : queue->parts.len;
+    }
+    Buffer b = {0};
+    buffer_append_text(&b, "{\"method\":\"input\"");
+    json_kv(&b, "session_id", queue->session_id);
+    json_kv(&b, "block_id", queue->block_id);
+    buffer_append_text(&b, ",\"args\":{\"parts\":[");
+    for (u64 i = 0; i < size; i++)
+    {
+        buffer_append_byte(&b, parts[i] == '\n' ? (i + 1 < size ? ',' : ']') : parts[i]);
+    }
+    buffer_append_text(&b, "}}");
+    if (!rex_call_with(&app.rex, "block.method", (char *)b.p, pane_input_on_written, NULL, queue->block_id,
+                       strlen(queue->block_id) + 1))
+    {
+        queue->writing = true;
+    }
+    buffer_free(&b);
+    buffer_consume(&queue->parts, size);
+}
+
+// the longest prefix of s (at most max) that ends on a UTF-8 boundary
+static u64 utf8_cut(const u8 *s, u64 n, u64 max)
+{
+    if (n <= max)
+    {
+        return n;
+    }
+    u64 k = max;
+    while (k > 0 && (s[k] & 0xC0) == 0x80)
+    {
+        k--;
+    }
+    return k ? k : max;
+}
+
+// a part: text sent as it is, a paste ("paste"), or a key as Rex spells it ("key": "ctrl+c")
+static void pane_input_add_part(PaneInputQueue *queue, const char *kind, const char *data, u64 n)
+{
+    do
+    { // (text in pieces of WRITE_CHUNK, cut on UTF-8 boundaries)
+        u64 piece = utf8_cut((const u8 *)data, n, WRITE_CHUNK);
+        buffer_printf(&queue->parts, "{\"%s\":", kind);
+        json_quote(&queue->parts, data, piece);
+        buffer_append_text(&queue->parts, "}\n");
+        data += piece, n -= piece;
+    } while (n);
+}
+
+static bool pane_input_is_full(const PaneInputQueue *queue)
+{
+    return !queue || queue->parts.len > (8u << 20); // (the server isn't keeping up)
+}
+
+static void pane_scroll_to_bottom(Pane *p)
+{
+    if (!p || !p->term)
+    {
+        return;
+    }
+    bool active = true;
+    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_VIEWPORT_ACTIVE, &active);
+    if (active)
+    {
+        return;
+    }
+    GhosttyTerminalScrollViewport s = {.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM};
+    ghostty_terminal_scroll_viewport(p->term, s);
+    p->dirty = true;
+}
+
+static void pane_input_send_to(Pane *p, const void *data, u64 n)
+{
+    if (!p || !n)
+    {
+        return;
+    }
+    PaneInputQueue *queue = pane_input_queue(app.session_id, p->block_id);
+    if (pane_input_is_full(queue))
+    {
+        return;
+    }
+    pane_input_add_part(queue, "text", data, n);
+    pane_input_flush(queue);
+}
+
+static void pane_input_send(const void *data, u64 n)
+{
+    Pane *p = pane_focused();
+    pane_scroll_to_bottom(p);
+    pane_input_send_to(p, data, n);
+}
+
+// a key, encoded by Rex for the program's keyboard modes; a character without modifiers (<lt>, <Bar>) is text
+static void pane_input_add_key(PaneInputQueue *queue, Key key)
+{
+    if (!key.mods && key.cp > ' ' && key.cp < KEY_UP && key.cp != KEY_BACKSPACE)
+    {
+        char character[8];
+        pane_input_add_part(queue, "text", character, (u64)utf8_encode((u32)key.cp, character));
+        return;
+    }
+    char name[64];
+    key_spelling_name(key_spelling_normalize(key), name, sizeof name);
+    pane_input_add_part(queue, "key", name, strlen(name));
+}
+
+// A key between < and >: Neovim's notation (<CR>, <C-c>, <lt>), Rex's spelling (<ctrl+c>, <escape>), or <leader>
+// (the leader key itself). False if it names none.
+static bool pane_input_parse_key(const char *notation, u64 length, Key *key)
+{
+    if (length == 3)
+    {
+        return false; // (<x>: text, as in Neovim)
+    }
+    if (key_parse(notation, key))
+    {
+        return true;
+    }
+    char inner[64];
+    snprintf(inner, sizeof inner, "%.*s", (s32)(length - 2), notation + 1);
+    if (!strcasecmp(inner, "leader"))
+    {
+        *key = app.opt.leader;
+        return true;
+    }
+    return strlen(inner) > 1 && key_spelling_parse(inner, key); // (one character: Neovim's notation said no)
+}
+
+// text with keys in Neovim's notation ("make<CR>", "<C-c>", "<lt>" for <; Rex's "<ctrl+c>" and "<leader>" too): the
+// text between them as text (or a paste), each key as Rex's key; a <...> that names no key is text, as in Neovim
+static void pane_input_add_notation(PaneInputQueue *queue, const char *kind, const char *text, u64 n)
+{
+    u64 run = 0; // (where the text not sent yet starts)
+    for (u64 i = 0; i < n; i++)
+    {
+        const char *close = text[i] == '<' ? memchr(text + i, '>', n - i) : NULL;
+        char notation[64];
+        Key key;
+        if (!close || (u64)(close - text - i) + 2 > sizeof notation)
+        {
+            continue;
+        }
+        u64 length = (u64)(close - text - i) + 1;
+        memcpy(notation, text + i, length), notation[length] = 0;
+        if (!pane_input_parse_key(notation, length, &key))
+        {
+            continue;
+        }
+        if (i > run)
+        {
+            pane_input_add_part(queue, kind, text + run, i - run);
+        }
+        pane_input_add_key(queue, key);
+        i += length - 1, run = i + 1;
+    }
+    if (n > run)
+    {
+        pane_input_add_part(queue, kind, text + run, n - run);
+    }
+}
+
+static s32 pane_input_send_text(const char *session_id, const char *block_id, const char *text, u64 n,
+                                PaneSendOptions how)
+{
+    PaneInputQueue *queue = pane_input_queue(session_id, block_id);
+    if (pane_input_is_full(queue))
+    {
+        fail("the pane isn't taking its input");
+        return -1;
+    }
+    const char *kind = how.submit ? "paste" : "text";
+    if (how.keys)
+    {
+        pane_input_add_notation(queue, kind, text, n);
+    }
+    else if (n)
+    {
+        pane_input_add_part(queue, kind, text, n);
+    }
+    if (how.submit)
+    {
+        pane_input_add_part(queue, "key", "enter", 5);
+    }
+    if (!strcmp(block_id, app.focused))
+    {
+        pane_scroll_to_bottom(pane_focused());
+    }
+    pane_input_flush(queue);
+    return 0;
+}
+
+// rextty ends: what wasn't sent goes (the queues are in app_arena(), released after)
+static void pane_input_forget(void)
+{
+    for (s32 i = 0; i < app.input_queue_count; i++)
+    {
+        buffer_free(&app.input_queues[i].parts);
+    }
+    app.input_queues = NULL, app.input_queue_count = app.input_queue_capacity = 0;
+}

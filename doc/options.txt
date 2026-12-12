@@ -1,0 +1,139 @@
+*options.txt*  Every option of `rextty.opt`
+
+==============================================================================
+SETTING OPTIONS                                         *options* *rextty.opt*
+
+Options are read and set through `rextty.opt`, as Neovim's `vim.opt`: >
+    rextty.opt.bar = "bottom"
+    print(rextty.opt.leader)
+<
+Set them in init.lua, or now with `:lua rextty.opt.bar = "top"`. A wrong value
+is an error that names what is allowed. `false` turns off what can be off
+(|'bar'|, |'clue_delay_ms'|, |'pane_dim_unfocused'|, |'undo_seconds'|,
+|'theme'|, |'remote_control'|). `:reload` and `--clean` start again from the
+defaults given here.
+
+Names are the object first, then what they set, with the unit where there
+is one: `pane_resize_step`, `clue_delay_ms`.
+
+==============================================================================
+KEYS AND MODES
+
+'leader'                key (default <Space>)                            *'leader'*
+        NORMAL mode's leader (|leader-keys|). Neovim's notation (`","`,
+        `"<C-a>"`) or Rex's (`"ctrl+a"`).
+
+'start_mode'            "normal" or "terminal" (default "normal")    *'start_mode'*
+        The mode rextty starts in (|modes.txt|).
+
+'clue_delay_ms'         0 to 60000, or false (default 500)        *'clue_delay_ms'*
+        How long a key sequence waits before the clue box lists the next
+        keys (|clue-box|). false: never.
+
+'scroll_enters_normal'  boolean (default true)              *'scroll_enters_normal'*
+        Scrolling back with the wheel in TERMINAL mode goes to NORMAL mode,
+        and back to TERMINAL at the bottom. false: the wheel only scrolls.
+
+'yank_enters_terminal'  boolean (default false)             *'yank_enters_terminal'*
+        A yank in NORMAL mode goes back to TERMINAL mode (|y|).
+
+'mouse'                 boolean (default true)                            *'mouse'*
+        Click to focus, the wheel to scroll, drag borders (|mouse.txt|).
+
+==============================================================================
+THE SCREEN
+
+'bar'                   "top", "bottom" or false                            *'bar'*
+                        (default false; in a window "top")
+        The bar: mode, session and tabs at the left, keys so far and
+        NORMAL's line at the right (|mode-bar|). false gives every cell to
+        the panes.
+
+'bar_right'             function (default none)                       *'bar_right'*
+        Text of your own at the bar's right end, asked for each time the bar
+        is drawn: >
+            rextty.opt.bar_right = function() return os.date(" %H:%M ") end
+<
+'tab_title'             function (default none)                       *'tab_title'*
+        A tab's title in the bar. It gets the tab,
+        `{ id, name, index, active }`, and returns the title; nil keeps the
+        usual one: >
+            rextty.opt.tab_title = function(tab) return tab.index .. " " .. tab.name end
+<
+'tab_base_index'        0 to 9 (default 1)                       *'tab_base_index'*
+        The first tab's number, in the bar, `:tabnext {N}` and <leader>1.
+
+'pane_borders'          "thin" or "heavy" (default "thin")         *'pane_borders'*
+        The lines between panes: thin (│, the focused pane's corners
+        rounded) or heavy (┃).
+
+'pane_dim_unfocused'    0 to 1, or false (default 0.18)      *'pane_dim_unfocused'*
+        How much the panes without the focus fade, text and background.
+        0 or false: not at all.
+
+'minibuffer_lines'      1 to 50 (default 10)                   *'minibuffer_lines'*
+        The most choices the minibuffer shows at once (|minibuffer.txt|).
+
+'title'                 boolean (default true)                            *'title'*
+        Set the terminal's (or window's) title: `● 2 · session · tab`, the
+        number of panes that need you first (|activity|).
+
+'theme'                 name, { dark = name, light = name }, or false     *'theme'*
+                        (default false)
+        The theme, one for both or one for a dark desktop and one for a
+        light one (|themes.txt|). false: in a terminal, the terminal's own
+        colours; the window uses `nvim_dark` and `nvim_light`. Assigned
+        whole.
+
+==============================================================================
+PANES AND SESSIONS
+
+'pane_resize_step'      1 to 1000 (default 5)                  *'pane_resize_step'*
+        Cells a border moves for `:paneresize` without a count and
+        <M-S-h/j/k/l>.
+
+'undo_seconds'          0 to 600, or false (default 300)           *'undo_seconds'*
+        How long a close can be undone (|undo|). false or 0: closes are
+        final.
+
+'confirm_kill'          boolean (default true)                     *'confirm_kill'*
+        Ask before `:sessionclose` and `:serverstop`.
+
+'shell'                 text (default "": your login shell)               *'shell'*
+        The shell for new panes, as a path: `"/usr/bin/fish"`.
+
+'shell_integration'     boolean (default true)              *'shell_integration'*
+        New bash shells get rextty's prompt marks and directory reports
+        (|shell-integration|).
+
+==============================================================================
+OTHER PROGRAMS
+
+'notify_desktop'        boolean (default true)                   *'notify_desktop'*
+        A desktop notification when a pane out of sight needs you
+        (|activity|).
+
+'remote_control'        "view", "all" or false (default "view") *'remote_control'*
+        What other clients may ask of rextty with `rex -C rextty do`
+        (|remote-control|):
+          "view"   what changes the view: moving between sessions, tabs and
+                   panes, zoom, opening a link;
+          "all"    any of Rex's actions rextty performs (|index-actions|);
+                   never a command line or Lua, which stay rextty's own;
+          false    nothing.
+
+==============================================================================
+REXTTY-GUI'S FONT                                              *gui-font*
+
+'font_family'           text (default "JetBrainsMono Nerd Font")    *'font_family'*
+        The window's font, by its fontconfig name. In a terminal, the font
+        is the terminal's.
+
+'font_size'             4 to 96 points (default 13)                   *'font_size'*
+        The window's font size. `+` and `-` change it for now
+        (|:fontincrease|).
+
+'font_features'         text (default "")                         *'font_features'*
+        HarfBuzz's font features, separated by commas: `"-calt"` turns off
+        contextual ligatures (with JetBrains Mono, shaping is about three
+        times cheaper), `"ss01"` turns on a stylistic set.

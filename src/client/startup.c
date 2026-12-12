@@ -1,0 +1,204 @@
+// Attaching: finding or making the session, reconnecting after Rex goes away, and the end.
+
+static s32 app_attach(const char *name, s32 depth)
+{
+    char id[96] = "";
+    if (name && !strncmp(name, "session:", 8))
+    { // (an id: that session, whatever its name)
+        copy_text(id, sizeof id, name);
+    }
+    else if (name)
+    {
+        session_find_id(name, id, sizeof id);
+        if (!id[0] && session_create(name, id, sizeof id))
+        {
+            return -1;
+        }
+    }
+    Buffer b = {0};
+    buffer_append_text(&b, "{\"event_scope\":\"all\"");
+    if (id[0])
+    {
+        buffer_append_text(&b, ",\"attach_session_ids\":[");
+        json_quote_str(&b, id);
+        buffer_append_byte(&b, ']');
+    }
+    buffer_append_text(&b, ",\"data_tickets\":[{\"creator_name\":\"" TERMINAL_CREATOR
+                           "\",\"data_ref_id\":\"terminal\",\"subprotocol\":\"rex.data.terminal.v1\"}]}");
+    Json *r = rex_call_sync(&app.rex, "session.bootstrap", (char *)b.p, 10000);
+    buffer_free(&b);
+    if (!r)
+    {
+        return -1;
+    }
+    const Json *sel = json_get(r, "selected_session");
+    if (!sel || sel->type != J_OBJ)
+    {
+        const Json *att = json_get(r, "attached_sessions");
+        sel = att && att->child ? att->child : NULL;
+    }
+    if (!sel)
+    { // no session at all: make one
+        json_free(r);
+        if (depth > 0)
+        {
+            fail("can't attach to a new session");
+            return -1;
+        }
+        return app_attach("default", depth + 1);
+    }
+    copy_text(app.session_id, sizeof app.session_id, json_get_str(json_get(sel, "session"), "session_id", ""));
+    const Json *view = json_get(sel, "view");
+    if (!view || view->type != J_OBJ)
+    {
+        json_free(r);
+        fail("no view of the session");
+        return -1;
+    }
+    // open streams with the tickets that came along, then ask for the rest
+    app.attaching = true;
+    view_apply(json_clone(view));
+    const Json *tickets = json_get(r, "data_tickets");
+    for (const Json *t = tickets ? tickets->child : NULL; t; t = t->next)
+    {
+        Pane *p = pane_by_id(json_get_str(t, "block_id", ""));
+        const char *ticket = json_get_str(t, "ticket", NULL);
+        if (!p || !ticket || p->state != PANE_CLOSED || p->ticket_pending)
+        {
+            continue;
+        }
+        if (pane_open(p, app.rex.sock, ticket))
+        {
+            LOG("pane %s: %s", p->block_id, error_message());
+            clear_error();
+            p->retry_at = time_now_ms() + 2000; // (app_tick asks for another ticket)
+        }
+    }
+    app.attaching = false;
+    view_relayout();
+    json_free(r);
+    rex_call(&app.rex, "client.set_label", "{\"label\":\"rextty\"}", NULL, NULL); // (rex do -C rextty ...)
+    keymap_fetch();
+    return 0;
+}
+
+// the connection to the server dropped: try again, and pick up where we were
+static void app_start_reconnecting(void)
+{
+    app.reconnecting = true;
+    app.reconnect_tries = 0;
+    app.reconnect_at = time_now_ms() + 500;
+    rex_disconnect(&app.rex);
+    app.view_pending = app.view_again = false;
+    app.bar_dirty = true;
+    LOG("rex: lost the connection; reconnecting");
+}
+
+static void app_try_reconnect(void)
+{
+    char sock[108], label[128], session_id[96];
+    copy_text(sock, sizeof sock, app.rex.sock);
+    copy_text(label, sizeof label, app.session_label[0] ? app.session_label : app.session_id);
+    copy_text(session_id, sizeof session_id, app.session_id);
+    app.reconnect_tries++;
+    app.reconnect_at = time_now_ms() + MIN(500.0 * app.reconnect_tries, 5000);
+    if (rex_connect(&app.rex, sock))
+    {
+        copy_text(app.rex.sock, sizeof app.rex.sock, sock); // (rex_connect cleared it)
+        return;
+    }
+    app.rex.on_event = event_on_rex;
+    session_drop_state();
+    app.had_windows = false;
+    // our session by its id while it lives (another may have its name); a server that restarted without it: one
+    // of that name again
+    char id[96];
+    session_find_id(session_id, id, sizeof id);
+    if (app_attach(id[0] ? id : label, 0))
+    {
+        LOG("rex: reattaching: %s", error_message());
+        clear_error();
+        rex_disconnect(&app.rex);
+        return;
+    }
+    app.reconnecting = false;
+    view_relayout(); // (streams for the panes attach couldn't open: tickets weren't asked for while reconnecting)
+    app_redraw_all();
+    notify(false, "reconnected");
+    config_emit("attached");
+}
+
+static void app_finish(void)
+{
+    config_teardown();
+    pane_input_forget();
+    keymap_free();
+    activity_free();
+    action_free_all();
+    picker_close();
+    normal_free();
+    picker_free_history();
+    session_drop_state();
+    arena_release(app.arena);
+    app.arena = NULL;
+    app.panes = NULL, app.divs = NULL, app.titles = NULL, app.activities = NULL;
+    app.pane_capacity = app.divider_capacity = app.title_capacity = app.activity_capacity = 0;
+    buffer_free(&app.pending_in);
+    buffer_free(&key_forward_input);
+    screen_free(&app.scr);
+    rex_disconnect(&app.rex);
+}
+
+static void app_resize(s32 cols, s32 rows, s32 cell_w, s32 cell_h)
+{
+    cols = MAX(cols, 1), rows = MAX(rows, 1);
+    bool same = cols == app.cols && rows == app.rows;
+    app.cell_w = cell_w, app.cell_h = cell_h;
+    app_claim();
+    if (same && app.scr.cur)
+    {
+        for (s32 i = 0; i < app.pane_count; i++)
+        {
+            pane_send_resize(app.panes[i]); // (a new cell size alone: programs place images by it)
+        }
+        return;
+    }
+    app.cols = cols, app.rows = rows;
+    screen_resize(&app.scr, cols, rows);
+    if (app.view)
+    {
+        view_relayout();
+    }
+    app.bar_dirty = true;
+    if (app.pick.on)
+    {
+        app.pick.dirty = true;
+    }
+}
+
+// a program set its title (OSC 0/2): tabs and the host window's title show it
+static void app_on_title(void)
+{
+    app.bar_dirty = true;
+    app_title_mark_dirty();
+}
+
+// a pane's terminal reflows to a new size (before: true, then false): what points into its text follows it
+static void app_on_pane_resize(Pane *p, bool before)
+{
+    if (before)
+    {
+        normal_resize_begin(p);
+    }
+    else
+    {
+        normal_resize_end(p);
+    }
+}
+
+// a pane's terminal is going: nothing may keep pointers into it
+static void app_on_pane_unmirror(Pane *p)
+{
+    normal_pane_gone(p);    // (NORMAL mode's search and selection)
+    frontend_pane_freed(p); // (the GUI's mouse selection)
+}

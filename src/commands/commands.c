@@ -1,0 +1,611 @@
+// The commands of sessions and tabs, and of rextty itself (:detach, :reload, :redraw…): what the `:` table in
+// command_line.c runs.
+
+static const char *command_arg(Args *a, s32 i)
+{
+    return i < a->argc ? a->argv[i] : NULL;
+}
+
+static s32 command_detach(Args *a)
+{
+    snprintf(app.exit_msg, sizeof app.exit_msg, "detached from %s", app.session_label);
+    app.quit = true;
+    return 0;
+}
+
+static void session_close_now(const char *id)
+{
+    char label[128] = "";
+    bool current = !strcmp(id, app.session_id);
+    if (current)
+    {
+        snprintf(label, sizeof label, "%s", app.session_label);
+    }
+    Buffer b = {0};
+    buffer_append_text(&b, "{\"session_id\":");
+    json_quote_str(&b, id);
+    buffer_append_byte(&b, '}');
+    // (a connection may only destroy a session it's attached to)
+    Json *r = current ? NULL : rex_call_sync(&app.rex, "session.attach", (char *)b.p, 10000);
+    json_free(r);
+    if (app.opt.undo_seconds > 0)
+    { // (:undo brings it back, programs and all)
+        b.len--;
+        buffer_printf(&b, ",\"undoable_for_secs\":%d}", app.opt.undo_seconds);
+    }
+    r = rex_call_sync(&app.rex, "session.destroy", (char *)b.p, 10000);
+    buffer_free(&b);
+    if (!r)
+    {
+        notify_failure("sessionclose");
+        return;
+    }
+    json_free(r);
+    if (current)
+    {
+        session_gone();
+    }
+    else
+    {
+        notify(false, "closed the session");
+    }
+}
+
+static void session_on_confirm_close(void *context, const char *text)
+{
+    if (text && (text[0] == 'y' || text[0] == 'Y'))
+    {
+        session_close_now(context);
+    }
+}
+
+static s32 command_sessionclose(Args *a)
+{
+    char id[96], label[160];
+    const char *name = a->rest;
+    if (name)
+    {
+        if (session_find_labeled(name, id, sizeof id, label, sizeof label))
+        {
+            fail("no session %s", name);
+            return -1;
+        }
+    }
+    else
+    {
+        snprintf(id, sizeof id, "%s", app.session_id);
+        snprintf(label, sizeof label, "%s", app.session_label);
+    }
+    if (a->bang || !app.opt.confirm_kill)
+    {
+        session_close_now(id);
+        return 0;
+    }
+    char q[256];
+    snprintf(q, sizeof q, "close session %s and its programs? (y/n) ", label);
+    prompt_open(q, NULL, true, session_on_confirm_close, id, strlen(id) + 1);
+    return 0;
+}
+
+static void server_stop_now(void)
+{
+    app.stopping = true;
+    Json *r = rex_call_sync(&app.rex, "server.stop", "{}", 10000);
+    if (!r && !app.rex.ws.closed)
+    {
+        app.stopping = false;
+        notify_failure("serverstop");
+        return;
+    }
+    json_free(r);
+    snprintf(app.exit_msg, sizeof app.exit_msg, "stopped the Rex server");
+    app.quit = true;
+}
+
+static void server_on_confirm_stop(void *context, const char *text)
+{
+    if (text && (text[0] == 'y' || text[0] == 'Y'))
+    {
+        server_stop_now();
+    }
+}
+
+static s32 command_serverstop(Args *a)
+{
+    if (a->bang || !app.opt.confirm_kill)
+    {
+        server_stop_now();
+    }
+    else
+    {
+        prompt_open("stop the Rex server and every program in it? (y/n) ", NULL, true, server_on_confirm_stop, NULL, 0);
+    }
+    return 0;
+}
+
+static s32 session_new(const char *name)
+{
+    char id[96];
+    if (session_find_id(name, id, sizeof id) && session_create(name, id, sizeof id))
+    {
+        return -1;
+    }
+    return session_switch(id);
+}
+
+static void session_on_new_name(void *context, const char *text)
+{
+    if (text && *text && session_new(text))
+    {
+        notify_failure("sessionnew");
+    }
+}
+
+static s32 command_sessionnew(Args *a)
+{
+    if (a->rest && *a->rest)
+    {
+        return session_new(a->rest);
+    }
+    prompt_open("new session: ", NULL, false, session_on_new_name, NULL, 0);
+    return 0;
+}
+
+static s32 command_session(Args *a)
+{
+    char id[96];
+    if (!a->rest || !*a->rest)
+    {
+        fail("session: NAME (:sessions chooses one)");
+        return -1;
+    }
+    if (session_find_id(a->rest, id, sizeof id))
+    {
+        fail("session: no session %s", a->rest);
+        return -1;
+    }
+    return session_switch(id);
+}
+
+// the sessions, to choose one (ctrl-x closes it, ctrl-r renames it)
+static s32 command_sessions(Args *a)
+{
+    ui_pick_session();
+    return 0;
+}
+
+static s32 session_cycle(s32 step)
+{
+    ArenaTemp scratch = scratch_begin(NULL);
+    SessionInfo *v;
+    s32 n = session_list(scratch.arena, &v), cur = 0;
+    if (n <= 1)
+    {
+        scratch_end(scratch);
+        return 0;
+    }
+    for (s32 i = 0; i < n; i++)
+    {
+        if (!strcmp(v[i].id, app.session_id))
+        {
+            cur = i;
+        }
+    }
+    char id[96];
+    snprintf(id, sizeof id, "%s", v[((cur + step) % n + n) % n].id);
+    scratch_end(scratch);
+    return session_switch(id);
+}
+
+static s32 command_sessionnext(Args *a)
+{
+    return session_cycle(1);
+}
+static s32 command_sessionprevious(Args *a)
+{
+    return session_cycle(-1);
+}
+static void session_rename(const char *name)
+{
+    Buffer b = {0};
+    buffer_append_text(&b, "\"label\":");
+    json_quote_str(&b, name);
+    session_call("session.set_label", (char *)b.p);
+    buffer_free(&b);
+}
+
+static void session_on_rename(void *context, const char *text)
+{
+    if (text && *text)
+    {
+        session_rename(text);
+    }
+}
+
+static s32 command_sessionrename(Args *a)
+{
+    if (a->rest && *a->rest)
+    {
+        session_rename(a->rest);
+    }
+    else
+    {
+        prompt_open("rename session: ", app.session_label, false, session_on_rename, NULL, 0);
+    }
+    return 0;
+}
+
+static s32 command_tabnew(Args *a)
+{
+    Buffer b = {0};
+    buffer_append_text(&b, "\"focus\":true");
+    if (a->rest && *a->rest)
+    {
+        json_kv(&b, "window_label", a->rest);
+    }
+    shell_new("session.new_window", (char *)b.p);
+    buffer_free(&b);
+    return 0;
+}
+
+static void tab_focus_id(const char *id)
+{
+    Buffer b = {0};
+    buffer_append_text(&b, "\"window_id\":");
+    json_quote_str(&b, id);
+    session_call("session.focus_window", (char *)b.p);
+    buffer_free(&b);
+}
+
+// the next or previous tab, round from the last to the first (as Vim's gt and gT)
+static void tab_focus_step(s32 d)
+{
+    s32 n = app.tab_count, i = 0;
+    while (i < n && strcmp(app.tabs[i].id, app.active_tab))
+    {
+        i++;
+    }
+    if (n > 1 && i < n)
+    {
+        tab_focus_id(app.tabs[(i + d + n) % n].id);
+    }
+    else
+    {
+        session_call(d > 0 ? "session.focus_next_window" : "session.focus_previous_window", NULL);
+    }
+}
+
+static s32 command_tabnext(Args *a)
+{
+    if (!command_arg(a, 1))
+    {
+        tab_focus_step(1);
+        return 0;
+    }
+    char *end;
+    s64 i = strtol(command_arg(a, 1), &end, 10) - app.opt.tab_base_index;
+    if (*end || i < 0 || i >= app.tab_count)
+    {
+        fail("tabnext: no tab %s", command_arg(a, 1));
+        return -1;
+    }
+    tab_focus_id(app.tabs[i].id);
+    return 0;
+}
+
+static s32 command_tabprevious(Args *a)
+{
+    tab_focus_step(-1);
+    return 0;
+}
+
+static void tab_rename(const char *name)
+{
+    Buffer b = {0};
+    buffer_append_text(&b, "\"label\":");
+    json_quote_str(&b, name);
+    json_kv(&b, "window_id", app.active_tab);
+    session_call("session.set_window_label", (char *)b.p);
+    buffer_free(&b);
+}
+
+static void tab_on_rename(void *context, const char *text)
+{
+    if (text && *text)
+    {
+        tab_rename(text);
+    }
+}
+
+static s32 command_tabrename(Args *a)
+{
+    if (a->rest && *a->rest)
+    {
+        tab_rename(a->rest);
+        return 0;
+    }
+    char cur[160] = "", tmp[160];
+    for (s32 i = 0; i < app.tab_count; i++)
+    {
+        if (!strcmp(app.tabs[i].id, app.active_tab))
+        {
+            snprintf(cur, sizeof cur, "%s", tab_name(&app.tabs[i], tmp, sizeof tmp));
+        }
+    }
+    prompt_open("rename tab: ", cur, false, tab_on_rename, NULL, 0);
+    return 0;
+}
+
+static void command_close_tab(const char *id)
+{
+    Buffer b = {0};
+    buffer_append_text(&b, "\"window_id\":");
+    json_quote_str(&b, id);
+    if (app.opt.undo_seconds > 0)
+    {
+        buffer_printf(&b, ",\"undoable_for_secs\":%d", app.opt.undo_seconds);
+    }
+    session_call("session.close_window", (char *)b.p);
+    buffer_free(&b);
+}
+
+static s32 command_tabclose(Args *a)
+{
+    command_close_tab(app.active_tab);
+    return 0;
+}
+
+static s32 command_tabonly(Args *a)
+{
+    for (s32 i = 0; i < app.tab_count; i++)
+    {
+        if (strcmp(app.tabs[i].id, app.active_tab) != 0)
+        {
+            command_close_tab(app.tabs[i].id);
+        }
+    }
+    return 0;
+}
+
+static s32 command_panesplit(Args *a)
+{
+    const char *dir = command_arg(a, 1) ? command_arg(a, 1) : "right";
+    if (!strcmp(dir, "auto"))
+    { // the longer side (a cell is about twice as tall as wide)
+        Pane *p = pane_focused();
+        dir = p && p->w < p->h * 2 ? "down" : "right";
+    }
+    const char *direction, *side;
+    if (!strcmp(dir, "right") || !strcmp(dir, "h") || !strcmp(dir, "horizontal"))
+    {
+        direction = "horizontal", side = "after";
+    }
+    else if (!strcmp(dir, "left"))
+    {
+        direction = "horizontal", side = "before";
+    }
+    else if (!strcmp(dir, "down") || !strcmp(dir, "v") || !strcmp(dir, "vertical"))
+    {
+        direction = "vertical", side = "after";
+    }
+    else if (!strcmp(dir, "up"))
+    {
+        direction = "vertical", side = "before";
+    }
+    else
+    {
+        fail("panesplit: right, left, down, up or auto");
+        return -1;
+    }
+    Buffer b = {0};
+    buffer_printf(&b, "\"direction\":\"%s\",\"side\":\"%s\",\"focus\":true,", direction, side);
+    if (app.focused[0])
+    {
+        buffer_append_text(&b, "\"anchor_id\":"), json_quote_str(&b, app.focused);
+    }
+    else
+    {
+        buffer_append_text(&b, "\"window_id\":"), json_quote_str(&b, app.active_tab);
+    }
+    shell_new("session.new_split", (char *)b.p);
+    buffer_free(&b);
+    return 0;
+}
+
+static s32 command_direction_arg(Args *a)
+{ // 0 left 1 down 2 up 3 right
+    static const char *const dirs[] = {"left", "down", "up", "right"};
+    const char *d = command_arg(a, 1);
+    for (s32 i = 0; d && i < 4; i++)
+    {
+        if (!strcmp(d, dirs[i]) || (d[0] == "hjkl"[i] && !d[1]))
+        {
+            return i;
+        }
+    }
+    fail("%s: left, down, up or right%s", a->argv[0], !strcmp(a->argv[0], "panefocus") ? ", next or previous" : "");
+    return -1;
+}
+
+static s32 command_panefocus(Args *a)
+{
+    static const char *const dirs[] = {"left", "down", "up", "right"};
+    const char *which = command_arg(a, 1);
+    if (which && (!strcmp(which, "next") || !strcmp(which, "+")))
+    {
+        session_call("session.focus_next_pane", "\"wrap\":true"); // (after the last: the first, as Neovim's <C-w>w)
+        return 0;
+    }
+    if (which && (!strcmp(which, "previous") || !strcmp(which, "-")))
+    {
+        session_call("session.focus_previous_pane", "\"wrap\":true");
+        return 0;
+    }
+    s32 d = command_direction_arg(a);
+    if (d < 0)
+    {
+        return -1;
+    }
+    char extra[64];
+    snprintf(extra, sizeof extra, "\"direction\":\"%s\",\"wrap\":false", dirs[d]);
+    session_call("session.focus_direction", extra);
+    return 0;
+}
+
+// alt+h/j/k/l: Neovim (or vim) gets the key, in either mode, and moves between its own
+// windows; at its edge it asks rextty to move on (rex -C rextty do pane.focus ...)
+static s32 command_panenavigate(Args *a)
+{
+    if (key_focused_runs_vim() && app_pass_key())
+    {
+        return 0;
+    }
+    return command_panefocus(a);
+}
+
+static s32 command_paneresize(Args *a)
+{
+    s32 d = command_direction_arg(a);
+    if (d < 0)
+    {
+        return -1;
+    }
+    s64 n = command_arg(a, 2) ? strtol(command_arg(a, 2), NULL, 10) : app.opt.pane_resize_step;
+    if (n <= 0)
+    {
+        n = app.opt.pane_resize_step;
+    }
+    n = MIN(n, 10000); // (past any screen; a + n can't overflow)
+    static const s32 dx[] = {-1, 0, 0, 1}, dy[] = {0, 1, -1, 0};
+    pane_resize_focused(dx[d] * (s32)n, dy[d] * (s32)n);
+    return 0;
+}
+
+static s32 command_panezoom(Args *a)
+{
+    if (!app.focused[0])
+    {
+        return 0;
+    }
+    Buffer b = {0};
+    buffer_append_text(&b, "\"zoom\":null");
+    json_kv(&b, "block_id", app.focused);
+    session_call("session.zoom_block", (char *)b.p);
+    buffer_free(&b);
+    return 0;
+}
+
+static void command_close_block(const char *id)
+{
+    Buffer b = {0};
+    buffer_append_text(&b, "\"block_id\":");
+    json_quote_str(&b, id);
+    if (app.opt.undo_seconds > 0)
+    {
+        buffer_printf(&b, ",\"undoable_for_secs\":%d", app.opt.undo_seconds);
+    }
+    session_call("block.close", (char *)b.p);
+    buffer_free(&b);
+}
+
+static s32 command_paneclose(Args *a)
+{
+    if (app.focused[0])
+    {
+        command_close_block(app.focused);
+    }
+    return 0;
+}
+
+static s32 command_paneonly(Args *a)
+{
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        if (strcmp(app.panes[i]->block_id, app.focused) != 0)
+        {
+            command_close_block(app.panes[i]->block_id);
+        }
+    }
+    return 0;
+}
+
+// :panesend TEXT, its keys in Neovim's notation: ":panesend make<CR>"
+static s32 command_panesend(Args *a)
+{
+    if (!a->rest || !app.focused[0])
+    {
+        return 0;
+    }
+    return pane_input_send_text(app.session_id, app.focused, a->rest, strlen(a->rest), (PaneSendOptions){.keys = true});
+}
+
+// the font's size: the window's own (in a terminal, the font is the terminal's)
+static s32 command_font_step(s32 step)
+{
+    if (!frontend_font_step(step))
+    {
+        fail("the font is your terminal's here (Ghostty: ctrl+= ctrl+- ctrl+0); rextty's window sizes its own");
+        return -1;
+    }
+    return 0;
+}
+
+static s32 command_fontincrease(Args *a)
+{
+    return command_font_step(1);
+}
+
+static s32 command_fontdecrease(Args *a)
+{
+    return command_font_step(-1);
+}
+
+static s32 command_fontreset(Args *a)
+{
+    return command_font_step(0);
+}
+
+static s32 command_redraw(Args *a)
+{
+    app_redraw_all();
+    return 0;
+}
+
+static s32 command_reload(Args *a)
+{
+    // Not under running Lua: it would close the state that's running. From a Lua
+    // function: once it returns. From init.lua itself: never (it would loop).
+    if (config_busy() == 2)
+    {
+        return 0;
+    }
+    if (config_busy())
+    {
+        app.reload_pending = true;
+        return 0;
+    }
+    normal_exit();  // (NORMAL mode comes back on the focused pane by itself)
+    picker_close(); // (a Lua select or input open: its callback lets go of its refs in the state they're in)
+    config_teardown();
+    keymap_user_clear();
+    normal_map_clear();
+    paneplugin_forget(); // (the panes' own keys went with the rest: their paneplugins run again)
+    clue_groups_clear();
+    options_default();
+    config_setup();
+    frontend_font_changed();
+    if (theme_apply())
+    {
+        notify_failure(NULL);
+    }
+    rex_call(&app.rex, "server.config_reload", "{}", NULL, NULL); // (Rex's init.lua too; it says when)
+    keymap_fetch();
+    paneplugin_update();
+    view_relayout();
+    app_redraw_all();
+    if (!app.message[0] || app.message_level != MESSAGE_ERROR)
+    {
+        notify(false, app_clean ? "back to the defaults (--clean: init.lua isn't read)" : "reloaded the configuration");
+    }
+    return 0;
+}

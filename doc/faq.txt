@@ -1,0 +1,72 @@
+*faq.txt*  Questions, troubleshooting, reporting a problem
+
+==============================================================================
+QUESTIONS                                                              *faq*
+
+How do I type into my shell?                                   *faq-typing*
+        rextty starts in NORMAL mode: press `i` for TERMINAL mode, and
+        <C-\><C-n> to come back (|modes.txt|). To start in TERMINAL mode:
+        |'start_mode'|.
+
+How do I quit?                                                   *faq-quit*
+        `:detach` or `ZD` leaves rextty; your session keeps running, and
+        `rextty` brings it back. `ZZ` ends the session and its programs.
+
+How do I copy text?                                              *faq-copy*
+        In NORMAL mode, `v`, move, `y` (|yanking|); or hold shift and
+        select with the terminal's mouse (|mouse-tui|).
+
+How do I find a key or a command?                                *faq-find*
+        <leader><Space> lists every command with its keys; `:keys` every key;
+        `:commands` every command; `:help {topic}` <Tab> every topic.
+
+What does this key do in my shell?                              *faq-alt-keys*
+        <M-h/j/k/l>, <M-S-h/j/k/l> and <C-M-h/l> are rextty's in both modes
+        (|alt-keys|). To give one back to the program:
+        `rextty.keymap.del("", "<M-h>")`.
+
+Why does a bash prompt pile up when I resize?                 *faq-prompt*
+        A bash without prompt marks redraws over the wrong lines
+        (|shell-integration|): rextty's bash has them; add them to another
+        bash's `~/.bashrc`.
+
+Where did my pane go?                                            *faq-lost*
+        Closed by mistake: `:undo` (<leader>u), within |'undo_seconds'|. In
+        another tab or session: `:panes` finds every pane. Minimized:
+        `:floats`.
+
+How do I use another Rex server?                               *faq-server*
+        `REX_SOCKET=/path/to.sock rextty`, and `rex -S unix:///path/to.sock`
+        for the `rex` command (|rex-cli|).
+
+==============================================================================
+TROUBLESHOOTING                                            *troubleshooting*
+
+  1. Try `rextty --clean`: the defaults, no init.lua (|--clean|). If the
+     problem goes, it's in your config; `:reload` after each change.
+  2. `:redraw` (<C-l>) draws everything again.
+  3. Write a log: `REXTTY_LOG=/tmp/rextty.log rextty`.      *rextty-log*
+  4. `rex config check` reports problems in Rex's init.lua; `:keys` shows
+     what each key does and where it comes from.
+
+Escape is slow, or alt+key arrives as escape and a key           *faq-escape*
+        A terminal without the kitty keyboard protocol sends <Esc> as the
+        start of other keys; rextty waits 50 ms to tell them apart. Ghostty
+        and kitty have the protocol.
+
+Images don't show                                                *faq-images*
+        The terminal rextty runs in needs the Kitty graphics protocol
+        (|images|).
+
+Links don't open                                                  *faq-links*
+        `rex open` is refused from another machine, and after 5 in 30
+        seconds (|links|).
+
+==============================================================================
+REPORTING A PROBLEM                                              *reporting*
+
+Say what you did, what you expected and what happened, with:
+  - rextty's version (`:lua print(rextty.version)`) and `rex version`;
+  - the terminal you use (or the window) and your desktop;
+  - whether `rextty --clean` does the same;
+  - the log (|rextty-log|) of a run that shows it.

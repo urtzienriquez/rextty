@@ -1,0 +1,80 @@
+// A pane: one Rex terminal block, mirrored locally with libghostty-vt.
+//
+// Its data stream (/api/data, rex.data.terminal.v1) starts with a Ghostty
+// snapshot of the terminal, then carries the program's raw output with Rex's
+// own records (resize, child exited) inside APC sequences.
+#ifndef REXTTY_PANE_H
+#define REXTTY_PANE_H
+
+typedef enum
+{
+    PANE_CONNECTING, // waiting for WELCOME
+    PANE_SNAPSHOT,   // buffering the snapshot until FINISH
+    PANE_LIVE,       // mirror up to date, live output
+    PANE_CLOSED,     // stream gone
+} PaneState;
+
+typedef struct Pane
+{
+    Arena *arena; // the pane's own: the Pane itself and its image list
+    char block_id[96];
+    u64 gen;             // unique: identifies the pane in async replies
+    bool ticket_pending; // a data.connect is in flight
+    f64 retry_at;        // when to reopen a dropped stream (0: no plan)
+    f64 hold_since;      // when its synchronized update (2026) began
+    char title[256];     // the program's title (OSC 0/2), via block events
+    WebSocket ws;
+    PaneState state;
+    u64 nonce;            // tags Rex's own APC records
+    Buffer pre;           // snapshot bytes / a record split across chunks
+    GhosttyTerminal term; // the mirror (NULL until the snapshot is decoded)
+    GhosttyRenderState rs;
+    GhosttyRenderStateRowIterator rows;
+    GhosttyRenderStateRowCells cells;
+    bool exited;
+    s32 exit_code;
+    // where it's drawn (cells), and the size we asked Rex for (asked_w: its terminal's columns, which can be more than
+    // w: pane_columns_wanted)
+    s32 x, y, w, h;
+    s32 asked_w, asked_h;
+    s32 asked_cell_w, asked_cell_h; // (pixels: the cell size sent with it)
+    f64 resized_at;                 // when its width last changed (a border moved): see pane_columns_wanted
+    bool owned;
+    bool lost;  // another client took it: ours again only when we're used
+    bool dirty; // new output since the last frame
+    // the shell's last prompt mark (OSC 133): at its prompt (A, B, P; not C, D), and whether it redraws only the
+    // prompt's last line on a resize (A with redraw=last: bash). See pane_prompt_clear_line.
+    bool at_prompt;
+    bool prompt_redraw_last;
+    u8 mark_tail[24]; // the last output's end: a mark cut there ("\e]133;D;127") is seen with what follows
+    u64 mark_tail_size;
+    // a size sent to bash at its prompt: the next waits for bash's redraw (the output after its record), or till
+    // this moment (0: nothing waits). See pane_send_resize.
+    f64 resize_redraw_until;
+    bool resize_applied; // its record came: the next output is the redraw
+    u64 zip_activity;    // libghostty's activity token when we last looked
+    s32 fails;           // streams in a row that ended before going live (retry backoff)
+    f64 zip_at;          // when to compress the history (0: nothing to do)
+    bool redraw;         // draw all of it next frame (NORMAL mode's highlights moved)
+    bool dimmed;         // drawn dimmed (not the focused pane) last time
+    bool seen;           // still in the view (cleared while re-reading it)
+    s32 z;               // 0 in the layout, 1+ in a floating layer (front: higher)
+    // its images (see images.h), re-read when the render state's list changes
+    GhosttyRenderStateImageIterator img_it;
+    struct PaneImage *imgs; // (in the pane's arena: emptied, never given back, so it doesn't grow again)
+    s32 image_count, image_capacity;
+    u64 imgs_gen;
+    bool imgs_read;
+} Pane;
+
+static Pane *pane_new(const char *block_id);
+static void pane_free(Pane *p);
+// open the data stream with a ticket (base64url). 0, or -1 with err.
+static s32 pane_open(Pane *p, const char *sock, const char *ticket);
+static f64 pane_compress(Pane *p, f64 now);
+// the stream is readable: read and apply what arrived. -1 when it ended.
+static s32 pane_on_readable(Pane *p);
+// the link at a cell (its OSC 8 link, or an http(s) link in the text around it); false if none
+static bool pane_url_at(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32 y, char *buf, u64 size);
+
+#endif

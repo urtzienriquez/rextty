@@ -1,0 +1,124 @@
+*rex.txt*  The Rex server, and how rextty uses it
+
+==============================================================================
+THE SERVER                                                     *rex* *rex-server*
+
+Rex is a server that holds terminals and the programs in them. Clients (the
+Rex app, rextty, the `rex` command) attach to it and show them;
+the programs keep running when every client has gone, and Rex saves its
+sessions and brings them back after a restart (|program-resume|).
+
+rextty talks to the server through its socket: `REX_SOCKET`, else Rex's own
+(|rextty-environment|). `:serverstop` (`ZQ`) stops the server and every program
+in it, after a question (|'confirm_kill'|); `rextty serverstop -y` does it from
+a shell.
+
+==============================================================================
+WHAT REX HOLDS                                                   *rex-objects*
+
+Rex's words and rextty's, which are Neovim's:
+
+  Rex          rextty      what it is
+  session      session     a set of tabs, with a name (|sessions.txt|)
+  window       tab         a layout of panes; rextty never says "window"
+  block        pane        one terminal and its program
+  layer        float       a tab has one tiled layer and floating layers
+                           over it (|float|)
+  client       client      something attached: rextty is one
+
+Every client sees the same sessions. Two clients on one session show the same
+panes; the one you used last sets the panes' sizes (|pane-size|).
+
+==============================================================================
+ACTIONS                                                          *rex-actions*
+
+You use rextty with its commands and Lua. Actions are Rex's side: the names
+Rex's own init.lua binds keys to, the same in every Rex client. You meet them
+only there, or to run what only Rex has:
+
+  client actions   `pane.split`, `client.tab.new`, `session.save`: Rex's
+                   names; rextty performs each by running one of its
+                   commands (|index-actions|).
+  yours            made with `rex.action` in Rex's init.lua (|rex-init|).
+  block methods    a terminal's own: `com.superlogical.terminal.reset`.
+
+`:action {name} [args]` runs one (|:action|), |rextty.action.run()| from Lua;
+a key runs one as `":action {name}"`. In Rex's init.lua, any rextty command
+is bound with `rextty.cmd`: >
+    rex.bind("normal/space>h", "rextty.cmd", { command = "help" })
+<
+==============================================================================
+REX'S KEYMAP                                                      *rex-keymap*
+
+rextty doesn't resolve keys itself: it sends Rex its defaults and your
+bindings, and Rex gives back the keymap in force, built from three layers,
+the later on top:
+
+  1. rextty's defaults (|rextty-keys|)
+  2. Rex's init.lua (`~/.config/rex/init.lua`)
+  3. rextty's init.lua (|rextty.keymap.set()|)
+
+So a key can be bound in either file. `:keys` (<leader>fk) lists the keys in
+force and the file that set each. `rex keymap` prints Rex's side of it.
+
+                                                                    *rex-init*
+Rex's init.lua is read by the server. What rextty takes from it: >
+    rex.bind("normal/space>g", "pane.split", { direction = "down" })
+    rex.action{ name = "dev", title = "Dev Layout", run = function(ctx, args)
+      rex.client.queue("pane.split", { direction = "right" })
+      rex.client.queue("pane.zoom")
+    end }
+    rex.bind("normal/space>e", "dev")
+<
+`rex.bind` writes keys as `MODE/KEY>KEY`; rextty's mode names are `normal` and
+`terminal`. `rex config check` loads the file and reports what it found, and
+`:reload` (<leader>r) has the server read it again.
+
+                                                                   *rex-modes*
+Rex's modes are its own key layers: >
+    rex.mode("resize", { exclusive = true })
+    rex.bind("normal/space>m", "client.mode.enter", { name = "resize" })
+    rex.bind("resize/h", "pane.resize", { direction = "left" })
+<
+`client.mode.enter`, `client.mode.exit` and `client.mode.exit_all` enter and
+leave them, and <Esc> leaves one too; the bar shows its name while it's on.
+In an exclusive mode a key it doesn't bind does nothing; in another, such a
+key does what it did before. A mode's name is also a keymap mode for
+|rextty.keymap.set()|.
+
+                                                                      *rex-ui*
+An action that asks with `rex.ui.input` or `rex.ui.pick` gets rextty's prompt
+or list (|minibuffer.txt|).
+
+==============================================================================
+THE REX COMMAND                                                      *rex-cli*
+
+The `rex` command works with rextty too. The ones you'll use most:
+
+  rex -C rextty do {action} [key=value...]           *rex-do* *remote-control*
+        Ask rextty to perform one of Rex's actions: >
+            rex -C rextty do pane.zoom
+            rex -C rextty do pane.focus direction=left
+<       What other clients may ask is |'remote_control'|: by default only
+        what changes the view.
+  rex open {url}|{file}                                       *rex-open*
+        Opens a link in your browser, through rextty (|links|).
+  rex ls, rex new, rex kill                  sessions
+  rex capture, rex send, rex send-key        a terminal's text and input
+  rex actions                                every action, block methods too
+  rex keymap                                 the keys as Rex resolves them
+  rex events                                 the server's events, as they come
+  rex server start|stop|status               the server
+
+`rex help {command}` explains each. With another server, give `-S` and the
+socket: `rex -S unix:///path/to.sock --autostart=false ls`. The `rex` command
+doesn't read `REX_SOCKET`.
+
+==============================================================================
+PROGRAM STATUS                                                 *rex-status*
+
+Programs tell Rex what they are doing with OSC 7501: working, done, failed,
+or waiting for you, with why (needs permission, has a question, needs a
+sign-in). Claude Code and other agents do. rextty shows it in the bar, the
+title and `:activity`, and notifies you of what happens out of sight
+(|activity|).

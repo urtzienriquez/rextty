@@ -1,0 +1,61 @@
+*gui.txt*  The window: rextty in a window of its own
+
+==============================================================================
+THE WINDOW                                                     *rextty-window*
+
+`rextty` opens a window of its own, so no terminal runs underneath (|--tui|
+runs it in a terminal instead). It is the same client (sessions, tabs,
+splits, floats, undo, the keymap, init.lua), drawn by the window: tabs in a
+slim bar at the top (|'bar'|), thin borders, and |'theme'|'s colours (with
+none, `nvim_dark` and `nvim_light`). It reads no other program's
+configuration. >
+    rextty [--clean] [session]
+    rextty sessionrestore {name}
+<
+It draws the way Ghostty does on Linux: GTK4 and OpenGL 4.3, FreeType with
+light hinting, HarfBuzz shaping (ligatures), linear-corrected blending, and
+its own crisp box-drawing and powerline glyphs.
+
+==============================================================================
+THE FONT
+
+|'font_family'|, |'font_size'| and |'font_features'| (|gui-font|). `+`, `-` and
+`=` in NORMAL mode change the size for now (|:fontincrease|).
+
+Symbols are drawn as Ghostty draws them: as emoji only where Unicode says so
+by default (⚡ is an emoji, ⚠ a text symbol in the text's colour), or where the
+program asks with a variation selector (⚠️ is an emoji). The bar's marks are
+Nerd Font symbols, which the default font has.
+
+==============================================================================
+KEYS                                                              *gui-keys*
+
+Keys go through libghostty-vt's encoder, so the kitty keyboard protocol,
+modifyOtherKeys and input methods (dead keys, compose) work as in Ghostty.
+The window keeps two for itself:
+
+  ctrl+shift+c      copy the selection                        *gui-copy*
+  ctrl+shift+v      paste (bracketed when the program asks)   *gui-paste*
+
+                                                              *gui-paste-image*
+Pasting an image (a screenshot) keeps it in `~/.cache/rextty/pasted` and types
+its path: how a screenshot reaches Claude Code.
+
+                                                                   *gui-drop*
+Files dropped on a pane are typed into it as paths.
+
+The mouse: |mouse-gui|.
+
+==============================================================================
+LIGHT AND DARK                                                  *gui-scheme*
+
+The window follows the desktop when it switches between light and dark, at
+once, with |'theme'|'s theme for each. The programs inside hear of it too:
+rextty gives Rex the colours, so Neovim, say, sees a light or dark
+background.
+
+==============================================================================
+SPEED                                                            *gui-stats*
+
+Set `REXTTY_STATS=1` with `REXTTY_LOG` to log how long frames take.
+`rextty.opt.font_features = "-calt"` makes shaping text cheaper.

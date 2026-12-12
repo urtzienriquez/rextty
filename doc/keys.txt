@@ -1,0 +1,127 @@
+*keys.txt*  Key notation, the leader, rextty's keys, mapping keys
+
+==============================================================================
+KEY NOTATION                                                  *key-notation*
+
+Keys are written in Neovim's notation:
+
+  a  G  ;  %       a character, as typed
+  <C-x>            ctrl+x                          <CR> <Enter> <Return>  enter
+  <M-x>  <A-x>     alt+x                           <Esc>  <Tab>  <BS>  <Space>
+  <S-x>            shift+x                         <Up> <Down> <Left> <Right>
+  <D-x>            super+x                         <Home> <End> <PageUp>
+  <C-M-x>          modifiers together                <PageDown> <Insert> <Del>
+  <leader>         the leader (|'leader'|)          <F1> … <F12>
+  <lt> <Bar> <Bslash>   < | \
+
+A sequence is keys one after the other: `gx`, `<leader>ff`, `<C-w>v`.
+
+Rex spells the same keys its own way, `ctrl+x`, `alt+shift+h`, `shift+5` for
+`%`, and so do `:keys`, the clue box and |'leader'| when you give it so.
+
+==============================================================================
+THE LEADER                                                    *leader-keys*
+
+In NORMAL mode the leader is <Space> (|'leader'|). It holds what Neovim has no
+key for; panes, splits and tabs use Neovim's keys (|CTRL-W|).
+
+  <leader><Space>    every command, with its keys (|:commands|) *<leader><Space>*
+  <leader>1 … 9      tab 1 to 9 (|'tab_base_index'|)               *<leader>1*
+  <leader>u          bring back the last closed pane, tab or        *<leader>u*
+                     session, programs and all (|:undo|)
+  <leader>< <leader>> where you were, and back again, even in       *<leader><*
+                     another session (|:historyback|)              *<leader>>*
+  <leader>r          read the config again, rextty's and Rex's      *<leader>r*
+                     (|:reload|)
+  find:
+  <leader>ff         the sessions (|:sessions|)                    *<leader>ff*
+  <leader>fk         the keys in force, and where each comes from  *<leader>fk*
+                     (|:keys|)
+  <leader>fa         what programs are doing (|:activity|)         *<leader>fa*
+  <leader>fr         what Program Resume brings back (|:resumes|)  *<leader>fr*
+  <leader>fs         a saved session, to restore (|:sessionrestore|) *<leader>fs*
+  session:
+  <leader>sn         a new session (|:sessionnew|)                 *<leader>sn*
+  <leader>sr         rename it (|:sessionrename|)                  *<leader>sr*
+  <leader>s] s[      the next session, the one before              *<leader>s]*
+  <leader>ss         save it (|:sessionsave|)                      *<leader>ss*
+  tab:
+  <leader>tr         rename the tab (|:tabrename|)                 *<leader>tr*
+  <leader>ts         move it to another session (|:tabtosession|)  *<leader>ts*
+  pane:
+  <leader>pf         a floating shell (|:floatnew|)                *<leader>pf*
+  <leader>po         float the pane, or put it back (|:panefloat|) *<leader>po*
+  <leader>pt         move the pane to another tab (|:panetotab|)   *<leader>pt*
+
+==============================================================================
+REXTTY'S KEYS                                                  *rextty-keys*
+
+rextty's default keys, besides the leader's and NORMAL's text keys
+(|normal.txt|). |index-keys| lists every one with its command.
+
+In NORMAL mode:
+  :                  the command line                           (|:|)
+  <C-l>              redraw                                     (|<C-l>|)
+  +  -  =            zoom                                       (|+|)
+  gt  gT             the next tab, the one before               (|gt|)
+  g?                 this help                                  (|:help|)   *g?*
+  <C-w>…             panes, splits and tabs                     (|CTRL-W|)
+  ZD  ZZ  ZQ         detach, close the session, stop the server (|ZD|)
+In TERMINAL mode:
+  <C-\><C-n>         NORMAL mode                                (|<C-\><C-n>|)
+In both:                                                        *alt-keys*
+  <M-h> <M-j> <M-k> <M-l>       focus the pane left, down, up, right; in a
+                                Neovim pane, Neovim's windows first
+                                (|:panenavigate|)
+  <M-S-h> <M-S-j> <M-S-k> <M-S-l>  resize the pane (|:paneresize|)
+  <C-M-h>  <C-M-l>              the tab before, the next tab
+
+In TERMINAL mode these keys don't reach the program (zsh's <M-h>, say): map
+them away if you need them there (|rextty.keymap.del()|).
+
+==============================================================================
+MAPPING KEYS                                                       *mapping*
+
+In init.lua (|lua.txt|): >
+    rextty.keymap.set("n", "<leader>g", ":panesplit down", { desc = "split down" })
+    rextty.keymap.set("", "<M-n>", function() rextty.cmd.panefocus("left") end)
+    rextty.keymap.set("n", "Q", "next-word")
+    rextty.keymap.group("n", "<leader>a", "apps")
+    rextty.keymap.del("n", "<leader>po")
+<
+The mode (|keymap-modes|), the keys, then what they do, as in Neovim: a
+command line, a NORMAL command or a Lua function (|rextty.keymap.set()|). A
+key you map replaces the default; |rextty.keymap.del()| removes one, a default
+or Rex's. Keys can be bound in Rex's init.lua too (|rex-keymap|).
+
+How a key is resolved, the first that has it:
+  1. a Rex mode that is on (|rex-modes|);
+  2. in TERMINAL mode: the keys of `t` and `""`; any other key goes to the
+     program;
+  3. in NORMAL mode: Rex's keymap (rextty's keys, Rex's init.lua, yours of
+     `n` and `""`), then NORMAL's text keys (`n`, `v`, `o`); while a count
+     or one of NORMAL's sequences is being typed (`2`, `y`, `f`), NORMAL's
+     keys first.
+A key that starts a longer sequence waits for the next (|clue-box|).
+
+`:keys` (<leader>fk) lists what is in force, and the file that set each;
+`:normalcommands` lists NORMAL's commands.
+
+==============================================================================
+A PANE'S OWN KEYS                                               *paneplugin*
+
+As Neovim's filetypes and ftplugins. Each pane has a panetype: `help` and
+`tutor` for rextty's own, else the program running in it (`nvim`, `lazygit`,
+`claude`, `bash`); |rextty.pane.current()| gives it. When the focused pane's
+panetype changes (you focus it, or its program changes), its own keys go, and
+rextty runs, in this order:
+  1. its own paneplugin: the help's keys (|help-keys|) and the tutor's;
+  2. `~/.config/rextty/paneplugin/{panetype}.lua` (not with `--clean`);
+  3. the |panetype| autocmds.
+There, `{ pane = true }` makes a key of that pane only: >
+    -- ~/.config/rextty/paneplugin/lazygit.lua
+    rextty.keymap.set("n", "q", ":paneclose", { pane = true })
+<
+A pane's own keys are NORMAL mode's (`n`, `v`, `o`), and come before every
+other key of NORMAL mode, Rex's keymap's too. `:keys` and the clue box show
+them first.

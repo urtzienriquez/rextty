@@ -1,0 +1,10 @@
+# The style of CLAUDE.md (Formatting): Microsoft, Allman braces, 4 spaces, 120 columns, braces on
+# every body. Includes are ordered by hand (the unity build's order matters).
+BasedOnStyle: Microsoft
+ColumnLimit: 120
+SortIncludes: Never
+IndentCaseLabels: true
+InsertBraces: true
+AlignTrailingComments: true
+SpacesBeforeTrailingComments: 1
+AllowShortEnumsOnASingleLine: false

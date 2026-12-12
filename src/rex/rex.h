@@ -1,0 +1,71 @@
+// The Rex control connection: JSON requests and replies over /api/control,
+// and the server's events.
+#ifndef REXTTY_REX_H
+#define REXTTY_REX_H
+
+// a reply: payload (on success) or error (an object with code/message), never
+// both. Both are freed after the callback returns.
+typedef void (*RexReply)(void *context, const Json *payload, const Json *error);
+typedef void (*RexEvent)(void *context, const Json *event);
+
+// no reply will come: the connection ended first
+typedef void (*RexDropped)(void *context);
+
+enum
+{
+    REX_CONTEXT_SIZE = 1024
+};
+
+// a request waiting for its reply. Its context is a copy kept here: the reply's callback gets a pointer to it.
+typedef struct
+{
+    s64 id;
+    RexReply cb;
+    RexDropped dropped;
+    void *context_pointer; // (rex_call: the caller's own, given as it is; else the copy below)
+    u64 context_size;
+    _Alignas(16) u8 context[REX_CONTEXT_SIZE];
+} RexPending;
+
+typedef struct
+{
+    WebSocket ws;
+    char sock[108];
+    s32 api_revision;
+    u64 max_message;
+    char client_id[96];
+    s64 next_id;
+    Arena *arena; // the connection's: the pending requests and the queued events
+    RexPending *pending;
+    s32 pending_count, pending_capacity;
+    RexEvent on_event;
+    void *event_context;
+    // what came during a synchronous call, in order: events and other requests' replies (handled after it, so no
+    // callback runs inside the code that waited), and the replies of outer synchronous calls (found here by them)
+    Json **queued;
+    s32 queued_count, queued_capacity;
+} Rex;
+
+// The server's socket: $REX_SOCKET, else /run/user/<uid>/rex/server.sock.
+static s32 rex_default_socket(char *out, u64 n);
+// the local server answers on sock, started if it wasn't (the default socket only)
+static bool rex_ensure_server(const char *sock);
+// Connect and do the hello/welcome handshake. 0, or -1 (and fail()).
+static s32 rex_connect(Rex *rex, const char *sock);
+static void rex_disconnect(Rex *rex);
+// Send a request; `payload_json` is a JSON object's text. cb may be NULL; context must outlive the reply.
+static s32 rex_call(Rex *rex, const char *method, const char *payload_json, RexReply cb, void *context);
+// the same with a context copied into the request (at most REX_CONTEXT_SIZE bytes): the callback gets the copy, and
+// dropped (may be NULL) gets it if the connection ends before the reply
+static s32 rex_call_with(Rex *rex, const char *method, const char *payload_json, RexReply cb, RexDropped dropped,
+                         const void *context, u64 context_size);
+// Send and wait for the reply (up to timeout_ms). Returns the payload (the caller frees it) or NULL (fail()). Other
+// messages that arrive meanwhile (events, other replies) are queued and delivered by rex_dispatch_queued().
+static Json *rex_call_sync(Rex *rex, const char *method, const char *payload_json, s32 timeout_ms);
+// handle what's already read (after synchronous calls)
+static void rex_drain(Rex *rex);
+// Call when the socket is readable. -1 when the connection is gone.
+static s32 rex_on_readable(Rex *rex);
+static void rex_dispatch_queued(Rex *rex);
+
+#endif

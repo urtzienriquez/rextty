@@ -1,0 +1,54 @@
+// What the rest of rextty uses from view.c (the file says what it does).
+#ifndef REXTTY_CLIENT_VIEW_H
+#define REXTTY_CLIENT_VIEW_H
+
+// a floating layer of the active tab, for drawing
+typedef struct
+{
+    s32 x, y, w, h;
+    char layer_id[96];
+} FloatLayer;
+
+typedef struct
+{
+    char id[96];
+    char label[128];
+    char focused[96];
+} Tab;
+
+typedef struct
+{
+    s32 x, y, len;
+    bool vertical; // a vertical line (between left and right)
+    // the split it divides, for resizing
+    s32 start, size;            // along the split's axis: its first cell and its cells
+    char before[96], after[96]; // a block on each side (nearest the border)
+    s32 z;                      // the layer: 0 the layout, 1+ a float
+    s32 min_a, min_b;           // the least each side may get (its panes' minimum sizes)
+} Divider;
+
+typedef struct
+{
+    char block_id[96];
+    char title[192]; // its foreground program, from Rex ("": nothing useful)
+    char own[192];   // the title its program set (OSC 0/2: Rex sends it as an event)
+} Title;
+
+static void view_side_limits(s32 usable, s32 min_a, s32 min_b, s32 *lo, s32 *hi);
+static bool view_has_block(const Json *view, const char *id);
+static const char *view_active_tab_id(void);
+// a block's own name, from its view (any session's), or NULL while it has the one Rex made up
+static const char *view_label_of(const Json *block);
+// a pane's own name, or NULL while it has the one Rex made up
+static const char *view_block_label(const char *block_id);
+// a tab's zoom shows (a zoom in a minimized layer doesn't)
+static bool view_tab_zoomed(const char *window_id);
+// a tab's minimized floating panes
+static s32 view_tab_minimized_count(const char *window_id);
+static void view_relayout(void);
+static void title_set_program(const char *block_id, const Json *foreground);
+static void title_on_process(void *context, const Json *payload, const Json *error);
+static void view_apply(Json *view);
+static void view_request(void);
+
+#endif

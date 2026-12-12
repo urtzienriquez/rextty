@@ -1,0 +1,22 @@
+// What the rest of rextty uses from sessions.c (the file says what it does).
+#ifndef REXTTY_CLIENT_SESSIONS_H
+#define REXTTY_CLIENT_SESSIONS_H
+
+typedef struct
+{
+    char id[96];
+    char label[128];
+} SessionInfo;
+
+// count, or -1
+static s32 session_list(Arena *arena, SessionInfo **out);
+static s32 session_find_labeled(const char *name, char *id, u64 n, char *label, u64 ln);
+static s32 session_find_id(const char *name, char *id, u64 n);
+static s32 session_create(const char *label, char *id, u64 n);
+static void session_drop_state(void);
+static s32 session_switch(const char *id);
+// ours was destroyed: go to another, or quit
+static void session_gone(void);
+static void session_call(const char *method, const char *extra);
+
+#endif

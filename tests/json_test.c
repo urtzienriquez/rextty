@@ -1,0 +1,67 @@
+// The JSON parser: numbers of any length, and what it must refuse.
+
+#include "../src/rextty.c"
+#include "frontend_none.c"
+
+static s32 failures;
+
+static void expect_num(const char *text, f64 want)
+{
+    Json *j = json_parse(text, strlen(text));
+    f64 got = j ? json_get_num(j, "n", NAN) : NAN;
+    if (!j || !(got == want || (isinf(want) && isinf(got)) || fabs(got - want) <= fabs(want) * 1e-12))
+    {
+        printf("FAIL %s: got %g, want %g\n", text, got, want);
+        failures++;
+    }
+    json_free(j);
+}
+
+static void expect_bad(const char *text)
+{
+    Json *j = json_parse(text, strlen(text));
+    if (j)
+    {
+        printf("FAIL %s: parsed, should fail\n", text);
+        failures++;
+    }
+    json_free(j);
+}
+
+static void expect_number_text(const char *text, bool want)
+{
+    if (json_is_number(text) != want)
+    {
+        printf("FAIL json_is_number(%s): want %s\n", text, want ? "true" : "false");
+        failures++;
+    }
+}
+
+s32 main(void)
+{
+    // action arguments: a JSON number goes in as one, anything else is quoted
+    const char *numbers[] = {"0", "-0", "42", "-1.5e3", "1E+9", "0.25"};
+    const char *not_numbers[] = {"", "-", "inf", "nan", "Infinity", "0x10", "+5", ".5", "1.", "01", "1e", "1e+", "1 "};
+    for (u64 i = 0; i < array_count(numbers); i++)
+    {
+        expect_number_text(numbers[i], true);
+    }
+    for (u64 i = 0; i < array_count(not_numbers); i++)
+    {
+        expect_number_text(not_numbers[i], false);
+    }
+    expect_num("{\"n\":42}", 42);
+    expect_num("{\"n\":-1.5e3}", -1500);
+    // longer than the 63 characters it used to stop at
+    expect_num("{\"n\":12345678901234567890123456789012345678901234567890123456789012345678901234567890}",
+               1.2345678901234567890e79);
+    expect_num("{\"n\":0.000000000000000000000000000000000000000000000000000000000000000000000000000001}", 1e-78);
+    expect_num("{\"n\":1e400}", INFINITY);
+    expect_bad("{\"n\":-}");
+    expect_bad("{\"n\":}");
+    if (!failures)
+    {
+        printf("json: all passed\n");
+    }
+    return failures != 0;
+}

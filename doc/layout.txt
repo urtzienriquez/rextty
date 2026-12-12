@@ -1,0 +1,107 @@
+*layout.txt*  Tabs, panes and floats
+
+==============================================================================
+TABS                                                                  *tab*
+
+A session holds tabs; a tab holds a layout of panes (Rex's "window", |rex-objects|).
+With a bar (|'bar'|) the tabs show in it, numbered from |'tab_base_index'|; a
+tab's marks follow its name:
+
+  󰊓        a zoomed pane                    󰂛      muted (|:tabmute|)
+  󰈉 2      two minimized floats             ●      something needs you
+  •        marked unread (|:tabunread|)
+
+The marks are Nerd Font symbols: Ghostty has them built in, and the window's
+default font has them. With no bar, the bottom-right corner shows the same
+marks for the tab you're on. |'tab_title'| names tabs your way.
+
+gt                  The next tab; after the last, the first.               *gt*
+gT                  The tab before; before the first, the last.            *gT*
+<leader>1 … 9       Tab 1 to 9.
+<C-M-l>  <C-M-h>    The next tab, the one before, in both modes.
+
+`:tabnew`, `:tabclose`, `:tabonly`, `:tabrename`, `:tabmove`, `:tabtosession`:
+|commands-tabs|.
+
+==============================================================================
+PANES                                                                *pane*
+
+A pane is one terminal and its program (Rex's "block"). Panes split the tab
+between them; the focused one has the bright border (`border_active`).
+
+                                                                    *CTRL-W*
+<C-w> and a key, as in Neovim, in NORMAL mode; the second key works with ctrl
+held too (<C-w><C-v>):
+
+<C-w>h <C-w>j <C-w>k <C-w>l   focus the pane left, down, up,          *<C-w>h*
+<C-w><Left> … <C-w><Right>    right (|:panefocus|)            *<C-w>j* *<C-w>k*
+                                                                    *<C-w>l*
+<C-w>w  <C-w>p      the next pane, the one before (around the ends)  *<C-w>w*
+                                                                    *<C-w>p*
+<C-w>H <C-w>J <C-w>K <C-w>L   move the pane: swap it with the         *<C-w>H*
+                              neighbour (|:paneswap|)         *<C-w>J* *<C-w>K*
+                                                                    *<C-w>L*
+<C-w>v  <C-w>s      split right, split down (|:panesplit|)    *<C-w>v* *<C-w>s*
+<C-w>t              a new tab (|:tabnew|)                             *<C-w>t*
+<C-w>q              close the pane (|:paneclose|)                     *<C-w>q*
+<C-w>o              close the other panes (|:paneonly|)               *<C-w>o*
+<C-w>z              zoom the pane; again: back (|:panezoom|)          *<C-w>z*
+<C-w>=              share the space evenly (|:panebalance|)           *<C-w>=*
+
+In both modes (|alt-keys|): <M-h/j/k/l> focus a pane, Neovim's windows first
+in a Neovim pane (|nvim-navigate|); <M-S-h/j/k/l> resize it by
+|'pane_resize_step'| cells.
+
+                                                                     *zoom*
+A zoomed pane fills its tab; the tab shows 󰊓. A tab has two zooms, as in Rex:
+a tiled pane zooms behind the floats, a float in front of everything.
+
+                                                                *pane-size*
+A pane can be squeezed to one column, but its terminal is never narrower than
+12 columns: the pane shows the left part, as a narrow Ghostty window does.
+While a border moves, the programs get each new size at once, so text
+reflows as you drag. When two clients show the same session, the one you
+used last sets the panes' sizes.
+
+                                                             *nvim-navigate*
+<M-h/j/k/l> in a vim or Neovim pane go to Neovim first, so one key moves
+through Neovim's windows and rextty's panes. Neovim hands back at its edge
+with this in its config: >
+    for dir, name in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
+      vim.keymap.set({ "n", "t" }, "<M-" .. dir .. ">", function()
+        local win = vim.fn.winnr()
+        vim.cmd("wincmd " .. dir)
+        if vim.fn.winnr() == win and vim.env.TERM_PROGRAM == "rex" then
+          vim.system({ "rex", "--autostart=false", "-C", "rextty", "do",
+            "pane.focus", "direction=" .. name })
+        end
+      end)
+    end
+<
+Borders are |'pane_borders'|; the panes without the focus fade by
+|'pane_dim_unfocused'|.
+
+==============================================================================
+FLOATS                                                       *float* *floats*
+
+A float is a pane over the others (a Rex "layer"), with a frame and its name
+on it. `:floatnew` (<leader>pf) opens a floating shell, `:panefloat`
+(<leader>po) floats the pane or puts a float back in the layout.
+
+                                                                *minimize*
+Only a float can be minimized (`:floatminimize`). Its program keeps running,
+and the tab shows 󰈉 and how many. `:floatminimize` with no float focused
+brings them all back, `:floatminimize all` minimizes every float of the tab,
+and `:floats` lists them: <CR> brings one back, <C-x> minimizes it. A tab
+keeps one pane visible, so its last visible panes can't be minimized.
+
+==============================================================================
+UNDO                                                                  *undo*
+
+Closing a pane, a tab or a session can be undone for |'undo_seconds'|: `:undo`
+(<leader>u) brings back the last one, its programs still running. Rex keeps
+what you close for that long before ending it.
+
+`:historyback` (<leader><) and `:historyforward` (<leader>>) go back and
+forth through the panes you were in, across tabs and sessions, as a browser
+does.

@@ -1,0 +1,97 @@
+*help.txt*  rextty: a Rex client that draws terminals with Ghostty's engine
+
+                              RExTTY HELP
+
+Move around:  `j` `k`, `ctrl+d` `ctrl+u`, `gg` `G`, `/` to search, as in Neovim.
+Follow links: put the cursor on a link (underlined) and press <CR> or <C-]>.
+Go back:      <C-o> (or <C-t>); forward again: <C-i> (or <Tab>).
+Close:        `q`.
+Look up:      `:help {topic}` from anywhere, with <Tab> to complete, or `K` on
+              a word in any pane. Topics are tags: `:tabnew`, `'leader'`,
+              `rextty.keymap.set()`, `pane.split`, `gx`, `v_o`.
+New here?     `:tutor` teaches rextty by doing, in a session of its own.
+
+==============================================================================
+CONTENTS                                                     *help-contents*
+
+Getting started
+|intro.txt|        what rextty is, starting it, files and the environment
+|rex.txt|          the Rex server: sessions, tabs, panes, actions, the `rex` CLI
+|tutor|            the tutor: rextty in nine short lessons
+
+Using rextty
+|modes.txt|        NORMAL, TERMINAL, visual, after an operator; the clue box
+|normal.txt|       NORMAL mode: moving through text, searching, selecting, yanking
+|keys.txt|         key notation, the leader, rextty's keys, Rex's keymap
+|cmdline.txt|      the `:` command line: completion, history, `!`
+|commands.txt|     every command, by the object it acts on
+|minibuffer.txt|   lists, prompts and questions at the bottom of the screen
+|layout.txt|       tabs, panes and floats: split, focus, resize, zoom, undo
+|sessions.txt|     sessions; saving and restoring them; Program Resume
+|terminal.txt|     what the programs inside can do: shell integration, links,
+                   the clipboard, images, notifications, activity, titles
+|mouse.txt|        the mouse
+
+Configuring rextty
+|options.txt|      every option of `rextty.opt`
+|lua.txt|          init.lua and the `rextty` Lua module
+|themes.txt|       themes and colours
+
+The window app
+|gui.txt|          the window: fonts, keys, the clipboard, dropping files
+
+Reference
+|index.txt|        every command, option, action, NORMAL command and key
+|faq.txt|          questions, troubleshooting, reporting a problem
+
+==============================================================================
+READING HELP                                                    *help-format*
+
+The help is plain text in Neovim's format, read in NORMAL mode (|normal.txt|):
+everything that moves, searches and yanks there works here.
+
+  `*tag*`      defines a tag: what `:help` jumps to. Tags are named as Neovim
+               names them: `:cmd` a command, `'name'` an option, `name()` a
+               Lua function, a key as you type it.
+  `|tag|`      a link: <CR> on it goes there.
+  `code`       something to type, or a name to use as it is.
+  {arg}        an argument you give: `:tabnew {name}`.
+  [arg]        an argument you may leave out.
+  <C-x> <CR>   keys in Neovim's notation (|key-notation|).
+
+A block of examples follows a line that ends in ">", indented: >
+    :help 'leader'
+<
+The help opens in a floating pane of its own, labelled "rextty-help" (|float|);
+it is never saved with the session (|:sessionsave|). `:help` again reuses it.
+
+                                                                    *:help*
+:help [topic]       Show the help for {topic}: a tag, else a tag that differs
+                    only in case, else the topic as a command (`:topic`), an
+                    option (`'topic'`) or a function (`topic()`), else the
+                    shortest tag that holds the topic. With none: this page.
+                    When nothing matches, the message names the closest tags.
+                    `g?` does the same (|g?|).
+
+                                                                *help-keys*
+In the help pane, in NORMAL mode (the help's paneplugin, |paneplugin|: a
+`~/.config/rextty/paneplugin/help.lua` of yours can change them):
+  <CR>, <C-]>     follow the link under the cursor, else look up the word
+                  (`help-follow`)
+  <C-o>, <C-t>    go back to where the last jump came from (`help-back`)
+  <C-i>, <Tab>    go forward again, to where <C-o> came from (`help-forward`)
+  ]]  [[          the next heading, the one before (`next-heading`,
+                  `previous-heading`)
+  `q`             close the help (|:paneclose|)
+  `gx`            follow a link (|gx|); a mouse click with ctrl in the window
+
+                                                                *K*
+K                   In NORMAL mode, in any pane: the help for the WORD under
+                    the cursor. Marks around it are left out, so `K` works on
+                    `|:tabnew|`, `'leader'.` and `rextty.keymap.set(),`.
+
+                                                         *rextty-help-shell*
+From a shell, `rextty help [topic]` shows the help in `$PAGER` (else `less -R`
+at the topic's line). Piped, it prints the plain text from the topic on: >
+    rextty help 'bar' | head -20
+<

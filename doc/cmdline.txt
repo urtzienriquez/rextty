@@ -1,0 +1,66 @@
+*cmdline.txt*  The `:` command line
+
+==============================================================================
+THE COMMAND LINE                                                   *cmdline*
+
+`:` in NORMAL mode opens the command line at the bottom of the screen, as in
+Neovim. Type a command and <Enter>; <Esc> (or <C-c>, <C-g>, <C-[>) cancels.
+It runs commands, as Neovim's runs Ex commands:
+
+  rextty's           `:tabnew logs` (|commands.txt|)
+  yours              `:work`, made with |rextty.command.set()|
+
+Two commands open the other ways in, as in Neovim: `:lua {code}` runs Lua
+(|:lua|), and `:action {name} [args]` performs one of Rex's actions, what
+Rex's init.lua binds keys to (|:action|, |rex-actions|). A line that is
+neither says which it looks like: `:pane.split` says to use `:action
+pane.split`.
+
+Words are split at spaces; quotes ("…" or '…') keep one together. The last
+argument of a command that takes text keeps its spaces: `:echo two  spaces`.
+
+                                                                 *:bang* *!*
+A `!` after a command skips its question: `:sessionclose!` closes without
+asking. It means nothing else.
+
+                                                        *command-errors*
+A command that fails says why in red, naming the command and, where it isn't
+obvious, the words allowed: `tabmove: backward or forward`.
+
+==============================================================================
+COMPLETION                                              *cmdline-completion*
+
+<Tab> shows the choices for the word at the cursor, with their descriptions;
+none is chosen yet. Then <Tab> and <S-Tab> (or <C-n> and <C-p>) put one in and
+move through them, like Neovim's wildmenu. Typing narrows them to those that
+still match; a space, or moving to another word, closes them.
+
+  the first word     the commands, then every action you would run by hand.
+                     Rex's untitled block methods
+                     (`com.superlogical.terminal.format`) only after
+                     `:action`.
+  after a command    its argument: directions, session names, saved
+                     sessions, tab numbers, actions (after `:action`),
+                     themes, help topics.
+  after `:lua`       Lua's own names, from the running Lua:
+                     `:lua rextty.pane.` <Tab> lists what `rextty.pane`
+                     holds, `rextty.opt.` the options.
+
+==============================================================================
+HISTORY                                                    *cmdline-history*
+
+<Up> and <Down> (and <C-p> and <C-n> while no choices are shown) go through
+earlier commands; with something typed, only those that start with it (`:lua`
+then <Up>: your earlier `:lua` lines). The history is kept between runs, in
+`~/.local/state/rextty/history`.
+
+==============================================================================
+EDITING                                                    *cmdline-editing*
+
+These work on every line you type: the command line, prompts, filters.
+
+  <C-a>  <Home>      the start                <C-b>  <Left>     a character left
+  <C-e>  <End>       the end                  <C-f>  <Right>    a character right
+  <C-u>              delete to the start      <BS>  <C-h>       delete a character
+  <C-w>              delete a word back       <Del>             delete the next
+                                              <BS> on an empty line closes it

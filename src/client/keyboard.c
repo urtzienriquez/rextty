@@ -1,0 +1,169 @@
+// Keys: the keymap and the modes first, and everything else to the focused pane.
+
+static Buffer key_forward_input; // input on its way to the focused pane
+
+static void key_flush_forward(void)
+{
+    if (key_forward_input.len)
+    {
+        pane_input_send(key_forward_input.p, key_forward_input.len);
+    }
+    buffer_clear(&key_forward_input);
+}
+
+static void key_flush_typed(void)
+{
+    key_flush_forward();
+}
+
+// the key being handled, as the focused program would get it (for app_pass_key)
+static const u8 *key_raw;
+static u64 key_raw_length;
+
+// TERMINAL mode, as in Neovim: a sequence's first keys wait (ctrl+\ of ctrl+\ ctrl+n);
+// if it then matches nothing, or escape cancels it, the program gets them all
+static Buffer key_held;
+
+static bool app_key_held(void)
+{
+    return key_raw_length > 0;
+}
+
+// the key being handled goes to the program after all, with the sequence it ends
+static bool app_pass_key(void)
+{
+    if (!key_raw_length)
+    {
+        return false;
+    }
+    buffer_append(&key_forward_input, key_held.p, key_held.len);
+    buffer_clear(&key_held);
+    buffer_append(&key_forward_input, key_raw, key_raw_length);
+    key_raw_length = 0;
+    return true;
+}
+
+// the focused pane runs vim or nvim (it moves between its own windows itself)
+static bool key_focused_runs_vim(void)
+{
+    Pane *p = pane_focused();
+    const char *t = p ? title_get(p->block_id) : NULL;
+    if (!t || !*t)
+    {
+        return false;
+    }
+    const char *b = strrchr(t, '/');
+    b = b ? b + 1 : t;
+    return !strncmp(b, "nvim", 4) || !strcmp(b, "vim") || !strcmp(b, "vi") || !strcmp(b, "view") ||
+           !strcmp(b, "vimdiff");
+}
+
+static void app_key(Key k, const u8 *raw, u64 len)
+{
+    app_claim();
+    if (app.pick.on)
+    {
+        picker_key(k);
+        clue_update();
+        return;
+    }
+    if (app.mode == MODE_NORMAL)
+    { // nothing reaches the program (but what app_pass_key gives it)
+        key_raw = raw, key_raw_length = len;
+        mode_key(k);
+        key_raw_length = 0;
+        app.swallow_release = k;
+        clue_update();
+        return;
+    }
+    bool was_waiting = keymap_waiting();
+    key_raw = raw, key_raw_length = len;
+    bool took = keymap_key(k);
+    key_raw_length = 0;
+    Key unmatched[16];
+    bool missed = keymap_take_replay(unmatched, (s32)array_count(unmatched)) > 0 ||
+                  (was_waiting && took && !keymap_waiting() && k.cp == KEY_ESC && !k.mods); // (escape: cancelled)
+    clue_update();
+    if (took && keymap_waiting())
+    { // (waiting for the rest)
+        buffer_append(&key_held, raw, len);
+        app.swallow_release = k;
+        return;
+    }
+    if (missed)
+    {
+        buffer_append(&key_forward_input, key_held.p, key_held.len), took = false;
+    }
+    buffer_clear(&key_held);
+    if (took)
+    {
+        app.swallow_release = k;
+        return;
+    }
+    buffer_append(&key_forward_input, raw, len);
+}
+
+static void app_release(Key k, const u8 *raw, u64 len)
+{
+    if (!app_modal() && app.mode == MODE_TERMINAL && !keymap_waiting() && !key_eq(k, app.swallow_release))
+    {
+        buffer_append(&key_forward_input, raw, len);
+    }
+}
+
+// pastes and the like (focus reports): to the program in either mode
+static void app_forward(const u8 *raw, u64 len)
+{
+    if (!app_modal())
+    {
+        buffer_append(&key_forward_input, raw, len);
+    }
+}
+
+// what the terminal tells the focused program without the user typing (focus in and out, a modifier alone): after
+// what was typed, and the pane stays where it is scrolled to (a key would bring it to the bottom)
+static void app_report(const u8 *raw, u64 len)
+{
+    key_flush_typed();
+    pane_input_send_to(pane_focused(), raw, len);
+}
+
+static void app_text(const char *s, u64 n)
+{
+    app_claim();
+    if (app.pick.on)
+    {
+        picker_text(s, n);
+    }
+    else if (app.mode == MODE_TERMINAL)
+    {
+        buffer_append(&key_forward_input, s, n);
+    }
+}
+
+// Text pasted while the minibuffer is open: one line (a line break or a tab is a space), without control characters.
+static void app_paste_line(const char *text, u64 size)
+{
+    ArenaTemp scratch = scratch_begin(NULL);
+    char *line = arena_push(scratch.arena, size + 1);
+    u64 kept = 0;
+    for (u64 i = 0; i < size; i++)
+    {
+        u8 c = (u8)text[i];
+        if (c == '\n' || c == '\r' || c == '\t')
+        {
+            line[kept++] = ' ';
+        }
+        else if (c >= 0x20 && c != 0x7F)
+        {
+            line[kept++] = (char)c;
+        }
+    }
+    app_text(line, kept);
+    scratch_end(scratch);
+}
+
+static bool app_modal(void)
+{
+    return app.pick.on;
+}

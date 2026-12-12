@@ -1,0 +1,92 @@
+*themes.txt*  Themes and colours
+
+==============================================================================
+THEMES                                                              *themes*
+
+A theme is a set of colours for the terminals and for rextty itself. |'theme'|
+names the theme to use, one for both or one for a dark desktop and one for a
+light one: >
+    rextty.opt.theme = "catppuccin_mocha"
+    rextty.opt.theme = { dark = "catppuccin_mocha", light = "catppuccin_latte" }
+    rextty.opt.theme = false   -- none
+<
+rextty switches between the two at once when the desktop does (the window) or
+the terminal it runs in does (rextty asks it, |terminal-colours|).
+
+`:themes` lists them all and shows each as you move to it; <CR> keeps it,
+<Esc> goes back. `:theme {name}` shows one at once. Either is for now; to keep
+it, set |'theme'| in init.lua.
+
+                                                             *themes-builtin*
+Built in (from iTerm2-Color-Schemes, MIT, and Neovim's own):
+  catppuccin_latte  catppuccin_mocha  dracula  gruvbox_dark  gruvbox_light
+  kanagawa_lotus  kanagawa_wave  nord  nord_light  nvim_dark  nvim_light
+  one_half_dark  one_half_light  rose_pine  rose_pine_dawn  solarized_dark
+  solarized_light  tokyonight_day  tokyonight_night
+
+With no theme, rextty in a terminal shows the terminal's own colours, and
+the window uses `nvim_dark` and `nvim_light`.
+
+==============================================================================
+A THEME'S COLOURS                                           *theme-colours*
+
+A table of colours, each `"#rrggbb"`: `foreground` and `background`, and if
+it likes `cursor`, `cursor_text`, `selection_background`,
+`selection_foreground` and `palette`, the 256 colours programs ask for by
+number (the ones left out are the usual ones): >
+    rextty.theme.set("mine", {
+      foreground = "#c0caf5", background = "#1a1b26", cursor = "#c0caf5",
+      palette = { [0] = "#15161e", "#f7768e", "#9ece6a", "#e0af68" },
+    })
+<
+                                                                *theme-files*
+Themes come from three places, the first that has the name:
+  1. |rextty.theme.set()| in init.lua;
+  2. a file `~/.config/rextty/themes/{name}.lua` that returns such a table;
+  3. the built-in ones.
+
+A theme from another: >
+    local t = rextty.theme.get("nord")
+    t.background, t.palette[1] = "#000000", "#ff5555"
+    rextty.theme.set("my_nord", t)
+    rextty.opt.theme = "my_nord"
+<
+==============================================================================
+ONE COLOUR                                                         *colours*
+
+As in Neovim, where `:colorscheme` sets the colours and `nvim_set_hl` changes
+one, |'theme'| shows a theme and |rextty.color.set()| changes one colour of
+what is shown: >
+    rextty.color.set("background", "#000000")    -- the theme's, by name
+    rextty.color.set(1, "#ff5555")               -- the palette's, by number
+    rextty.color.set("border_active", "#ff8800") -- rextty's own
+<
+The theme's names: `foreground`, `background`, `cursor`, `cursor_text`,
+`selection_background`, `selection_foreground`, and 0 to 255.
+
+rextty's own, made from the theme's unless you set them; these also take a
+palette number or `"default"`:
+  `bar_bg` `bar_fg`        the bar
+  `tab_bg` `tab_fg`        the tab you're on, in the bar
+  `session`                the session's name, in the bar
+  `border`                 the borders between panes
+  `border_active`          the focused pane's border
+  `message` `warn` `error` messages, warnings and errors (|messages|)
+  `select` `match`         the minibuffer's chosen line, the letters matched
+  `search` `search_current`  NORMAL's search: every match, the current one
+  `mode_text`              the mode's name in the bar
+  `mode_terminal` `mode_visual`  the bar's tint in TERMINAL and VISUAL
+
+`rextty.color.get(name)` reads one, `rextty.color.list()` gives them all.
+
+                                                              *theme-autocmd*
+A colour set this way lasts until the next theme is shown: `:theme`,
+`:themes`, the switch between light and dark. To change a colour of every
+theme, set it in a |theme_changed| autocmd, as in Neovim's `ColorScheme`. It
+runs after each theme is shown, previews in `:themes` too, and gets the
+theme's name (`args.theme`): >
+    rextty.autocmd.set("theme_changed", function(args)
+      rextty.color.set("border_active", "#ff8800")
+      if args.theme == "nord" then rextty.color.set("background", "#000000") end
+    end)
+<

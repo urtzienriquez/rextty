@@ -1,0 +1,164 @@
+*normal.txt*  NORMAL mode: moving through a pane's text, searching, yanking
+
+NORMAL mode reads the focused pane's text, scrollback included, as Neovim
+reads a buffer. The keys are Neovim's, and a count goes before most of them
+(`5j`, `3w`, `2yy`). Each key runs a NORMAL command by name, shown here after
+it; |rextty.keymap.set()| binds a key to one (`"next-word"`), and
+`:normalcommands` lists them all (|index-normal|).
+
+1. Motions                 |normal-motions|
+2. Text objects            |text-objects|
+3. Scrolling               |normal-scroll|
+4. Searching               |searching|
+5. Selecting and yanking   |yanking|
+6. Links and help          |normal-links|
+7. rextty's own keys       |normal-rextty|
+
+==============================================================================
+1. Motions                                                    *normal-motions*
+
+h  <Left>        a character left                     `left`        *h* *<Left>*
+j  <Down>        a line down                          `down`        *j* *<Down>*
+k  <Up>          a line up                            `up`            *k* *<Up>*
+l  <Right>       a character right                    `right`      *l* *<Right>*
+
+w                the start of the next word           `next-word`             *w*
+W                the start of the next WORD           `next-WORD`             *W*
+b                the start of the word, or the one    `previous-word`         *b*
+                 before
+B                the same for WORDs                   `previous-WORD`         *B*
+e                the end of the word, or the next     `end-of-word`           *e*
+E                the same for WORDs                   `end-of-WORD`           *E*
+ge               the end of the word before           `previous-end-of-word` *ge*
+gE               the same for WORDs                   `previous-end-of-WORD` *gE*
+
+A word is letters, digits and `_`, or a run of other characters that aren't
+spaces; a WORD is anything between spaces.
+
+0  <Home>        the start of the line                `line-start`    *0* *<Home>*
+^                the first character not a space      `first-character`       *^*
+$  <End>         the end of the line                  `line-end`       *$* *<End>*
+gg               the top of the scrollback; [N]gg     `top`                  *gg*
+                 line N
+G                the last line; [N]G line N           `bottom`                *G*
+H  M  L          the top, middle and bottom of the    `screen-top`      *H* *M* *L*
+                 screen                               `screen-middle`
+                                                      `screen-bottom`
+
+f{char}          the next {char} on the line          `find`                  *f*
+F{char}          the {char} before, on the line       `find-backward`         *F*
+t{char}          just before the next {char}          `till`                  *t*
+T{char}          just after the {char} before         `till-backward`         *T*
+;                repeat the last f, F, t or T         `repeat-find`           *;*
+,                repeat it the other way              `repeat-find-backward`  *,*
+
+%                the bracket that matches this one    `matching-pair`         *%*
+{  }             the empty line before, the next      `previous-paragraph`  *{* *}*
+                                                      `next-paragraph`
+[[  ]]           the shell prompt before, the next    `previous-prompt`   *[[* *]]*
+                                                      `next-prompt`
+n  N             the next match, the one before       `search-next`         *n* *N*
+                 (|searching|)                    `search-previous`
+
+`[[` and `]]` need the shell to mark its prompts (OSC 133): rextty's bash does
+(|shell-integration|), and so does any shell with an integration that writes
+the marks.
+
+==============================================================================
+2. Text objects                                               *text-objects*
+
+After `v` (to select it) or `y` (to yank it). An "inner" object is what's
+inside; an "a" object takes what surrounds it too.
+
+iw  aw           a word; with the spaces after it          *iw* *aw*
+iW  aW           a WORD; with the spaces after it          *iW* *aW*
+ip  ap           the lines up to empty ones; with the      *ip* *ap*
+                 empty lines after them
+i"  a"           inside ""; with the quotes                *i"* *a"*
+i'  a'           inside ''; with the quotes                *i'* *a'*
+i`  a`           inside ``; with the backticks             *i`* *a`*
+i(  a(           inside (); with them; also `i)` `ib`      *i(* *a(* *i)* *a)* *ib* *ab*
+i[  a[           inside []; with them; also `i]` `a]`      *i[* *a[* *i]* *a]*
+i{  a{           inside {}; with them; also `i}` `iB`      *i{* *a{* *i}* *a}* *iB* *aB*
+i<  a<           inside <>; with them; also `i>` `a>`      *i<* *a<* *i>* *a>*
+
+The names for |rextty.keymap.set()| are `inner-word`, `a-word`, `inner-WORD`,
+`a-WORD`, `inner-paragraph`, `a-paragraph` and `inner-X`, `a-X` with X one of
+" ' ` ( [ { <.
+
+==============================================================================
+3. Scrolling                                                  *normal-scroll*
+
+<C-u>  <C-d>     half a screen up, down        `half-page-up`  *<C-u>* *<C-d>*
+                                               `half-page-down`
+<C-b>  <C-f>     a screen up, down             `page-up`        *<C-b>* *<C-f>*
+<PageUp>         the same                      `page-down`  *<PageUp>* *<PageDown>*
+<PageDown>
+<C-y>  <C-e>     the view a line up, down;     `scroll-up`      *<C-y>* *<C-e>*
+                 the cursor stays              `scroll-down`
+zz               the cursor's line in the      `center`                 *zz*
+                 middle of the screen
+zt  zb           at the top, at the bottom     `view-top`           *zt* *zb*
+                                               `view-bottom`
+
+The view scrolls within the scrollback: a terminal can't scroll past its last
+line, so near the bottom `zz`, `zt` and `zb` move it only as far as the text
+goes.
+
+==============================================================================
+4. Searching                                                  *searching*
+
+/                search forward: type, and every match     `search`       */*
+                 shows as you type; <CR> goes to it
+?                search backward                           `search-backward` *?*
+*                the word under the cursor, forward        `search-word` *star*
+#                the same, backward                    `search-word-backward` *#*
+n  N             the next match, the one before
+
+A search covers the whole scrollback. Case doesn't matter for ASCII letters.
+The matches stay highlighted until <Esc>. `:search [backward]` opens the same
+prompt. Colours: `search`, `search_current`.
+
+==============================================================================
+5. Selecting and yanking                                        *yanking*
+
+v                select characters                          `visual`         *v*
+V                select lines                               `visual-line`    *V*
+<C-v>            select a block                             `visual-block` *<C-v>*
+o  O             (selecting) the cursor to the other end    `other-end`  *v_o* *v_O*
+y                yank the selection, or `y` and a motion    `yank`           *y*
+                 or object: `yw`, `y$`, `yi(`, `y3j`
+<CR>             (selecting) yank the selection             `yank`        *v_<CR>*
+yy  Y            yank the line, [N]yy N lines; selecting:   `yank-line`  *yy* *Y*
+                 its lines
+D                yank to the end of the line                `yank-to-end`    *D*
+<Esc>            leave the selection, then the search's     `escape`     *<Esc>*
+<C-c>  <C-[>     highlights                                         *<C-c>* *<C-[>*
+
+                                                                 *clipboard*
+A yank goes to the clipboard. The window puts it in the primary selection
+too. In a terminal, rextty sends it with OSC 52, so the terminal puts it on
+the clipboard (Ghostty does). |'yank_enters_terminal'| goes back to TERMINAL
+mode after.
+
+==============================================================================
+6. Links and help                                              *normal-links*
+
+gx               open the link under the cursor: an OSC 8     `open-link`    *gx*
+                 link, or a URL in the text (|:open|); in the
+                 help, follow it
+K                the help for the word under the cursor       `help`  (|K|)
+
+==============================================================================
+7. rextty's own keys                                          *normal-rextty*
+
+These are in Rex's keymap, not NORMAL's text keys (|rextty-keys|):
+
+:                the command line (|cmdline.txt|)                           *:*
+<C-l>            redraw (|:redraw|)                                     *<C-l>*
++  -  =          zoom in, out, back: the window's font (|:fontincrease|);    *+*
+                 in a terminal the font is the terminal's: use its keys   *-* *=*
+gt  gT           the next tab, the one before (|layout.txt|)
+<C-w>…           panes, splits and tabs (|CTRL-W|)
+ZD  ZZ  ZQ       detach, close the session, stop the server (|ZD|)
+<Space>…         the leader's keys (|leader-keys|)

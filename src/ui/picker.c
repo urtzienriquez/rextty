@@ -1,0 +1,1098 @@
+// The minibuffer, at the bottom of the screen like Emacs's (vertico) or
+// Neovim's command line. Everything you type or answer goes there:
+//
+// - choosing one of a list: type part of it (fuzzy), enter picks;
+// - a line of text: the ":" prompt, names, searches. With a completer, the
+//   choices for the word at the cursor show below it and tab cycles through
+//   them (as in Neovim's wildmenu); up/down go through earlier lines;
+// - a y/n question: the first key answers.
+
+// ---------------------------------------------------------------------------
+// history: earlier lines, by name (":" commands, searches)
+
+#define MAX_HISTORY 500
+static struct
+{
+    char name[32];
+    Arena *arena; // the lines (and the ones dropped since the last compaction)
+    u64 dropped;  // bytes of dropped lines still in the arena
+    char *line[MAX_HISTORY];
+    s32 n;
+} picker_histories[4];
+static s32 picker_history_count;
+static bool picker_history_loaded;
+
+static s32 picker_history_find(const char *name, bool make);
+static void picker_history_push(s32 h, const char *line);
+
+// kept between runs, as Neovim's: ~/.local/state/rextty/history, a line each
+// ("command<tab>split down"), oldest first
+static bool picker_history_path(char *out, u64 n, bool make_dir)
+{
+    const char *st = getenv("XDG_STATE_HOME"), *home = getenv("HOME");
+    char dir[700];
+    if (st && st[0] == '/')
+    {
+        snprintf(dir, sizeof dir, "%s/rextty", st);
+    }
+    else if (home && *home)
+    {
+        snprintf(dir, sizeof dir, "%s/.local/state/rextty", home);
+    }
+    else
+    {
+        return false;
+    }
+    if (make_dir)
+    {
+        char p[700];
+        snprintf(p, sizeof p, "%s", dir);
+        for (char *c = p + 1; *c; c++)
+        {
+            if (*c == '/')
+            {
+                *c = 0, mkdir(p, 0700), *c = '/';
+            }
+        }
+        mkdir(p, 0700);
+    }
+    snprintf(out, n, "%s/history", dir);
+    return true;
+}
+
+// what the file has now (another rextty may have added to it), in place of ours
+static void picker_history_load(void)
+{
+    char path[800], line[4200];
+    picker_history_loaded = true;
+    if (!picker_history_path(path, sizeof path, false))
+    {
+        return;
+    }
+    FILE *f = fopen(path, "r");
+    if (!f)
+    {
+        return;
+    }
+    for (s32 h = 0; h < picker_history_count; h++)
+    {
+        arena_release(picker_histories[h].arena);
+        picker_histories[h].arena = NULL;
+        picker_histories[h].dropped = 0;
+        picker_histories[h].n = 0;
+    }
+    while (fgets(line, sizeof line, f))
+    {
+        line[strcspn(line, "\n")] = 0;
+        char *tab = strchr(line, '\t');
+        if (!tab || !tab[1])
+        {
+            continue;
+        }
+        *tab = 0;
+        picker_history_push(picker_history_find(line, true), tab + 1);
+    }
+    fclose(f);
+}
+
+static void picker_history_save(void)
+{
+    char path[800], tmp[820];
+    if (!picker_history_path(path, sizeof path, true))
+    {
+        return;
+    }
+    snprintf(tmp, sizeof tmp, "%s.%d", path, (s32)getpid());
+    s32 fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600); // (commands can hold secrets)
+    FILE *f = fd >= 0 ? fdopen(fd, "w") : NULL;
+    if (!f)
+    {
+        if (fd >= 0)
+        {
+            close(fd);
+        }
+        return;
+    }
+    for (s32 h = 0; h < picker_history_count; h++)
+    {
+        for (s32 i = 0; i < picker_histories[h].n; i++)
+        {
+            fprintf(f, "%s\t%s\n", picker_histories[h].name, picker_histories[h].line[i]);
+        }
+    }
+    bool written = !ferror(f); // (a full disk: the old history stays, not a cut one)
+    if (fclose(f) == 0 && written)
+    {
+        rename(tmp, path);
+    }
+    else
+    {
+        unlink(tmp);
+    }
+}
+
+static s32 picker_history_find(const char *name, bool make)
+{
+    if (!name || !*name)
+    {
+        return -1;
+    }
+    if (!picker_history_loaded)
+    {
+        picker_history_load();
+    }
+    for (s32 i = 0; i < picker_history_count; i++)
+    {
+        if (!strcmp(picker_histories[i].name, name))
+        {
+            return i;
+        }
+    }
+    if (!make || picker_history_count == (s32)array_count(picker_histories))
+    {
+        return -1;
+    }
+    snprintf(picker_histories[picker_history_count].name, sizeof picker_histories[picker_history_count].name, "%s",
+             name);
+    picker_histories[picker_history_count].n = 0;
+    return picker_history_count++;
+}
+
+static void picker_history_add(s32 h, const char *line)
+{
+    if (h < 0 || !line || !*line)
+    {
+        return;
+    }
+    char name[32];
+    snprintf(name, sizeof name, "%s", picker_histories[h].name);
+    // one rextty at a time between reading the file and writing it (else one's line is lost)
+    char path[800], lock[820];
+    s32 lfd = -1;
+    if (picker_history_path(path, sizeof path, true))
+    {
+        snprintf(lock, sizeof lock, "%s.lock", path);
+        lfd = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+        if (lfd >= 0)
+        {
+            flock(lfd, LOCK_EX);
+        }
+    }
+    picker_history_load(); // (what other rextty's added meanwhile)
+    h = picker_history_find(name, true);
+    if (h >= 0)
+    {
+        picker_history_push(h, line);
+        picker_history_save();
+    }
+    if (lfd >= 0)
+    {
+        close(lfd); // (and the lock with it)
+    }
+}
+
+static void picker_history_push(s32 h, const char *line)
+{
+    if (h < 0 || !line || !*line)
+    {
+        return;
+    }
+    for (s32 i = 0; i < picker_histories[h].n; i++) // (once: the newest)
+    {
+        if (!strcmp(picker_histories[h].line[i], line))
+        {
+            picker_histories[h].dropped += strlen(picker_histories[h].line[i]) + 1;
+            memmove(&picker_histories[h].line[i], &picker_histories[h].line[i + 1],
+                    sizeof(char *) * (u64)(picker_histories[h].n - i - 1));
+            picker_histories[h].n--;
+            break;
+        }
+    }
+    if (picker_histories[h].n == MAX_HISTORY)
+    {
+        picker_histories[h].dropped += strlen(picker_histories[h].line[0]) + 1;
+        memmove(&picker_histories[h].line[0], &picker_histories[h].line[1], sizeof(char *) * (MAX_HISTORY - 1));
+        picker_histories[h].n--;
+    }
+    if (!picker_histories[h].arena || picker_histories[h].dropped > 64 * 1024)
+    { // the lines kept, into a new arena
+        Arena *arena = arena_create(16 * 1024);
+        for (s32 i = 0; i < picker_histories[h].n; i++)
+        {
+            picker_histories[h].line[i] = arena_copy_text(arena, picker_histories[h].line[i]);
+        }
+        arena_release(picker_histories[h].arena);
+        picker_histories[h].arena = arena;
+        picker_histories[h].dropped = 0;
+    }
+    picker_histories[h].line[picker_histories[h].n++] = arena_copy_text(picker_histories[h].arena, line);
+}
+
+static void picker_free_history(void)
+{
+    for (s32 h = 0; h < picker_history_count; h++)
+    {
+        arena_release(picker_histories[h].arena);
+        picker_histories[h].arena = NULL;
+        picker_histories[h].n = 0;
+    }
+    picker_history_count = 0;
+}
+
+// ---------------------------------------------------------------------------
+// the choices
+
+static s32 picker_by_score(const void *a, const void *b)
+{
+    s32 x = *(const s32 *)a, y = *(const s32 *)b;
+    if (app.pick.scores[x] != app.pick.scores[y])
+    {
+        return app.pick.scores[y] - app.pick.scores[x];
+    }
+    u64 lx = strlen(app.pick.items[x]), ly = strlen(app.pick.items[y]);
+    if (lx != ly)
+    {
+        return lx < ly ? -1 : 1; // (shorter first)
+    }
+    return x - y;
+}
+
+static void picker_clear_items(void)
+{
+    arena_release(app.pick.items_arena);
+    app.pick.items_arena = arena_create(16 * 1024);
+    app.pick.items = app.pick.descs = NULL;
+    app.pick.match = app.pick.scores = NULL;
+    app.pick.item_count = app.pick.item_capacity = app.pick.match_count = 0;
+}
+
+static char *picker_one_line(const char *s)
+{
+    s = s ? s : "";
+    char *c = arena_push_text(app.pick.items_arena, s, strlen(s));
+    for (char *p = c; *p; p++)
+    {
+        if (*p == '\n' || *p == '\t' || *p == '\r')
+        {
+            *p = ' ';
+        }
+    }
+    return c;
+}
+
+// a choice at the end of the list (a list's choices are kept as given: `done` gets the index the caller gave)
+static void picker_item_add(const char *word, const char *desc)
+{
+    if (app.pick.item_count == app.pick.item_capacity)
+    { // (the four arrays grow together)
+        s32 capacity = app.pick.item_capacity, count = app.pick.item_count;
+        app.pick.items =
+            arena_array_reserve(app.pick.items_arena, app.pick.items, sizeof *app.pick.items, count, &capacity);
+        capacity = app.pick.item_capacity;
+        app.pick.descs =
+            arena_array_reserve(app.pick.items_arena, app.pick.descs, sizeof *app.pick.descs, count, &capacity);
+        capacity = app.pick.item_capacity;
+        app.pick.match =
+            arena_array_reserve(app.pick.items_arena, app.pick.match, sizeof *app.pick.match, count, &capacity);
+        capacity = app.pick.item_capacity;
+        app.pick.scores =
+            arena_array_reserve(app.pick.items_arena, app.pick.scores, sizeof *app.pick.scores, count, &capacity);
+        app.pick.item_capacity = capacity;
+    }
+    app.pick.items[app.pick.item_count] = picker_one_line(word);
+    app.pick.descs[app.pick.item_count++] = desc && *desc ? picker_one_line(desc) : NULL;
+}
+
+static void picker_complete_add(const char *word, const char *desc)
+{
+    if (!app.pick.on || !word)
+    {
+        return;
+    }
+    for (s32 i = 0; i < app.pick.item_count; i++) // (a completion once each: the first one's description)
+    {
+        if (!strcmp(app.pick.items[i], word))
+        {
+            return;
+        }
+    }
+    picker_item_add(word, desc);
+}
+
+static const char *picker_query_text(void)
+{
+    return app.pick.query.p ? (char *)app.pick.query.p : "";
+}
+
+// the choices that match q, best first
+static void picker_filter(const char *q)
+{
+    app.pick.match_count = 0;
+    for (s32 i = 0; i < app.pick.item_count; i++)
+    {
+        app.pick.scores[i] = fuzzy_score(app.pick.items[i], q, NULL, 0);
+        if (app.pick.scores[i] >= 0)
+        {
+            app.pick.match[app.pick.match_count++] = i;
+        }
+    }
+    if (*q && !app.pick.keep_order)
+    {
+        qsort(app.pick.match, (u64)app.pick.match_count, sizeof *app.pick.match, picker_by_score);
+    }
+    app.pick.sel = app.pick.input ? -1 : 0; // (input: nothing is chosen until you tab)
+    app.pick.top = 0;
+    app.pick.dirty = true;
+}
+
+static char picker_word_buffer[512];
+
+static const char *picker_current_word(void)
+{
+    u64 a = MIN(app.pick.word, app.pick.cur), n = MIN(app.pick.cur - a, sizeof picker_word_buffer - 1);
+    memcpy(picker_word_buffer, picker_query_text() + a, n);
+    picker_word_buffer[n] = 0;
+    return picker_word_buffer;
+}
+
+// after an edit: new choices (input mode asks the completer), filtered again
+static void picker_refilter(void)
+{
+    app.pick.cycling = false;
+    if (!app.pick.input)
+    {
+        picker_filter(picker_query_text());
+        return;
+    }
+    if (!app.pick.in_history && app.pick.history >= 0)
+    {
+        app.pick.hpos = picker_histories[app.pick.history].n; // (an edit: up starts again)
+    }
+    if (app.pick.complete && app.pick.listed && !app.pick.in_history && app.pick.query.len)
+    {
+        // tab showed the choices: typing in the same word narrows them (none chosen)
+        u64 word = app.pick.word;
+        picker_clear_items();
+        u64 start = app.pick.complete(app.pick.context, picker_query_text(), app.pick.cur);
+        if (MIN(start, app.pick.cur) == word)
+        {
+            app.pick.word = word;
+            picker_filter(picker_current_word());
+            app.pick.rows = MIN(app.pick.match_count, MAX(app.opt.minibuffer_lines, 1));
+            app.pick.dirty = true;
+            if (app.pick.changed)
+            {
+                app.pick.changed(app.pick.context, picker_query_text());
+            }
+            return;
+        }
+    }
+    if (app.pick.complete)
+    { // another word (a space, the cursor elsewhere): they go, until tab again
+        picker_clear_items();
+        app.pick.match_count = app.pick.sel = 0;
+        app.pick.rows = 0;
+        app.pick.listed = false;
+    }
+    app.pick.dirty = true;
+    if (app.pick.changed)
+    {
+        app.pick.changed(app.pick.context, picker_query_text());
+    }
+}
+
+static s32 picker_chosen(void)
+{
+    return app.pick.match_count && app.pick.sel >= 0 ? app.pick.match[app.pick.sel] : -1;
+}
+
+// after a key or typed text: tell `moved` if another item is chosen now
+static void picker_tell_moved(void)
+{
+    s32 chosen = picker_chosen();
+    if (app.pick.on && app.pick.moved && chosen >= 0 && chosen != app.pick.moved_item)
+    {
+        app.pick.moved_item = chosen;
+        app.pick.moved(app.pick.context, chosen);
+    }
+}
+
+static s32 picker_start(const char *const *items, const char *const *descs, s32 n, const PickerOptions *o,
+                        PickDone done, const void *context, u64 context_size);
+
+// (descs: dim text after each item, or NULL)
+static s32 picker_open_desc(const char *const *items, const char *const *descs, s32 n, const PickerOptions *o,
+                            PickDone done, const void *context, u64 context_size)
+{
+    if (context_size > PICKER_CONTEXT_SIZE)
+    {
+        LOG("picker: context too large (%" PRIu64 " bytes)", context_size);
+        arena_release(o ? o->arena : NULL);
+        return -1;
+    }
+    if (!app.pick.on)
+    {
+        return picker_start(items, descs, n, o, done, context, context_size);
+    }
+    // Closing the open picker runs its callback, which may free the list items points
+    // into (a picker opened again while it's open): take a copy first.
+    ArenaTemp scratch = scratch_begin(NULL);
+    char **copy = arena_push_array(scratch.arena, char *, 2 * n);
+    for (s32 i = 0; i < n; i++)
+    {
+        copy[i] = arena_copy_text(scratch.arena, items[i]);
+        copy[n + i] = descs ? arena_copy_text(scratch.arena, descs[i]) : NULL;
+    }
+    u8 context_copy[PICKER_CONTEXT_SIZE];
+    if (context_size)
+    {
+        memcpy(context_copy, context, context_size);
+    }
+    picker_close();
+    s32 r = picker_start((const char *const *)copy, descs ? (const char *const *)copy + n : NULL, n, o, done,
+                         context_copy, context_size);
+    scratch_end(scratch);
+    return r;
+}
+
+static s32 picker_open(const char *const *items, s32 n, const PickerOptions *o, PickDone done, const void *context,
+                       u64 context_size)
+{
+    return picker_open_desc(items, NULL, n, o, done, context, context_size);
+}
+
+static s32 picker_start(const char *const *items, const char *const *descs, s32 n, const PickerOptions *o,
+                        PickDone done, const void *context, u64 context_size)
+{
+    picker_close();
+    app.pick.on = true;
+    snprintf(app.pick.prompt, sizeof app.pick.prompt, "%s", o && o->prompt ? o->prompt : "> ");
+    snprintf(app.pick.hint, sizeof app.pick.hint, "%s", o && o->hint ? o->hint : "");
+    snprintf(app.pick.keys, sizeof app.pick.keys, "%s", o && o->keys ? o->keys : "");
+    app.pick.keep_order = o && o->keep_order;
+    app.pick.input = o && (o->input || o->confirm);
+    app.pick.confirm = o && o->confirm;
+    app.pick.complete = o ? o->complete : NULL;
+    app.pick.changed = NULL; // (set below: nothing has changed yet)
+    app.pick.history = picker_history_find(o ? o->history : NULL, true);
+    app.pick.hpos = app.pick.history >= 0 ? picker_histories[app.pick.history].n : 0;
+    picker_clear_items();
+    app.pick.done = done;
+    app.pick.owned = o ? o->arena : NULL;
+    app.pick.context_size = context_size;
+    if (context_size)
+    {
+        memcpy(app.pick.context, context, context_size);
+    }
+    for (s32 i = 0; i < n; i++)
+    {
+        picker_item_add(items[i] ? items[i] : "", descs ? descs[i] : NULL);
+    }
+    app.pick.rows = app.pick.input ? 0 : MIN(app.pick.item_count, MAX(app.opt.minibuffer_lines, 1));
+    buffer_clear(&app.pick.query);
+    buffer_reserve(&app.pick.query, 0);
+    if (o && o->initial)
+    {
+        buffer_append_text(&app.pick.query, o->initial);
+    }
+    app.pick.cur = app.pick.query.len;
+    app.pick.word = 0;
+    picker_refilter();
+    for (s32 i = 0; o && o->selected > 0 && app.pick.keep_order && i < app.pick.match_count; i++)
+    {
+        if (app.pick.match[i] == o->selected)
+        {
+            app.pick.sel = i;
+        }
+    }
+    app.pick.changed = o ? o->changed : NULL;
+    app.pick.moved = o ? o->moved : NULL;
+    app.pick.moved_item = picker_chosen();
+    app.layout_dirty = true;
+    return 0;
+}
+
+// end it: done runs after the minibuffer is gone (it may open another)
+static void picker_finish(s32 idx, const char *query, const char *key)
+{
+    if (!app.pick.on)
+    {
+        return;
+    }
+    PickDone done = app.pick.done;
+    Arena *owned = app.pick.owned;
+    _Alignas(16) u8 context[PICKER_CONTEXT_SIZE]; // (copies: done may open the minibuffer again)
+    memcpy(context, app.pick.context, app.pick.context_size);
+    ArenaTemp scratch = scratch_begin(owned);
+    char *q = arena_copy_text(scratch.arena, query);
+    char k[32];
+    snprintf(k, sizeof k, "%s", key ? key : "");
+    if (q && app.pick.input && !app.pick.confirm)
+    {
+        picker_history_add(app.pick.history, q);
+    }
+    arena_release(app.pick.items_arena);
+    app.pick.items_arena = NULL;
+    app.pick.items = app.pick.descs = NULL;
+    app.pick.match = app.pick.scores = NULL;
+    app.pick.item_count = app.pick.item_capacity = app.pick.match_count = 0;
+    app.pick.on = false;
+    app.pick.done = NULL;
+    app.pick.owned = NULL;
+    app.pick.context_size = 0;
+    app.pick.complete = NULL;
+    app.pick.changed = NULL;
+    app.pick.moved = NULL;
+    buffer_free(&app.pick.query);
+    app_redraw_all();
+    if (done)
+    {
+        done(context, idx, q, key ? k : NULL);
+    }
+    arena_release(owned);
+    scratch_end(scratch);
+}
+
+// closed without a choice: its callback is told so (cancelled)
+static void picker_close(void)
+{
+    if (app.pick.on)
+    {
+        picker_finish(-1, NULL, NULL);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// editing
+
+static u64 picker_previous_char(u64 i)
+{
+    if (!i)
+    {
+        return 0;
+    }
+    i--;
+    while (i > 0 && (app.pick.query.p[i] & 0xC0) == 0x80)
+    {
+        i--;
+    }
+    return i;
+}
+
+static u64 picker_next_char(u64 i)
+{
+    if (i >= app.pick.query.len)
+    {
+        return app.pick.query.len;
+    }
+    i++;
+    while (i < app.pick.query.len && (app.pick.query.p[i] & 0xC0) == 0x80)
+    {
+        i++;
+    }
+    return i;
+}
+
+static void picker_replace(u64 a, u64 b, const char *s, u64 n)
+{ // text[a, b) = s
+    Buffer *t = &app.pick.query;
+    buffer_reserve(t, n);
+    memmove(t->p + a + n, t->p + b, t->len - b);
+    memcpy(t->p + a, s, n);
+    t->len = t->len - (b - a) + n;
+    t->p[t->len] = 0;
+    app.pick.cur = a + n;
+}
+
+static void picker_delete_range(u64 a, u64 b)
+{
+    picker_replace(a, b, "", 0);
+    picker_refilter();
+}
+
+static void picker_text(const char *s, u64 n)
+{
+    if (!app.pick.on || app.pick.confirm)
+    {
+        return;
+    }
+    ArenaTemp scratch = scratch_begin(NULL);
+    char *line = arena_push_text(scratch.arena, s, n);
+    for (char *c = line; *c; c++) // (one line)
+    {
+        if (*c == '\n' || *c == '\r' || *c == '\t')
+        {
+            *c = ' ';
+        }
+    }
+    picker_replace(app.pick.cur, app.pick.cur, line, strlen(line));
+    scratch_end(scratch);
+    picker_refilter();
+    picker_tell_moved();
+}
+
+static void picker_set_text(const char *s)
+{
+    buffer_clear(&app.pick.query);
+    buffer_reserve(&app.pick.query, 0);
+    buffer_append_text(&app.pick.query, s);
+    app.pick.cur = app.pick.query.len;
+    picker_refilter();
+}
+
+// "ctrl-x" for an extra key the caller asked for, else NULL
+static const char *picker_extra_key(Key k)
+{
+    if (!app.pick.keys[0] || k.cp <= 0 || k.cp >= 128 || !(k.mods & (MOD_CTRL | MOD_ALT)))
+    {
+        return NULL;
+    }
+    static char name[32];
+    snprintf(name, sizeof name, "%s-%c", k.mods & MOD_CTRL ? "ctrl" : "alt", tolower(k.cp));
+    const char *p = app.pick.keys;
+    u64 n = strlen(name);
+    while (*p)
+    {
+        u64 len = strcspn(p, ",");
+        if (len == n && !strncmp(p, name, n))
+        {
+            return name;
+        }
+        p += len;
+        if (*p == ',')
+        {
+            p++;
+        }
+    }
+    return NULL;
+}
+
+// a list: move the chosen line
+static void picker_move(s32 d)
+{
+    if (!app.pick.match_count)
+    {
+        return;
+    }
+    app.pick.sel = MIN(MAX(app.pick.sel + d, 0), app.pick.match_count - 1);
+    app.pick.dirty = true;
+}
+
+// input: tab puts the next choice in place of the word (again: the one after)
+static void picker_cycle(s32 d);
+
+// tab: the choices for the word at the cursor, shown (none chosen); again, the next in place
+static void picker_tab(s32 d)
+{
+    if (!app.pick.complete)
+    {
+        return;
+    }
+    if (!app.pick.listed)
+    {
+        picker_clear_items();
+        u64 start =
+            app.pick.complete(app.pick.context, picker_query_text(), app.pick.cur); // (once: MIN would call it twice)
+        app.pick.word = MIN(start, app.pick.cur);
+        picker_filter(picker_current_word());
+        app.pick.cycling = false;
+        app.pick.dirty = true;
+        if (!app.pick.match_count)
+        {
+            return;
+        }
+        if (app.pick.match_count == 1)
+        { // the only one: it's typed, nothing to choose from
+            const char *item = app.pick.items[app.pick.match[0]];
+            picker_replace(app.pick.word, app.pick.cur, item, strlen(item));
+            picker_clear_items();
+            app.pick.match_count = 0;
+            if (app.pick.changed)
+            {
+                app.pick.changed(app.pick.context, picker_query_text());
+            }
+            return;
+        }
+        app.pick.listed = true;
+        app.pick.rows =
+            MIN(app.pick.match_count, MAX(app.opt.minibuffer_lines, 1)); // (only as many lines as there are choices)
+        return;
+    }
+    picker_cycle(d);
+}
+
+static void picker_cycle(s32 d)
+{
+    if (!app.pick.match_count)
+    {
+        return;
+    }
+    if (!app.pick.cycling)
+    {
+        app.pick.sel = d > 0 ? 0 : app.pick.match_count - 1;
+    }
+    else
+    {
+        app.pick.sel = (app.pick.sel + d + app.pick.match_count) % app.pick.match_count;
+    }
+    const char *item = app.pick.items[app.pick.match[app.pick.sel]];
+    picker_replace(MIN(app.pick.word, app.pick.cur), app.pick.cur, item,
+                   strlen(item)); // (the word, or what tab put there)
+    app.pick.cycling = true;
+    app.pick.dirty = true;
+    if (app.pick.changed)
+    {
+        app.pick.changed(app.pick.context, picker_query_text());
+    }
+}
+
+// input: up/down through earlier lines
+// (as Neovim's: what's typed picks the lines that start with it)
+static void picker_history_move(s32 d)
+{
+    if (app.pick.history < 0)
+    {
+        return;
+    }
+    s32 n = picker_histories[app.pick.history].n, i = app.pick.hpos;
+    if (i >= n)
+    {
+        i = n;
+        snprintf(app.pick.hprefix, sizeof app.pick.hprefix, "%s", picker_query_text());
+    }
+    u64 pl = strlen(app.pick.hprefix);
+    do
+    {
+        i += d;
+    } while (i >= 0 && i < n && strncmp(picker_histories[app.pick.history].line[i], app.pick.hprefix, pl) != 0);
+    if (i < 0)
+    {
+        return;
+    }
+    if (i > n)
+    {
+        i = n;
+    }
+    app.pick.hpos = i;
+    app.pick.in_history = true;
+    picker_set_text(i == n ? app.pick.hprefix : picker_histories[app.pick.history].line[i]);
+    app.pick.in_history = false;
+}
+
+static void picker_edit_key(Key k)
+{ // line editing, in both kinds
+    bool ctrl = k.mods & MOD_CTRL;
+    if (k.cp == KEY_BACKSPACE || (ctrl && k.cp == 'h'))
+    {
+        if (app.pick.input && !app.pick.query.len)
+        {
+            picker_finish(-1, NULL, NULL); // (as Neovim's command line)
+        }
+        else if (app.pick.cur)
+        {
+            picker_delete_range(picker_previous_char(app.pick.cur), app.pick.cur);
+        }
+    }
+    else if (k.cp == KEY_DELETE)
+    {
+        picker_delete_range(app.pick.cur, picker_next_char(app.pick.cur));
+    }
+    else if (ctrl && k.cp == 'u' && !(k.mods & MOD_SHIFT))
+    {
+        picker_delete_range(0, app.pick.cur);
+    }
+    else if (ctrl && k.cp == 'w')
+    {
+        u64 a = app.pick.cur;
+        while (a > 0 && app.pick.query.p[a - 1] == ' ')
+        {
+            a--;
+        }
+        while (a > 0 && app.pick.query.p[a - 1] != ' ')
+        {
+            a--;
+        }
+        picker_delete_range(a, app.pick.cur);
+    }
+    else if (k.cp == KEY_LEFT || (ctrl && k.cp == 'b'))
+    {
+        app.pick.cur = picker_previous_char(app.pick.cur), app.pick.dirty = true, app.pick.cycling = false;
+        if (app.pick.listed)
+        {
+            picker_refilter(); // (another word: the choices go)
+        }
+    }
+    else if (k.cp == KEY_RIGHT || (ctrl && k.cp == 'f'))
+    {
+        app.pick.cur = picker_next_char(app.pick.cur), app.pick.dirty = true, app.pick.cycling = false;
+        if (app.pick.listed)
+        {
+            picker_refilter(); // (another word: the choices go)
+        }
+    }
+    else if (k.cp == KEY_HOME || (ctrl && k.cp == 'a'))
+    {
+        app.pick.cur = 0, app.pick.dirty = true, app.pick.cycling = false;
+        if (app.pick.listed)
+        {
+            picker_refilter(); // (another word: the choices go)
+        }
+    }
+    else if (k.cp == KEY_END || (ctrl && k.cp == 'e'))
+    {
+        app.pick.cur = app.pick.query.len, app.pick.dirty = true, app.pick.cycling = false;
+        if (app.pick.listed)
+        {
+            picker_refilter(); // (another word: the choices go)
+        }
+    }
+    else if (k.cp >= 32 && k.cp < 0x110000 && !(k.mods & (MOD_CTRL | MOD_ALT | MOD_SUPER)))
+    {
+        s32 cp = k.cp;
+        if ((k.mods & MOD_SHIFT) && cp >= 'a' && cp <= 'z')
+        {
+            cp -= 'a' - 'A';
+        }
+        char u[4];
+        picker_text(u, (u64)utf8_encode((u32)cp, u));
+    }
+}
+
+static void picker_key(Key k)
+{
+    bool ctrl = k.mods & MOD_CTRL, alt = k.mods & MOD_ALT;
+    if (app.pick.confirm)
+    {
+        picker_finish(-1, k.cp == 'y' && !(k.mods & ~MOD_SHIFT) ? "y" : NULL, NULL);
+        return;
+    }
+    const char *extra = picker_extra_key(k);
+    bool cancel = k.cp == KEY_ESC || (ctrl && (k.cp == 'c' || k.cp == 'g' || k.cp == '['));
+    if (extra)
+    {
+        picker_finish(picker_chosen(), picker_query_text(), extra);
+    }
+    else if (k.cp == KEY_ENTER && !(k.mods & ~MOD_SHIFT))
+    {
+        picker_finish(app.pick.input ? -1 : picker_chosen(), picker_query_text(), NULL);
+    }
+    else if (cancel)
+    {
+        picker_finish(-1, NULL, NULL);
+    }
+    else if (app.pick.input)
+    {
+        if (k.cp == KEY_TAB)
+        {
+            picker_tab(k.mods & MOD_SHIFT ? -1 : 1);
+        }
+        // ctrl-n/p: through the choices tab showed; with none shown, through history
+        else if (ctrl && (k.cp == 'n' || k.cp == 'j'))
+        {
+            app.pick.listed ? picker_cycle(1) : picker_history_move(1);
+        }
+        else if (ctrl && (k.cp == 'p' || k.cp == 'k'))
+        {
+            app.pick.listed ? picker_cycle(-1) : picker_history_move(-1);
+        }
+        else if (k.cp == KEY_UP || (alt && k.cp == 'p'))
+        {
+            picker_history_move(-1);
+        }
+        else if (k.cp == KEY_DOWN || (alt && k.cp == 'n'))
+        {
+            picker_history_move(1);
+        }
+        else
+        {
+            picker_edit_key(k);
+        }
+    }
+    else if (k.cp == KEY_DOWN || k.cp == KEY_TAB || (ctrl && (k.cp == 'n' || k.cp == 'j')))
+    {
+        picker_move(k.cp == KEY_TAB && (k.mods & MOD_SHIFT) ? -1 : 1);
+    }
+    else if (k.cp == KEY_UP || (ctrl && (k.cp == 'p' || k.cp == 'k')))
+    {
+        picker_move(-1);
+    }
+    else if (k.cp == KEY_PAGEDOWN || (ctrl && k.cp == 'd'))
+    {
+        picker_move(MAX(app.opt.minibuffer_lines, 1));
+    }
+    else if (k.cp == KEY_PAGEUP || (ctrl && k.cp == 'u' && (k.mods & MOD_SHIFT)))
+    {
+        picker_move(-MAX(app.opt.minibuffer_lines, 1));
+    }
+    else
+    {
+        picker_edit_key(k);
+    }
+    picker_tell_moved();
+}
+
+// ---------------------------------------------------------------------------
+// drawing
+
+// text at x clipped to max columns, the bytes listed in pos (sorted) in color hl
+static s32 picker_put_line(Screen *s, s32 x, s32 y, s32 max, const char *str, u32 fg, u32 bg, u16 attrs, const s32 *pos,
+                           u32 hl)
+{
+    s32 used = 0, k = 0;
+    for (const char *p = str; *p && used < max;)
+    {
+        s32 n = utf8_len((u8)*p);
+        if ((s32)strnlen(p, (u64)n) < n)
+        {
+            break;
+        }
+        s32 off = (s32)(p - str);
+        bool m = false;
+        while (pos && pos[k] >= 0 && pos[k] < off)
+        {
+            k++;
+        }
+        if (pos && pos[k] == off)
+        {
+            m = true;
+        }
+        char g[24] = {0}; // (the character and the combining marks after it: one cell, or two if it is wide)
+        u64 size = (u64)n;
+        memcpy(g, p, size);
+        p += n;
+        for (s32 next = utf8_len((u8)*p);
+             *p && (s32)strnlen(p, (u64)next) == next && screen_char_columns(p) == 0 && size + (u64)next < sizeof g;
+             next = utf8_len((u8)*p))
+        {
+            memcpy(g + size, p, (u64)next);
+            size += (u64)next, p += next;
+        }
+        s32 drawn = screen_text(s, x + used, y, max - used, g, m ? hl : fg, bg,
+                                m ? (u16)(attrs | GHOSTTY_STYLE_FLAG_BOLD) : attrs);
+        if (!drawn)
+        {
+            break; // (a wide character with one column left)
+        }
+        used += drawn;
+    }
+    return used;
+}
+
+// the minibuffer's height: it doesn't jump as you type
+static s32 picker_height(void)
+{
+    s32 rows = app.pick.confirm ? 0 : app.pick.rows;
+    return MIN(1 + rows, MAX(app.scr.rows - (app.opt.bar == 1 ? 1 : 0), 1));
+}
+
+static s32 picker_top(void)
+{
+    return app.pick.on ? app.scr.rows - picker_height() : app.scr.rows;
+}
+
+static void picker_draw(void)
+{
+    Screen *s = &app.scr;
+    const Options *o = &app.opt;
+    s32 h = picker_height(), y0 = s->rows - h;
+    s32 list = h - 1;
+    if (app.pick.sel >= 0 && app.pick.sel < app.pick.top)
+    {
+        app.pick.top = app.pick.sel;
+    }
+    if (app.pick.sel >= app.pick.top + list)
+    {
+        app.pick.top = app.pick.sel - list + 1;
+    }
+    screen_fill(s, 0, y0, s->cols, h, COLOR_DEFAULT, o->c_bar_bg);
+    // the prompt line: the prompt, what's typed, and how many match
+    s32 x = 1;
+    x += screen_text(s, x, y0, s->cols - x, app.pick.prompt, o->c_match, o->c_bar_bg, GHOSTTY_STYLE_FLAG_BOLD);
+    s32 qx = x;
+    x += screen_text(s, x, y0, s->cols - x, picker_query_text(), COLOR_DEFAULT, o->c_bar_bg, 0);
+    s32 right = s->cols;
+    if (!app.pick.input || app.pick.match_count)
+    {
+        char count[48];
+        if (app.pick.input && app.pick.sel >= 0)
+        {
+            snprintf(count, sizeof count, "%d/%d ", app.pick.sel + 1, app.pick.match_count);
+        }
+        else if (app.pick.input)
+        {
+            snprintf(count, sizeof count, "%d ", app.pick.match_count);
+        }
+        else
+        {
+            snprintf(count, sizeof count, "%d/%d ", app.pick.match_count, app.pick.item_count);
+        }
+        s32 cw = screen_text_columns(count);
+        right = s->cols - cw;
+        screen_text(s, right, y0, cw, count, o->c_bar_fg, o->c_bar_bg, 0);
+    }
+    s32 hw = screen_text_columns(app.pick.hint);
+    if (hw && right - hw - 2 > x + 2)
+    {
+        screen_text(s, right - hw - 2, y0, hw, app.pick.hint, o->c_bar_fg, o->c_bar_bg, 0);
+    }
+    // the cursor
+    s32 cc = qx;
+    for (u64 i = 0; i < app.pick.cur && app.pick.query.p;)
+    {
+        s32 n = utf8_len(app.pick.query.p[i]);
+        if (i + (u64)n > app.pick.query.len)
+        {
+            break;
+        }
+        cc += screen_char_columns((const char *)app.pick.query.p + i);
+        i += (u64)n;
+    }
+    app.cursor_x = MIN(cc, s->cols - 1), app.cursor_y = y0;
+    app.cursor_block = false;
+    // the choices, best first
+    const char *q = app.pick.input ? (app.pick.cycling ? "" : picker_current_word()) : picker_query_text();
+    s32 pos[256];
+    s32 dcol = 0; // where descriptions start: after the widest choice shown
+    for (s32 r = 0; r < list && app.pick.top + r < app.pick.match_count; r++)
+    {
+        if (app.pick.descs[app.pick.match[app.pick.top + r]])
+        {
+            dcol = MAX(dcol, screen_text_columns(app.pick.items[app.pick.match[app.pick.top + r]]));
+        }
+    }
+    dcol = MIN(dcol + 3, s->cols / 2);
+    for (s32 r = 0; r < list; r++)
+    {
+        s32 i = app.pick.top + r, y = y0 + 1 + r;
+        if (i >= app.pick.match_count)
+        {
+            break;
+        }
+        bool sel = i == app.pick.sel;
+        u32 bg = sel ? o->c_select : o->c_bar_bg;
+        if (sel)
+        {
+            screen_fill(s, 0, y, s->cols, 1, COLOR_DEFAULT, bg);
+        }
+        s32 idx = app.pick.match[i];
+        const char *item = app.pick.items[idx];
+        bool hl = *q && fuzzy_score(item, q, pos, (s32)array_count(pos)) >= 0;
+        if (sel)
+        {
+            screen_text(s, 0, y, 1, "❯", o->c_match, bg, GHOSTTY_STYLE_FLAG_BOLD);
+        }
+        picker_put_line(s, 2, y, s->cols - 3, item, sel ? COLOR_DEFAULT : o->c_tab_fg, bg,
+                        sel ? GHOSTTY_STYLE_FLAG_BOLD : 0, hl ? pos : NULL, o->c_match);
+        const char *d = app.pick.descs[idx];
+        if (d && 2 + dcol < s->cols - 1)
+        {
+            screen_text(s, 2 + dcol, y, s->cols - 3 - dcol, d, o->c_bar_fg, bg, 0);
+        }
+    }
+    if (!app.pick.match_count && list > 0 && !app.pick.input)
+    {
+        screen_text(s, 2, y0 + 1, s->cols - 3, app.pick.item_count ? "no match" : "nothing to choose", o->c_bar_fg,
+                    o->c_bar_bg, 0);
+    }
+    app.pick.dirty = false;
+}

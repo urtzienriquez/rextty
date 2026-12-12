@@ -1,0 +1,39 @@
+*mouse.txt*  The mouse
+
+|'mouse'| = false leaves the mouse to the terminal rextty runs in.
+
+==============================================================================
+IN BOTH                                                             *mouse*
+
+  click a pane         focus it
+  drag a border        resize the panes on either side; the programs get each
+                       size as you drag (|pane-size|)
+  click a tab          show it (in the bar, |'bar'|)
+  the wheel on the bar the next tab, the one before
+  the wheel on a pane  scroll back through its history; in TERMINAL mode
+                       this goes to NORMAL mode, and back at the bottom
+                       (|'scroll_enters_normal'|). A program on the
+                       alternate screen (a pager, an editor) gets arrow keys.
+
+A program that reads the mouse (Neovim, htop, a TUI) gets it in its pane,
+clicks, drags and the wheel.
+
+==============================================================================
+IN A TERMINAL                                                    *mouse-tui*
+
+Selecting text is the terminal's: hold shift to select with it, as in any
+terminal (Ghostty: shift+drag). To select with Neovim's keys, use NORMAL mode
+(|yanking|).
+
+==============================================================================
+IN REXTTY-GUI                                               *mouse-gui*
+
+  drag                 select; selecting copies to the primary selection
+  double-click         a word
+  triple-click         a line; with ctrl, a command's whole output (needs
+                       |shell-integration|)
+  alt+drag             a block
+  middle-click         paste the primary selection
+  ctrl+click           open the link under the pointer (|links|); the pointer
+                       becomes a hand while ctrl is held
+  shift+drag           select even in a program that reads the mouse

@@ -1,0 +1,299 @@
+*lua.txt*  init.lua and the `rextty` Lua module
+
+1. init.lua                 |init.lua|
+2. Running commands         |lua-cmd|
+3. Keys                     |lua-keymap|
+4. Commands of your own     |lua-command|
+5. Events                   |lua-autocmd|
+6. Actions                  |lua-action|
+7. What is open             |lua-state|
+8. Messages and questions   |lua-ui|
+9. Themes and colours       |lua-theme|
+10. Timers and programs    |lua-async|
+
+==============================================================================
+1. init.lua                                                        *init.lua*
+
+rextty reads `~/.config/rextty/init.lua` at start, with LuaJIT. Every
+setting is optional: without it, rextty uses its defaults (|options.txt|).
+`examples/init.lua` in rextty's source lists them all.
+
+  - The module is the global `rextty`; `local r = rextty` is shorter.
+  - Modules in `~/.config/rextty/lua/` can be `require()`d, as in Neovim.
+  - `print()` shows a message (|messages|).
+  - `:reload` (<leader>r) runs it again, from the defaults: options, keys,
+    commands and autocmds it made are made again.
+  - `rextty --clean` doesn't read it (|--clean|).
+  - An error in it shows as a message; what came before the error stays.
+
+`:lua {code}` runs Lua in the same state, and completes its names (|:lua|).
+
+==============================================================================
+2. Running commands                                                  *lua-cmd*
+
+rextty.cmd({line})                                              *rextty.cmd()*
+        Run a command line, as typed after `:`: >
+            rextty.cmd("tabnew logs")
+<       Returns true, or nil and the error.
+rextty.cmd.{name}([args...])
+        The same, as `vim.cmd` does: `rextty.cmd.tabnew("logs")`,
+        `rextty.cmd.panesplit("down")`. There are no other wrappers: every
+        command is reached this way.
+
+rextty.opt.{name}                                       (|rextty.opt|)
+        Read and set options.
+
+rextty.config_dir                                        *rextty.config_dir*
+        The folder init.lua is in: `~/.config/rextty`.
+rextty.version                                              *rextty.version*
+        rextty's version, as text.
+
+==============================================================================
+3. Keys                                                           *lua-keymap*
+
+rextty.keymap.set({mode}, {lhs}, {rhs} [, {opts}])       *rextty.keymap.set()*
+        Bind keys. >
+            rextty.keymap.set("n", "<leader>g", ":panesplit down",
+              { desc = "split down" })
+<       {mode}  where it applies (|keymap-modes|), or a list: `{"n", "t"}`
+        {lhs}   the keys, in Neovim's notation (|key-notation|)
+        {rhs}   what they do, one of:
+                - a command line: `":panesplit down"` (the `:` may go)
+                - a NORMAL command: `"next-word"` (|index-normal|)
+                - a Lua function
+                A Rex action is a command line too: `":action dev"`. In
+                modes `v` and `o`, only a NORMAL command or a function.
+        {opts}  `desc`: what the clue box and `:keys` show (else the
+                command line).
+                `pane = true`: a key of the focused pane only, as Neovim's
+                `buffer = true` (|paneplugin|); modes `n`, `v` and `o`.
+
+rextty.keymap.del({mode}, {lhs} [, {opts}])              *rextty.keymap.del()*
+        Remove a binding: yours, a default, or Rex's. With `{ pane = true }`:
+        one of the focused pane's own.
+
+rextty.keymap.list()                                    *rextty.keymap.list()*
+        Every binding as Rex resolved it, Rex's init.lua's included: a list
+        of `{ keys, mode, source, desc, active }` with what it runs: a
+        `command` line, a `callback`, or one of Rex's `action`s and its
+        `args` (JSON text).
+
+rextty.keymap.group({mode}, {lhs}, {name})             *rextty.keymap.group()*
+        Name a group of keys: the clue box shows `+name` for {lhs}.
+
+                                                               *keymap-modes*
+Modes are Neovim's letters or names, one spelling each:
+  `n` `normal`        NORMAL mode
+  `t` `terminal`      TERMINAL mode
+  `v` `x` `visual`    selecting (NORMAL's text keys)
+  `o`                 after an operator (`y`)
+  `""`                every mode
+  a Rex mode's name   that mode (|rex-modes|)
+
+==============================================================================
+4. Commands of your own                                          *lua-command*
+
+rextty.command.set({name}, {fn} [, {opts}])             *rextty.command.set()*
+        A command `:{name}`, as `nvim_create_user_command`. {fn} gets
+        `{ name, args, fargs, bang }`: the words as one string and as a
+        list, and whether it ran as `:{name}!`. `opts.desc` is its help in
+        `:commands`. >
+            rextty.command.set("work", function(c)
+              rextty.cmd.session("work")
+            end, { desc = "go to work" })
+<
+rextty.command.del({name})                              *rextty.command.del()*
+        Remove one.
+
+rextty.command.list()                                  *rextty.command.list()*
+        Yours, as `{ name, desc }`.
+
+==============================================================================
+5. Events                                                        *lua-autocmd*
+
+rextty.autocmd.set({event}, {fn} [, {opts}])            *rextty.autocmd.set()*
+        Run {fn} on {event}. Returns an id. `opts.desc` describes it. {fn}
+        gets one table, as Neovim's autocmds do: `event` (its name),
+        `session` (the id of the session it happened in) and what the event
+        is about: `tab`, `pane` (ids: |rextty.pane.get()| tells the rest),
+        `panetype`, `theme`, `mode`, `exit_code`. >
+            rextty.autocmd.set("command_finished", function(args)
+              if args.exit_code ~= 0 then
+                rextty.notify("failed: " .. rextty.pane.get(args.pane).short_id, "error")
+              end
+            end)
+<
+rextty.autocmd.del({id})                                *rextty.autocmd.del()*
+        Remove one.
+
+rextty.autocmd.list()                                  *rextty.autocmd.list()*
+        Every one, as `{ id, event, desc, fn }`.
+
+The events:
+  attached          rextty attached to a session (at start)        *attached*
+  session_changed   another session is shown                *session_changed*
+  tab_changed       another tab is shown (`tab`)                *tab_changed*
+  pane_changed      the focus moved to another pane (`pane`)   *pane_changed*
+  panetype          the focused pane's panetype changed            *panetype*
+                    (`pane`, `panetype`; |paneplugin|)
+  theme_changed     a theme was shown (`theme`;               *theme_changed*
+                    |theme-autocmd|)
+  mode_changed      NORMAL or TERMINAL mode (`mode`:           *mode_changed*
+                    `"normal"` or `"terminal"`)
+  pane_opened       a pane was made in the session shown        *pane_opened*
+                    (`pane`, `tab`)
+  pane_closed       a pane of the session shown went (`pane`,   *pane_closed*
+                    `tab`)
+  command_finished  a shell's command ended (`pane`,       *command_finished*
+                    `exit_code`): in a pane shown, by its prompt marks
+                    (|shell-integration|)
+  pane_exited       a pane's program ended (`pane`,             *pane_exited*
+                    `exit_code`), in any session
+  bell              a program rang the bell (`pane`), in any session   *bell*
+
+==============================================================================
+6. Actions                                                        *lua-action*
+
+Rex's actions (|rex-actions|), for what only Rex has: the actions of Rex's
+init.lua and the terminals' methods. rextty's own work is its commands
+(|rextty.cmd()|).
+
+rextty.action.run({name} [, {args}])                     *rextty.action.run()*
+        Perform an action, as |:action|: >
+            rextty.action.run("dev")
+            rextty.action.run("com.superlogical.terminal.reset")
+<
+rextty.action.list()                                    *rextty.action.list()*
+        Every action, rextty's then the server's, as `{ name, title }`.
+
+==============================================================================
+7. What is open                                                    *lua-state*
+
+rextty.session.list()                                  *rextty.session.list()*
+        The sessions: `{ id, name, current }`.
+rextty.session.current()                            *rextty.session.current()*
+        This one: `{ id, name }`.
+rextty.tab.list([{opts}])                                  *rextty.tab.list()*
+        Every tab of every session: `{ id, name, index, active, session }`
+        (`active`: the tab its session shows). `opts.session` keeps one
+        session's: a session's name, id or the end of it, `0` the current
+        one.
+rextty.pane.list([{opts}])                                *rextty.pane.list()*
+        Every pane of every session, as |:panes| (Neovim's
+        `nvim_list_bufs()`). `opts.session` and `opts.tab` keep one session's
+        or one tab's: a |pane-target| of a session or tab, or its number for
+        a tab; `0` is the current one. A tab is of the session given, else of
+        the one on screen. >
+            rextty.pane.list({ tab = 0 })   -- the panes of this tab
+<       Each pane is a table:
+          `id`, `short_id`   its id, and the end of it Rex's lists show
+          `name`            its own name (|:panerename|), or ""
+          `session`, `tab`  their ids
+          `program`         the program in front ("nvim"), `panetype`
+                            (|panetype|), `cwd`, `title`
+          `focused`, `shown`, `floating`
+          `exited`, `exit_code`  its program ended, and how
+          `at_prompt`       its shell waits at its prompt (a pane shown, with
+                            |shell-integration|)
+          `x`, `y`, `cols`, `rows`  where it is (a pane shown)
+rextty.pane.get({target})                                  *rextty.pane.get()*
+        The pane a |pane-target| names, as above, or nil.
+rextty.pane.current()                                  *rextty.pane.current()*
+        The focused pane, as above.
+rextty.pane.text([{target}] [, {opts}])                   *rextty.pane.text()*
+        The lines of a pane (a |pane-target|; none: the focused one), as
+        Neovim's `nvim_buf_get_lines()`: the screen, lines the terminal
+        wrapped joined again, spaces at their ends gone, blank lines under
+        the last left out. A pane in any tab or session. {opts}:
+          `scrollback`  the scrollback too
+          `lines`       only the last N lines, of the scrollback too >
+            local last = rextty.pane.text("tests", { lines = 1 })[1]
+<
+rextty.pane.send({text} [, {opts}])                       *rextty.pane.send()*
+        Type text into a pane, as Neovim's `chansend()`; it goes after what
+        was sent before it. {opts}:
+          `pane`    a |pane-target| (the focused pane when none): a pane in
+                    any tab or session
+          `keys`    read keys in Neovim's notation (|key-notation|): `<CR>`,
+                    `<C-c>`, `<Esc>`, `<Up>`; `<lt>` is a `<`
+          `submit`  paste the text and press <Enter> as one piece of input,
+                    as `rex send --submit` (a shell or a coding agent takes
+                    it whole) >
+            rextty.pane.send("make test", { pane = "tests", submit = true })
+            rextty.pane.send("<C-c>", { pane = "tests", keys = true })
+
+==============================================================================
+8. Messages and questions                                             *lua-ui*
+
+rextty.notify({msg} [, {level}])                             *rextty.notify()*
+        Show a message (|messages|). {level}: `"info"` (the default),
+        `"warn"` (the `warn` colour, |rextty.color.set()|) or `"error"`
+        (red); any other is an error.
+
+rextty.ui.select({items}, {opts}, {on_choice})             *rextty.ui.select()*
+        Choose one of {items} in the minibuffer, as `vim.ui.select`.
+        `opts.prompt` is the prompt; `opts.format_item(item)` the text shown
+        for each. `on_choice(item, index, query)` gets nil when cancelled,
+        and the text typed. >
+            rextty.ui.select({ "a", "b" }, { prompt = "pick " }, function(item)
+              if item then rextty.notify(item) end
+            end)
+<
+rextty.ui.input({opts}, {on_confirm})                       *rextty.ui.input()*
+        Ask for a line of text, as `vim.ui.input`. `opts.prompt`,
+        `opts.default`; `on_confirm(text)` gets nil when cancelled.
+
+==============================================================================
+9. Themes and colours                                            *lua-theme*
+
+See |themes.txt|.
+
+rextty.theme.set({name}, {colours})                       *rextty.theme.set()*
+        A theme of your own (|theme-colours|).
+rextty.theme.del({name})                                  *rextty.theme.del()*
+        Remove one of yours.
+rextty.theme.list()                                      *rextty.theme.list()*
+        Every theme's name, sorted: yours, the files, the built-in ones.
+rextty.theme.get({name})                                  *rextty.theme.get()*
+        A theme's colours, as `rextty.theme.set` takes them.
+
+rextty.color.set({name}, {colour})                        *rextty.color.set()*
+        Change one colour of what is shown (|colours|).
+rextty.color.get({name})                                  *rextty.color.get()*
+        One colour, or nil.
+rextty.color.list()                                      *rextty.color.list()*
+        Every colour shown, by name, and the palette.
+
+==============================================================================
+10. Timers and programs                                          *lua-async*
+
+Their functions run when rextty has done what it was doing, never in the
+middle of it, and nothing waits for them: a program's output is read as it
+comes. `:reload` and leaving rextty stop them all.
+
+rextty.timer.set({ms}, {fn} [, {opts}])                   *rextty.timer.set()*
+        Run {fn} after {ms} milliseconds, as Neovim's `vim.defer_fn()`;
+        `opts.every`: again every N ms, till |rextty.timer.del()|. Returns
+        an id. >
+            rextty.timer.set(0, function() rextty.notify("after this key") end)
+            local id = rextty.timer.set(1000, tick, { every = 1000 })
+<
+rextty.timer.del({id})                                    *rextty.timer.del()*
+        Stop one.
+rextty.timer.list()                                      *rextty.timer.list()*
+        Every one, as `{ id, ms, every }`: `ms` till it runs.
+
+rextty.system({argv} [, {opts}] [, {on_exit}])                *rextty.system()*
+        Run a program, as Neovim's `vim.system()`: {argv} is it and its
+        arguments, run without a shell, and rextty doesn't wait for it.
+        `on_exit(result)` runs once it ended, with `code`, `signal`,
+        `stdout` and `stderr` (16 MiB of each at most). {opts}:
+          `cwd`         where it runs
+          `stdin`       text for its input (64 KiB at most)
+          `timeout_ms`  then it gets `SIGTERM`
+        Returns `{ id, kill }`: `obj:kill()` sends `SIGTERM`, or the signal
+        given (`"KILL"`, `"INT"`, `"HUP"` or a number). >
+            rextty.system({ "git", "pull" }, { cwd = os.getenv("HOME") .. "/src" }, function(r)
+              rextty.notify(r.code == 0 and "pulled" or r.stderr, r.code == 0 and "info" or "error")
+            end)
+<

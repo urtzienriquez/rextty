@@ -1,0 +1,196 @@
+*commands.txt*  Every command, by the object it acts on
+
+A command is its object and its verb fused, as in Neovim: `:tabnew`,
+`:sessionclose`. A command that lists things to choose from is the plural
+noun (`:sessions`). `:commands` lists them all; |index-commands| too. The
+same names run from a shell (|rextty-start|), from Lua (|rextty.cmd()|) and
+from keys (|mapping|).
+
+Arguments:
+  {dir}       `left`, `down`, `up` or `right`
+  next  previous   also `+` and `-`
+  {N}         a number; a tab's counts from |'tab_base_index'|
+  [name]      a name you may leave out: rextty asks for it in the minibuffer,
+              with completion, or uses the current one
+  !           skips the command's question (|:bang|)
+
+1. rextty          |commands-rextty|
+2. Lists           |commands-lists|
+3. Sessions        |commands-sessions|
+4. Tabs            |commands-tabs|
+5. Panes           |commands-panes|
+6. Floats          |commands-floats|
+7. Theme and font  |commands-look|
+
+==============================================================================
+1. rextty                                                    *commands-rextty*
+
+:detach                 Leave rextty; the session keeps running, and             *:detach*
+                        `rextty` attaches again. `ZD` in NORMAL mode.               *ZD*
+:serverstop[!]          Stop the Rex server and every program in it, after   *:serverstop*
+                        a question (|'confirm_kill'|). `ZQ`.                        *ZQ*
+:redraw                 Draw the screen again. <C-l>.                            *:redraw*
+:reload                 Run init.lua again, and have Rex read its own            *:reload*
+                        (|rex-init|). <leader>r.
+:lua {code}             Run Lua, as in init.lua: `:lua rextty.opt.bar = "top"`.     *:lua*
+                        `print()` shows a message.
+:echo {text}            Show a message.                                            *:echo*
+:open {url}             Open a link or a file in the desktop's app for it:         *:open*
+                        http, https, mailto, file, or a file's path. A program
+                        or a `.desktop` file is never opened (|links|).
+:help [topic]           This help (|:help|).
+:action {name} [args]   Perform one of Rex's actions (|rex-actions|), with *:action*
+                        {key}={value} arguments: `:action dev`, `:action
+                        com.superlogical.terminal.reset`. It completes every
+                        action's name, Rex's block methods too.
+:undo                   Bring back what you closed last (a pane, tab or            *:undo*
+                        session), its programs still running, within
+                        |'undo_seconds'|. <leader>u.
+:historyback            Go back to the pane you were in, in any session.    *:historyback*
+                        <leader><.
+:historyforward         Return to where `:historyback` left. <leader>>.  *:historyforward*
+:mode normal|terminal   Change the mode (|:mode|).
+:search [backward]      Search the pane's text in NORMAL mode (|/|).             *:search*
+:tutor [lesson]         The tutor (|tutor|).
+
+==============================================================================
+2. Lists                                                      *commands-lists*
+
+Each opens a list in the minibuffer (|minibuffer.txt|): type to filter,
+<Enter> picks.
+
+:keys                   The keys in force, and the file that set each.             *:keys*
+                        <leader>fk.
+:commands               Every command, with its keys: yours too.    *:commands*
+                        <Enter> puts it on the command line. <leader><Space>.
+:sessions               The sessions: <Enter> switches to one (or makes a      *:sessions*
+                        new one with the name typed), <C-x> closes it, <C-r>
+                        renames it. <leader>ff.
+:normalcommands         NORMAL mode's text commands (|index-normal|).    *:normalcommands*
+:activity               What programs are doing in every session: working,     *:activity*
+                        done, failed, waiting for you, and why. <leader>fa.
+:resumes                What Rex would start again in this pane after a         *:resumes*
+                        restart, or why not (|program-resume|). <leader>fr.
+:themes                 The themes, each shown as you move to it; <Enter>        *:themes*
+                        keeps it, <Esc> goes back (|themes.txt|).
+:panes                  Every pane of every session, as Neovim's `:ls`:            *:panes*
+                        its id (|pane-target|), its marks, where it is, its
+                        program and state. Type `claude` or `blocked` and
+                        <Enter> goes there. The marks:
+                          `%`  the focused pane   `#`  the one before it
+                          `a`  shown              `h`  in a tab out of sight
+                          `R`  its program runs   `F`  it finished
+                          `>`  its shell is at its prompt
+:ports                  The ports the tab's programs listen on; <Enter>            *:ports*
+                        opens `http://localhost:PORT`.
+:floats                 The tab's floating panes: <Enter> brings one back and     *:floats*
+                        focuses it, <C-x> minimizes it.
+
+==============================================================================
+3. Sessions                                                *commands-sessions*
+
+See |sessions.txt|.
+
+:session {name}         Switch to session {name}.                                *:session*
+:sessionnew [name]      Make a session and switch to it.                      *:sessionnew*
+                        <leader>sn.
+:sessionnext            The next session; <leader>s].                        *:sessionnext*
+:sessionprevious        The session before; <leader>s[.                  *:sessionprevious*
+:sessionrename [name]   Rename this session. <leader>sr.                   *:sessionrename*
+:sessionclose[!] [name] End a session and its programs, after a question.   *:sessionclose*
+                        `ZZ` closes this one.                                       *ZZ*
+:sessionsave [name]     Save this session to disk, to restore any time        *:sessionsave*
+                        later; the name is the session's unless given.
+                        <leader>ss.
+:sessionrestore [name]  Bring back a saved session; none: choose one.      *:sessionrestore*
+                        <leader>fs.
+:sessiondelete[!] {name}  Delete a saved session.                         *:sessiondelete*
+
+==============================================================================
+4. Tabs                                                        *commands-tabs*
+
+See |layout.txt|.
+
+:tabnew [name]          Open a tab, with a shell in the focused pane's            *:tabnew*
+                        directory. <C-w>t.
+:tabnext [N]            The next tab (after the last: the first), or tab N.     *:tabnext*
+                        `gt`, <C-M-l>, <leader>1 … 9.
+:tabprevious            The tab before (before the first: the last). `gT`,  *:tabprevious*
+                        <C-M-h>.
+:tabrename [name]       Rename this tab. <leader>tr.                           *:tabrename*
+:tabmove backward|forward  Move the tab.                                        *:tabmove*
+:tabtosession [next|previous|name]  Move the tab to another session;      *:tabtosession*
+                        none: choose one. <leader>ts.
+:tabclose               Close this tab and its panes.                           *:tabclose*
+:tabonly                Close every other tab.                                   *:tabonly*
+:tabmute                Mute this tab: no bells, marks or notifications;         *:tabmute*
+                        again unmutes (|activity|).
+:tabunread              Mark this tab with `•` until you come back to it.      *:tabunread*
+
+==============================================================================
+5. Panes                                                      *commands-panes*
+
+See |layout.txt|.
+
+                                                                 *pane-target*
+A pane is named as Rex's own commands name it (`rex focus`, `rex send -b`), so
+one name works in rextty, in Lua and in a script:
+  `0`             the focused pane (in Lua, nil too)
+  `c7c819`        its id, or the end of it (4 characters or more): |:panes|
+                  shows the last 6, a shell in the pane has the whole id in
+                  `$REX_BLOCK`
+  `tests`         its name (|:panerename|)
+This session's panes come first; a name two of them have is an error that
+asks for the id. >
+    :panerename tests
+    :pane tests
+    rextty.pane.send("make<CR>", { pane = "tests", keys = true })
+    rex send --submit -b tests make
+<
+:pane {target}          Go to the pane, in any session (as Neovim's `:buffer`).      *:pane*
+:panesplit [{dir}|auto] Split the pane: a new shell to the {dir} (`right`     *:panesplit*
+                        when none), in the same directory. `auto` splits
+                        along the longer side. <C-w>v, <C-w>s.
+:panefocus {dir}|next|previous  Focus another pane. <C-w>h/j/k/l.          *:panefocus*
+:panenavigate {dir}     As `:panefocus`, but in a Neovim pane Neovim's       *:panenavigate*
+                        own windows first. <M-h/j/k/l>.
+:paneresize {dir} [N]   Move the pane's border N cells (|'pane_resize_step'|).  *:paneresize*
+                        <M-S-h/j/k/l>.
+:paneswap {dir}         Swap the pane with its neighbour. <C-w>H/J/K/L.        *:paneswap*
+:panetotab              Move the pane to another tab: choose one.             *:panetotab*
+                        <leader>pt.
+:panezoom               Zoom the pane to fill the tab; again: back. <C-w>z.    *:panezoom*
+:panerename [name]      Name the pane: on its float, its tab and the         *:panerename*
+                        lists. Empty: its own name again.
+:panebalance            Share the space evenly between the panes. <C-w>=.   *:panebalance*
+:panefloat              Float the pane, or put a float back in the layout.    *:panefloat*
+                        <leader>po.
+:panesend {text}        Type text into the pane, its keys in Neovim's             *:panesend*
+                        notation (|key-notation|): `:panesend make<CR>` runs
+                        `make`, `:panesend <C-c>` stops it, `<lt>` is a `<`.
+                        Rex's spelling works too (`<ctrl+c>`), and `<leader>`
+                        sends the leader key itself. In Lua:
+                        |rextty.pane.send()|.
+:panescroll {N}|pageup|pagedown|top|bottom  Scroll the pane's view.         *:panescroll*
+:paneclose              Close the pane. <C-w>q.                                *:paneclose*
+:paneonly               Close every other pane in the tab. <C-w>o.              *:paneonly*
+
+==============================================================================
+6. Floats                                                    *commands-floats*
+
+See |float|.
+
+:floatnew               Open a floating shell. <leader>pf.                      *:floatnew*
+:floatminimize [all]    Minimize the focused float; `all`: every float of   *:floatminimize*
+                        the tab. With no float focused: bring them all back.
+:floats                 The tab's floats (|:floats|).
+
+==============================================================================
+7. Theme and font                                              *commands-look*
+
+:theme [name]           Show a theme now, for dark and light; none: say      *:theme*
+                        which is shown. To choose one: |:themes|. For good:
+                        |'theme'|.
+:fontincrease           The window: the text a point bigger. `+`.          *:fontincrease*
+:fontdecrease           The window: a point smaller. `-`.                  *:fontdecrease*
+:fontreset              The window: the text at |'font_size'|. `=`.           *:fontreset*

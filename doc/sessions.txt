@@ -1,0 +1,54 @@
+*sessions.txt*  Sessions, saving and restoring them, Program Resume
+
+==============================================================================
+SESSIONS                                                          *session*
+
+A session is a set of tabs with a name, held by Rex: it keeps running when
+rextty quits (`:detach`, `ZD`) and while no client shows it. `rextty {name}`
+attaches to one, made if missing; `rextty` to the server's current one.
+
+`:sessions` (<leader>ff) lists them: <CR> switches (or makes one with the
+name typed), <C-x> closes one, <C-r> renames it. `:session {name}`,
+`:sessionnext`, `:sessionprevious` (<leader>s] s[) switch; `:sessionnew`
+(<leader>sn) makes one; `:sessionclose` (`ZZ` for this one) ends one and its
+programs, after a question. |commands-sessions| has them all.
+
+Rex keeps live sessions by itself: after a restart of the server, they come
+back with what Program Resume can restart (|program-resume|). To keep one for
+later, even after you close it, save it.
+
+==============================================================================
+SAVING AND RESTORING                                        *saved-sessions*
+
+`:sessionsave [name]` (<leader>ss: the session's own name) saves the session
+to disk. `:sessionrestore` (<leader>fs) lists what you saved and brings one
+back, as does `rextty sessionrestore {name}` from a shell;
+`rextty sessionrestore` lists them. Restoring a session that's open makes a second
+copy. `:sessiondelete {name}`, or <C-x> in the list, deletes a save; saving
+with a name that exists replaces it.
+
+A save holds the session's tabs, splits and floats, and each pane's
+directory, scrollback and program. The help and the tutor are left out.
+These programs start again by themselves:
+  - Claude Code, on the conversation it had open (`claude --resume …`);
+  - Neovim, from a session file rextty has it write: its files, windows and
+    tabs. Save your changes first: `:sessionsave` warns when there are
+    unsaved ones;
+  - what Rex's Program Resume knows how to resume.
+Any other program (a server, `make`, `htop`) comes back typed at the prompt,
+waiting for your <CR>: a command saved mid-run (`make deploy`, `rm -rf build`)
+never runs again by surprise. The save's message marks these "typed".
+
+Each save is a folder in `~/.local/share/rextty/sessions`, readable only by
+you: commands can hold secrets.
+
+==============================================================================
+PROGRAM RESUME                                              *program-resume*
+
+When the Rex server restarts, it starts again the programs it trusts. Tell it
+to trust one in Rex's init.lua; for Neovim: >
+    rex.set("resume.trust.nvim", { command = { "nvim" }, detect = true })
+<
+`:resumes` (<leader>fr) shows what Rex would start again in this pane: ▶
+"comes back", or why it won't (no rule, a flag the rule doesn't list). When
+nothing would, the message shows the rule to add.

@@ -1,0 +1,29 @@
+// What the rest of rextty uses from normal_keys.c (the file says what it does).
+#ifndef REXTTY_MODES_NORMAL_KEYS_H
+#define REXTTY_MODES_NORMAL_KEYS_H
+
+// a count, an operator, a sequence or f/t waiting
+static bool normal_busy(void);
+// the operator, the selection, the highlights away
+static void normal_escape(void);
+// the clue box: the keys after what's typed so far, in the mode copy is in
+// the keys typed so far (0: none) and the mode (n v o)
+static s32 normal_pending(Key *seq, s32 max, char *mode);
+static void normal_each_binding(char mode, ClueFn fn, void *context);
+// a key of the focused pane's own (|paneplugin|) starts with k; each of them, for :keys
+static bool normal_pane_key_starts(Key k);
+static void normal_each_pane_binding(void (*fn)(void *context, const char *keys, const char *what, const char *modes),
+                                     void *context);
+// NORMAL mode: on the focused pane
+static void normal_sync(void);
+// true if it took it
+static bool normal_key(Key k);
+// the wheel over the copy pane
+static void normal_wheel(s32 lines);
+static bool normal_on_pane(const Pane *p);
+// NORMAL mode: output doesn't scroll the pane  // the focused Neovim
+static void normal_on_output(Pane *p, bool done);
+// the / prompt (? backward)
+static void normal_search_start(bool backward);
+
+#endif

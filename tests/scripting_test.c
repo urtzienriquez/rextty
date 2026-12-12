@@ -1,0 +1,193 @@
+// Scripting the terminals: naming panes (targets), text and keys sent as Rex's input parts, the command_finished event
+// from a shell's prompt marks wherever the stream is cut, and Lua's timers.
+
+#include "../src/rextty.c"
+#include "frontend_none.c"
+
+static s32 failures;
+
+#define CHECK(what, cond)                                                                                              \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        if (!(cond))                                                                                                   \
+        {                                                                                                              \
+            printf("FAIL %s: %s\n", what, error_message());                                                            \
+            failures++;                                                                                                \
+        }                                                                                                              \
+    } while (0)
+
+static const char test_view[] =
+    "{\"session_id\":\"session:s1\",\"label\":\"work\",\"active_window_id\":\"window:w1\",\"windows\":["
+    "{\"window_id\":\"window:w1\",\"label\":\"editor\",\"focused_block_id\":\"block:0000-bbbb22\",\"layers\":["
+    "{\"kind\":\"tiled\",\"blocks\":["
+    "{\"block_id\":\"block:0000-aaaa11\",\"label\":\"tests\",\"flavor\":\"com.superlogical.terminal.shell\"},"
+    "{\"block_id\":\"block:0000-bbbb22\",\"label\":\"shell\",\"flavor\":\"com.superlogical.terminal.shell\"},"
+    "{\"block_id\":\"block:0000-cccc33\",\"label\":\"dup\",\"flavor\":\"com.superlogical.terminal.shell\"},"
+    "{\"block_id\":\"block:0000-dddd44\",\"label\":\"dup\",\"flavor\":\"com.superlogical.terminal.shell\"}]}]}]}";
+
+static void test_targets(void)
+{
+    app.view = json_parse(test_view, strlen(test_view));
+    copy_text(app.session_id, sizeof app.session_id, "session:s1");
+    copy_text(app.session_label, sizeof app.session_label, "work");
+    copy_text(app.focused, sizeof app.focused, "block:0000-bbbb22");
+    PaneInfo info;
+    clear_error();
+    CHECK("0 is the focused pane", !target_pane("0", &info) && !strcmp(info.block_id, "block:0000-bbbb22"));
+    CHECK("no target is the focused pane", !target_pane(NULL, &info) && !strcmp(info.block_id, app.focused));
+    CHECK("a name", !target_pane("tests", &info) && !strcmp(info.block_id, "block:0000-aaaa11") &&
+                        !strcmp(info.name, "tests") && !strcmp(info.session_name, "work") &&
+                        info.tab_index == app.opt.tab_base_index);
+    CHECK("Rex's made-up name is a label, not a name", !target_pane("shell", &info) && !info.name[0]);
+    CHECK("the end of an id", !target_pane("cc33", &info) && !strcmp(info.block_id, "block:0000-cccc33"));
+    CHECK("the whole id", !target_pane("block:0000-dddd44", &info) && !strcmp(info.block_id, "block:0000-dddd44"));
+    clear_error();
+    CHECK("a name two panes have", target_pane("dup", &info) && strstr(error_message(), "2 panes are named dup"));
+    clear_error();
+    CHECK("too short an end names nothing", !target_matches("44", "block:0000-dddd44", ""));
+    CHECK("the start of an id names nothing", !target_matches("block:0000", "block:0000-dddd44", ""));
+    CHECK("the short id", !strcmp(target_short_id("block:0000-dddd44"), "dddd44"));
+    json_free(app.view);
+    app.view = NULL;
+}
+
+static void expect_parts(const char *what, PaneSendOptions how, const char *text, const char *want)
+{
+    PaneInputQueue queue = {0};
+    const char *kind = how.submit ? "paste" : "text";
+    if (how.keys)
+    {
+        pane_input_add_notation(&queue, kind, text, strlen(text));
+    }
+    else
+    {
+        pane_input_add_part(&queue, kind, text, strlen(text));
+    }
+    if (how.submit)
+    {
+        pane_input_add_part(&queue, "key", "enter", 5);
+    }
+    const char *got = queue.parts.len ? (const char *)queue.parts.p : "";
+    if (strcmp(got, want) != 0)
+    {
+        printf("FAIL %s:\n  got  %s\n  want %s\n", what, got, want);
+        failures++;
+    }
+    buffer_free(&queue.parts);
+}
+
+static void test_parts(void)
+{
+    expect_parts("text as it is", (PaneSendOptions){0}, "a<CR>", "{\"text\":\"a<CR>\"}\n");
+    expect_parts("keys in Neovim's notation", (PaneSendOptions){.keys = true}, "make<CR>",
+                 "{\"text\":\"make\"}\n{\"key\":\"enter\"}\n");
+    expect_parts("<lt> and a <...> that names no key", (PaneSendOptions){.keys = true}, "x<lt>y<nope><C-c>",
+                 "{\"text\":\"x\"}\n{\"text\":\"<\"}\n{\"text\":\"y<nope>\"}\n{\"key\":\"ctrl+c\"}\n");
+    expect_parts("a key alone", (PaneSendOptions){.keys = true}, "<Up>", "{\"key\":\"up\"}\n");
+    app.opt.leader = (Key){'b', MOD_CTRL};
+    expect_parts("Rex's spelling, and the leader key", (PaneSendOptions){.keys = true}, "<escape><ctrl+d><leader>",
+                 "{\"key\":\"esc\"}\n{\"key\":\"ctrl+d\"}\n{\"key\":\"ctrl+b\"}\n");
+    expect_parts("a character in <> is text", (PaneSendOptions){.keys = true}, "a<x>b", "{\"text\":\"a<x>b\"}\n");
+    expect_parts("submit: a paste, then enter", (PaneSendOptions){.submit = true}, "ls -l\nwc",
+                 "{\"paste\":\"ls -l\\nwc\"}\n{\"key\":\"enter\"}\n");
+}
+
+// a shell's D marks (their status) in a stream cut at every byte: a command_finished each, with the status (code -1:
+// not looked at)
+static void expect_finished(const char *what, const char *stream, s32 events, bool has_code, s32 code)
+{
+    u64 n = strlen(stream);
+    for (u64 cut = 0; cut <= n; cut++)
+    {
+        Pane pane = {0};
+        pane.nonce = 1234;
+        copy_text(pane.block_id, sizeof pane.block_id, "block:0000-aaaa11");
+        if (ghostty_terminal_new(NULL, &pane.term, 80, 24) != GHOSTTY_SUCCESS)
+        {
+            printf("FAIL %s: no terminal\n", what);
+            failures++;
+            return;
+        }
+        config_emit_queue_count = 0;
+        // (in three writes: the end of the first is kept for the second, whatever their sizes)
+        u64 third = cut / 2;
+        pane_live_write(&pane, (const u8 *)stream, third);
+        pane_live_write(&pane, (const u8 *)stream + third, cut - third);
+        pane_live_write(&pane, (const u8 *)stream + cut, n - cut);
+        bool ok = config_emit_queue_count == events;
+        for (s32 i = 0; ok && i < config_emit_queue_count; i++)
+        {
+            const AutocmdArgs *args = &config_emit_queue[i].args;
+            ok = !strcmp(config_emit_queue[i].event, "command_finished") && !strcmp(args->pane, pane.block_id) &&
+                 args->has_exit_code == has_code && (!has_code || code < 0 || args->exit_code == code);
+        }
+        if (!ok)
+        {
+            printf("FAIL %s, cut at %zu: %d events (want %d)\n", what, cut, config_emit_queue_count, events);
+            failures++;
+        }
+        buffer_free(&pane.pre);
+        ghostty_terminal_free(pane.term);
+    }
+    config_emit_queue_count = 0;
+}
+
+static void test_finished(void)
+{
+    expect_finished("a command's status", "ls\r\n\x1b]133;D;127\x07\x1b]133;A\x07$ ", 1, true, 127);
+    expect_finished("ST ends the mark", "out\x1b]133;D;0\x1b\\$ ", 1, true, 0);
+    expect_finished("no status", "\x1b]133;D\x07", 1, false, 0);
+    expect_finished("two commands", "\x1b]133;D;1\x07x\x1b]133;C\x07y\x1b]133;D;2\x07", 2, true, -1);
+    expect_finished("a prompt is no command's end", "\x1b]133;A\x07$ \x1b]133;B\x07", 0, false, 0);
+}
+
+static void test_timers(void)
+{
+    app_clean = true;
+    config_setup();
+    clear_error();
+    CHECK("timers set", !config_run("order = ''\n"
+                                    "rextty.timer.set(20, function() order = order .. 'b' end)\n"
+                                    "rextty.timer.set(0, function() order = order .. 'a' end)\n"
+                                    "local count = 0\n"
+                                    "every = rextty.timer.set(0, function()\n"
+                                    "  count = count + 1; order = order .. 'e'\n"
+                                    "  if count == 3 then rextty.timer.del(every) end\n"
+                                    "end, { every = 1 })\n"
+                                    "gone = rextty.timer.set(0, function() order = order .. 'x' end)\n"
+                                    "rextty.timer.del(gone)\n"));
+    s32 count;
+    async_timers(&count);
+    CHECK("three timers wait", count == 3);
+    f64 now = time_now_ms();
+    async_tick(now + 5);   // (a and e: due; b not yet)
+    async_tick(now + 100); // (b, and e again)
+    async_tick(now + 200); // (e a third time: then it deletes itself)
+    async_tick(now + 300); // (nothing left)
+    lua_getglobal(config_lua, "order");
+    const char *order = lua_tostring(config_lua, -1);
+    // (now+5: a, then e; now+100: e (due at now+6) before b (now+20); now+200: e a third time)
+    CHECK("they run in time order, a deleted one never, a repeating one till deleted",
+          order && !strcmp(order, "aeebe"));
+    if (order && strcmp(order, "aeebe") != 0)
+    {
+        printf("  order: %s\n", order);
+    }
+    lua_pop(config_lua, 1);
+    async_timers(&count);
+    CHECK("no timer is left", count == 0);
+    config_teardown();
+}
+
+int main(void)
+{
+    test_targets();
+    test_parts();
+    test_finished();
+    test_timers();
+    if (!failures)
+    {
+        printf("scripting: all passed\n");
+    }
+    return failures ? 1 : 0;
+}

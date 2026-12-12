@@ -1,0 +1,7 @@
+-std=c11
+-Wall
+-Wextra
+-Ivendor/libghostty-vt/out/include
+-DGHOSTTY_STATIC
+-D_GNU_SOURCE
+-I/home/urtzi/Documents/GitHub/rextty/vendor/luajit/src

@@ -1,0 +1,729 @@
+// The ":" command line, with completion: commands, their arguments, actions, and Lua's names after :lua.
+
+static s32 command_mode(Args *a)
+{
+    const char *which = command_arg(a, 1);
+    if (which && (!strcmp(which, "terminal") || !strcmp(which, "t")))
+    {
+        mode_set(MODE_TERMINAL);
+        return 0;
+    }
+    if (!which || (strcmp(which, "normal") != 0 && strcmp(which, "n") != 0))
+    {
+        fail("mode: normal or terminal");
+        return -1;
+    }
+    // a key typed in a Neovim that's in a mode of its own (its terminal, insert...):
+    // the key is Neovim's, to leave that mode; pressed again, it's rextty's
+    if (app.mode == MODE_TERMINAL && app_key_held() && nvim_focused_busy() && app_pass_key())
+    {
+        return 0;
+    }
+    mode_set(MODE_NORMAL);
+    return 0;
+}
+
+// NORMAL mode's search through the pane's text (backward: ?, from the newest line up)
+static s32 command_search(Args *a)
+{
+    const char *which = command_arg(a, 1);
+    if (which && strcmp(which, "backward") != 0 && strcmp(which, "forward") != 0)
+    {
+        fail("search: forward or backward");
+        return -1;
+    }
+    if (app.mode != MODE_NORMAL)
+    {
+        mode_set(MODE_NORMAL); // (not when in it: NORMAL again is Esc, which could leave it or drop the selection)
+    }
+    if (normal_active())
+    {
+        normal_search_start(which && !strcmp(which, "backward"));
+    }
+    return 0;
+}
+
+static s32 command_normalcommands(Args *a)
+{
+    Buffer b = {0};
+    s32 wn = 4;
+    for (s32 i = 0; i < normal_command_count(); i++)
+    {
+        const char *desc, *name = normal_command(i, &desc);
+        wn = MAX(wn, screen_text_columns(name));
+    }
+    for (s32 i = 0; i < normal_command_count(); i++)
+    {
+        const char *desc, *name = normal_command(i, &desc);
+        draw_text_cell(&b, name, MIN(wn, 30));
+        buffer_printf(&b, "  %s\n", desc ? desc : "");
+    }
+    PickerOptions o = {
+        .prompt = "normal command ", .hint = "rextty.keymap.set(\"n\", keys, command)", .keep_order = true};
+    s32 r = ui_pick_text((char *)b.p, b.len, &o, NULL, NULL, 0);
+    buffer_free(&b);
+    return r;
+}
+
+static s32 command_lua(Args *a)
+{
+    return config_run(a->rest ? a->rest : "");
+}
+
+static s32 command_echo(Args *a)
+{
+    notify(false, "%s", a->rest ? a->rest : "");
+    return 0;
+}
+
+typedef struct
+{
+    char keys[200], what[240], mode[24], source[160];
+} CommandKeysRow;
+
+typedef struct
+{
+    CommandKeysRow *rows; // (NULL: only counted)
+    s32 count;
+    char panetype[64];
+} CommandKeysPane;
+
+// a key of the focused pane's own (|paneplugin|): a row of :keys
+static void command_keys_pane_row(void *context, const char *keys, const char *what, const char *modes)
+{
+    CommandKeysPane *pane = context;
+    if (pane->rows)
+    {
+        CommandKeysRow *r = &pane->rows[pane->count];
+        snprintf(r->keys, sizeof r->keys, "%s", keys);
+        snprintf(r->what, sizeof r->what, "%s", what);
+        snprintf(r->mode, sizeof r->mode, "%s",
+                 !strcmp(modes, "n")   ? "normal"
+                 : !strcmp(modes, "v") ? "visual"
+                                       : modes);
+        snprintf(r->source, sizeof r->source, "this pane's (paneplugin %s)", pane->panetype);
+    }
+    pane->count++;
+}
+
+static s32 command_keys(Args *a)
+{
+    // first every row's fields (the pane's own keys first: they win), then the columns as wide as what's in them
+    CommandKeysPane pane = {0};
+    panetype_of(pane_focused(), pane.panetype, sizeof pane.panetype);
+    normal_each_pane_binding(command_keys_pane_row, &pane);
+    s32 n = keymap_count();
+    ArenaTemp scratch = scratch_begin(NULL);
+    CommandKeysRow *row = arena_push_array(scratch.arena, CommandKeysRow, (u64)(n + pane.count));
+    pane.rows = row, pane.count = 0;
+    normal_each_pane_binding(command_keys_pane_row, &pane);
+    s32 rows = pane.count;
+    s32 wk = 4, ww = 4, wm = 0;
+    for (s32 i = 0; i < rows; i++)
+    {
+        wk = MAX(wk, screen_text_columns(row[i].keys)), ww = MAX(ww, screen_text_columns(row[i].what)),
+        wm = MAX(wm, screen_text_columns(row[i].mode));
+    }
+    for (s32 i = 0; i < n; i++)
+    {
+        KeymapInfo k;
+        if (!keymap_get(i, &k))
+        {
+            continue;
+        }
+        CommandKeysRow *r = &row[rows++];
+        char *what = r->what;
+        if (k.desc)
+        {
+            snprintf(what, sizeof r->what, "%s", k.desc);
+        }
+        else
+        {
+            action_title(k.action, k.args, what, sizeof r->what);
+        }
+        snprintf(r->keys, sizeof r->keys, "%s", k.keys);
+        // (in the mode column, so the keys all start in one place)
+        snprintf(r->mode, sizeof r->mode, "%s", !k.ok ? "unused" : k.mode ? k.mode : "");
+        snprintf(r->source, sizeof r->source, "%s", k.source ? k.source : "");
+        wk = MAX(wk, screen_text_columns(r->keys)), ww = MAX(ww, screen_text_columns(r->what)),
+        wm = MAX(wm, screen_text_columns(r->mode));
+    }
+    wk = MIN(wk, 24), ww = MIN(ww, MAX(30, app.scr.cols * 45 / 100)), wm = MIN(wm, 10); // (as the window has room for)
+    Buffer b = {0};
+    for (s32 i = 0; i < rows; i++)
+    {
+        draw_text_cell(&b, row[i].keys, wk);
+        buffer_append_text(&b, "  ");
+        draw_text_cell(&b, row[i].what, ww);
+        buffer_append_text(&b, "  ");
+        if (wm)
+        {
+            draw_text_cell(&b, row[i].mode, wm), buffer_append_text(&b, "  ");
+        }
+        buffer_append_text(&b, row[i].source);
+        while (b.len && b.p[b.len - 1] == ' ')
+        {
+            b.len--; // (no trailing blanks)
+        }
+        buffer_append_byte(&b, '\n');
+    }
+    scratch_end(scratch);
+    PickerOptions o = {.prompt = "keys ", .hint = "where each key comes from", .keep_order = true};
+    s32 r = ui_pick_text(b.p ? (char *)b.p : "", b.len, &o, NULL, NULL, 0);
+    buffer_free(&b);
+    return r;
+}
+
+static s32 command_action(Args *a)
+{
+    if (!a->rest)
+    {
+        fail("action: NAME [ARGS]");
+        return -1;
+    }
+    return action_line(a->rest);
+}
+
+static s32 command_commands(Args *a);
+
+// Every command: its name, its function, the words its first argument takes (for completion:
+// words, or @session @pane @saved @tab @action @theme @help @lesson for the names of those), and its help, "ARGS what
+// it does". Names are the object and the verb fused, as in Neovim (CLAUDE.md, The API).
+typedef struct
+{
+    const char *name;
+    CmdFn run;
+    const char *words;
+    const char *help;
+} Command;
+
+// clang-format off
+static const Command commands[] = {
+    // rextty itself
+    {"detach",          command_detach,          NULL,                                 "leave the session running and quit"},
+    {"serverstop",      command_serverstop,      NULL,                                 "stop the Rex server and every program in it (! skips the question)"},
+    {"redraw",          command_redraw,          NULL,                                 "draw the screen again"},
+    {"reload",          command_reload,          NULL,                                 "run init.lua again (Rex's too)"},
+    {"lua",             command_lua,             NULL,                                 "CODE run Lua"},
+    {"echo",            command_echo,            NULL,                                 "TEXT show a message"},
+    {"open",            command_open,            NULL,                                 "URL open a link (or a file) in the desktop's app for it"},
+    {"help",            command_help,            "@help",                              "[TOPIC] the help for a topic: a command (:tabnew), option ('leader'), key, Lua function"},
+    {"tutor",           command_tutor,           "@lesson",                            "[LESSON] learn rextty by doing: lessons beside a shell, in a session of their own"},
+    {"action",          command_action,          "@action",                            "NAME [ARGS] perform an action (pane.split direction=down)"},
+    {"undo",            command_undo,            NULL,                                 "reopen what you closed last, its programs still running"},
+    {"historyback",     command_historyback,     NULL,                                 "go back to the pane you were in (in any session)"},
+    {"historyforward",  command_historyforward,  NULL,                                 "return to where historyback left"},
+    {"mode",            command_mode,            "normal terminal",                    "normal|terminal NORMAL: rextty's keys and the pane's text; TERMINAL: keys go to the program"},
+    {"search",          command_search,          "backward forward",                   "[backward] search the pane's text (NORMAL mode)"},
+    // lists to choose from
+    {"keys",            command_keys,            NULL,                                 "the key bindings, and where each comes from"},
+    {"commands",        command_commands,        NULL,                                 "the commands, with their keys (enter: type one)"},
+    {"sessions",        command_sessions,        NULL,                                 "the sessions, to switch to one (ctrl-x closes it, ctrl-r renames it)"},
+    {"normalcommands",  command_normalcommands,  NULL,                                 "what NORMAL mode's text keys can do"},
+    {"activity",        command_activity,        NULL,                                 "what programs are doing, in every session"},
+    {"resumes",         command_resumes,         NULL,                                 "what Rex would start again here after a restart"},
+    {"themes",          command_themes,          NULL,                                 "the themes, each shown as you move to it (enter keeps it)"},
+    {"panes",           command_panes,           NULL,                                 "every pane of every session, with its id and marks, to go to one (as :ls)"},
+    {"pane",            command_pane,            "@pane",                              "NAME|ID go to a pane, in any session (:panes lists them)"},
+    {"ports",           command_ports,           NULL,                                 "the ports the tab's programs listen on (enter opens it)"},
+    {"floats",          command_floats,          NULL,                                 "the tab's floating panes, to bring one back (ctrl-x minimizes it)"},
+    // sessions
+    {"session",         command_session,         "@session",                           "NAME switch to a session"},
+    {"sessionnew",      command_sessionnew,      NULL,                                 "[NAME] create a session and switch to it"},
+    {"sessionnext",     command_sessionnext,     NULL,                                 "switch to the next session"},
+    {"sessionprevious", command_sessionprevious, NULL,                                 "switch to the previous session"},
+    {"sessionrename",   command_sessionrename,   NULL,                                 "[NAME] rename this session"},
+    {"sessionclose",    command_sessionclose,    "@session",                           "[NAME] end a session and its programs (! skips the question)"},
+    {"sessionsave",     command_sessionsave,     "@saved",                             "[NAME] save this session to disk, to restore it any time later"},
+    {"sessionrestore",  command_sessionrestore,  "@saved",                             "[NAME] bring back a saved session (none: choose one)"},
+    {"sessiondelete",   command_sessiondelete,   "@saved",                             "NAME delete a saved session (! skips the question)"},
+    // tabs
+    {"tabnew",          command_tabnew,          NULL,                                 "[LABEL] open a tab"},
+    {"tabnext",         command_tabnext,         "@tab",                               "[N] go to the next tab (after the last: the first), or to tab N"},
+    {"tabprevious",     command_tabprevious,     NULL,                                 "go to the previous tab (before the first: the last)"},
+    {"tabrename",       command_tabrename,       NULL,                                 "[NAME] rename this tab"},
+    {"tabmute",         command_tabmute,         NULL,                                 "mute this tab: no bells, marks or notifications (again: unmute)"},
+    {"tabunread",       command_tabunread,       NULL,                                 "mark this tab unread: • until it is shown again"},
+    {"panerename",      command_panerename,      NULL,                                 "[NAME] name this pane (empty: give back its own name)"},
+    {"tabmove",         command_tabmove,         "backward forward",                   "backward|forward move the tab"},
+    {"tabtosession",    command_tabtosession,    "@session next previous",             "[next|previous|NAME] move the tab to another session"},
+    {"tabclose",        command_tabclose,        NULL,                                 "close this tab and its panes"},
+    {"tabonly",         command_tabonly,         NULL,                                 "close every other tab"},
+    // panes
+    {"panesplit",       command_panesplit,       "right left down up auto",            "[right|left|down|up|auto] split the pane"},
+    {"panefocus",       command_panefocus,       "left down up right next previous",   "left|down|up|right|next|previous focus another pane"},
+    {"panenavigate",    command_panenavigate,    "left down up right",                 "left|down|up|right like panefocus, but Neovim's own windows first"},
+    {"paneresize",      command_paneresize,      "left down up right",                 "left|down|up|right [N] move the pane's border"},
+    {"paneswap",        command_paneswap,        "left down up right",                 "left|down|up|right swap the pane with its neighbour"},
+    {"panetotab",       command_panetotab,       NULL,                                 "move the pane to another tab"},
+    {"panezoom",        command_panezoom,        NULL,                                 "zoom the pane (again to undo)"},
+    {"panebalance",     command_panebalance,     NULL,                                 "share the space evenly between the panes"},
+    {"panefloat",       command_panefloat,       NULL,                                 "float the pane, or put a float back in the layout"},
+    {"panesend",        command_panesend,        NULL,                                 "TEXT type text into the pane, keys in Neovim's notation (make<CR>, <C-c>, <leader>)"},
+    {"panescroll",      command_panescroll,      "pageup pagedown top bottom",         "N|pageup|pagedown|top|bottom scroll the pane"},
+    {"paneclose",       command_paneclose,       NULL,                                 "close the pane"},
+    {"paneonly",        command_paneonly,        NULL,                                 "close every other pane in the tab"},
+    // floats
+    {"floatnew",        command_floatnew,        NULL,                                 "open a floating shell"},
+    {"floatminimize",   command_floatminimize,   "all",                                "[all] minimize the float (all: every float), or bring the floats back"},
+    // the theme
+    {"theme",           command_theme,           "@theme",                             "[NAME] show a theme, for dark and light (none: say which is shown)"},
+    // the font (in a window)
+    {"fontincrease",    command_fontincrease,    NULL,                                 "make the text bigger (in a window)"},
+    {"fontdecrease",    command_fontdecrease,    NULL,                                 "make the text smaller (in a window)"},
+    {"fontreset",       command_fontreset,       NULL,                                 "the text at its configured size (in a window)"},
+};
+// clang-format on
+
+static const Command *command_find(const char *name)
+{
+    for (u64 i = 0; i < array_count(commands); i++)
+    {
+        if (!strcmp(commands[i].name, name))
+        {
+            return &commands[i];
+        }
+    }
+    return NULL;
+}
+
+// a command chosen from :commands: the command line, with its name
+static void command_on_chosen(void *context, s32 index, const char *query, const char *key)
+{
+    const char *name = index < 0                            ? NULL
+                       : index < (s32)array_count(commands) ? commands[index].name
+                       : index - (s32)array_count(commands) < app.user_command_count
+                           ? app.user_commands[index - array_count(commands)].name
+                           : NULL;
+    if (!name)
+    {
+        return;
+    }
+    char line[160];
+    snprintf(line, sizeof line, "%s ", name);
+    command_line(line);
+}
+
+// the open command line's context (its arena is the minibuffer's, released when it ends)
+typedef struct
+{
+    Arena *arena;
+    SessionInfo *sessions; // asked for once, when a completion needs them
+    s32 session_count;
+    bool loaded;
+    PaneInfo *panes; // (the same: every pane of every session)
+    s32 pane_count;
+    bool panes_loaded;
+} CommandLine;
+
+// the actions' names, with their titles (:action's completion): the client's, then the server's
+static void command_complete_actions(void)
+{
+    for (s32 i = 0;; i++)
+    {
+        const char *title, *an = action_at(i, &title);
+        if (!an)
+        {
+            break;
+        }
+        if (action_hidden(an))
+        {
+            continue;
+        }
+        picker_complete_add(an, title);
+    }
+    for (s32 i = 0; i < keymap_server_actions(); i++)
+    {
+        const char *an, *title, *kind;
+        if (!keymap_server_action(i, &an, &title, &kind) || action_hidden(an) || action_find(an))
+        {
+            continue; // (rextty's own: above)
+        }
+        picker_complete_add(an, title);
+    }
+}
+
+static u64 command_complete(void *context, const char *line, u64 cur)
+{
+    CommandLine *c = context;
+    u64 lw = 0; // :lua CODE: Lua's own names
+    while (line[lw] == ' ')
+    {
+        lw++;
+    }
+    if (!strncmp(line + lw, "lua ", 4) && cur >= lw + 4)
+    {
+        return lua_api_complete(line, cur);
+    }
+    u64 start = cur;
+    while (start > 0 && line[start - 1] != ' ')
+    {
+        start--;
+    }
+    s32 word = 0; // which word the cursor is in
+    for (u64 i = 0; i < start; i++)
+    {
+        if (line[i] != ' ' && (i + 1 == start || line[i + 1] == ' '))
+        {
+            word++;
+        }
+    }
+    if (word == 0)
+    {
+        for (u64 i = 0; i < array_count(commands); i++)
+        {
+            picker_complete_add(commands[i].name, commands[i].help);
+        }
+        for (s32 i = 0; i < app.user_command_count; i++)
+        {
+            picker_complete_add(app.user_commands[i].name,
+                                app.user_commands[i].desc ? app.user_commands[i].desc : "(Lua)");
+        }
+        return start;
+    }
+    if (word != 1)
+    {
+        return start;
+    }
+    char name[64];
+    u64 a = 0;
+    while (line[a] == ' ')
+    {
+        a++;
+    }
+    u64 n = strcspn(line + a, " ");
+    if (n >= sizeof name)
+    {
+        return start;
+    }
+    memcpy(name, line + a, n);
+    name[n] = 0;
+    if (n && name[n - 1] == '!')
+    {
+        name[n - 1] = 0;
+    }
+    const Command *command = command_find(name);
+    const char *spec = command ? command->words : NULL;
+    for (const char *p = spec; p && *p;)
+    {
+        u64 len = strcspn(p, " ");
+        char w[64];
+        snprintf(w, sizeof w, "%.*s", (s32)MIN(len, sizeof w - 1), p);
+        if (!strcmp(w, "@session"))
+        {
+            if (!c->loaded)
+            {
+                c->loaded = true;
+                c->session_count = session_list(c->arena, &c->sessions);
+                if (c->session_count < 0)
+                {
+                    c->session_count = 0;
+                }
+            }
+            for (s32 i = 0; i < c->session_count; i++)
+            {
+                picker_complete_add(c->sessions[i].label,
+                                    !strcmp(c->sessions[i].id, app.session_id) ? "(this one)" : "session");
+            }
+        }
+        else if (!strcmp(w, "@pane"))
+        { // a pane's name where it has one, else the end of its id
+            if (!c->panes_loaded)
+            {
+                c->panes_loaded = true;
+                c->pane_count = MAX(target_pane_list(c->arena, true, &c->panes), 0);
+                clear_error();
+            }
+            for (s32 i = 0; i < c->pane_count; i++)
+            {
+                const PaneInfo *info = &c->panes[i];
+                char where[400];
+                snprintf(where, sizeof where, "%s › %d %s%s", info->session_name, info->tab_index, info->tab_name,
+                         strcmp(info->block_id, app.focused) ? "" : " (this one)");
+                picker_complete_add(*info->name ? info->name : target_short_id(info->block_id), where);
+            }
+        }
+        else if (!strcmp(w, "@saved"))
+        {
+            saved_complete();
+        }
+        else if (!strcmp(w, "@tab"))
+        {
+            for (s32 i = 0; i < app.tab_count; i++)
+            {
+                char num[16], label[160];
+                snprintf(num, sizeof num, "%d", i + app.opt.tab_base_index);
+                picker_complete_add(num, tab_name(&app.tabs[i], label, sizeof label));
+            }
+        }
+        else if (!strcmp(w, "@action"))
+        {
+            command_complete_actions();
+        }
+        else if (!strcmp(w, "@help"))
+        {
+            help_complete();
+        }
+        else if (!strcmp(w, "@lesson"))
+        {
+            tutor_complete();
+        }
+        else if (!strcmp(w, "@theme"))
+        {
+            char **names;
+            s32 count = theme_names(c->arena, &names);
+            for (s32 i = 0; i < count; i++)
+            {
+                picker_complete_add(names[i], "theme");
+            }
+        }
+        else
+        {
+            picker_complete_add(w, NULL);
+        }
+        p += len;
+        while (*p == ' ')
+        {
+            p++;
+        }
+    }
+    return start;
+}
+
+static void command_on_done(void *context, s32 idx, const char *text, const char *key)
+{
+    if (text && *text && command_run(text))
+    {
+        notify_failure(NULL);
+    }
+}
+
+static void command_line(const char *initial)
+{
+    CommandLine c = {.arena = arena_create(4096)};
+    PickerOptions o = {.prompt = ":",
+                       .input = true,
+                       .initial = initial,
+                       .complete = command_complete,
+                       .history = "command",
+                       .hint = "tab completes",
+                       .arena = c.arena};
+    picker_open(NULL, 0, &o, command_on_done, &c, sizeof c);
+}
+
+// a key bound to a command line, for :commands
+typedef struct
+{
+    char *line, *keys;
+} CommandKey;
+
+// the keys bound to command lines in NORMAL or TERMINAL mode (or both), the first key of each line
+static s32 command_bound_keys(Arena *arena, CommandKey **out)
+{
+    CommandKey *keys = NULL;
+    s32 count = 0, capacity = 0;
+    for (s32 i = 0; i < keymap_count(); i++)
+    {
+        KeymapInfo k;
+        if (!keymap_get(i, &k) || !k.ok || (k.mode && strcmp(k.mode, "normal") && strcmp(k.mode, "terminal")))
+        {
+            continue;
+        }
+        Buffer line = {.arena = arena};
+        if (!action_command_line(k.action, k.args, &line))
+        {
+            continue;
+        }
+        bool seen = false;
+        for (s32 j = 0; j < count && !seen; j++)
+        {
+            seen = !strcmp(keys[j].line, (char *)line.p);
+        }
+        if (!seen)
+        {
+            *arena_array_push(arena, keys, count, capacity) =
+                (CommandKey){(char *)line.p, arena_copy_text(arena, k.keys)};
+        }
+    }
+    *out = keys;
+    return count;
+}
+
+// the keys that run a command: "ctrl+w t", or with the words they give it, "ctrl+w v (right), ctrl+w s (down)"
+static void command_keys_of(const char *name, const CommandKey *keys, s32 count, Buffer *out)
+{
+    u64 length = strlen(name);
+    for (s32 i = 0; i < count; i++)
+    {
+        const char *line = keys[i].line;
+        if (strncmp(line, name, length) || (line[length] && line[length] != ' '))
+        {
+            continue;
+        }
+        buffer_append_text(out, out->len ? ", " : "");
+        buffer_append_text(out, keys[i].keys);
+        if (line[length])
+        {
+            buffer_printf(out, " (%s)", line + length + 1);
+        }
+    }
+}
+
+static s32 command_commands(Args *a)
+{
+    ArenaTemp scratch = scratch_begin(NULL);
+    CommandKey *bound;
+    s32 bound_count = command_bound_keys(scratch.arena, &bound);
+    s32 total = (s32)array_count(commands) + app.user_command_count;
+    char **keys = arena_push_array(scratch.arena, char *, total);
+    s32 width = 4, keys_width = 0;
+    for (s32 i = 0; i < total; i++)
+    {
+        const char *name =
+            i < (s32)array_count(commands) ? commands[i].name : app.user_commands[i - (s32)array_count(commands)].name;
+        Buffer text = {.arena = scratch.arena};
+        command_keys_of(name, bound, bound_count, &text);
+        keys[i] = text.p ? (char *)text.p : "";
+        width = MAX(width, screen_text_columns(name));
+        keys_width = MAX(keys_width, screen_text_columns(keys[i]));
+    }
+    keys_width = MIN(keys_width, 28); // (the rest is in :keys)
+    Buffer b = {0};
+    for (s32 i = 0; i < total; i++)
+    {
+        bool builtin = i < (s32)array_count(commands);
+        const UserCommand *user = builtin ? NULL : &app.user_commands[i - (s32)array_count(commands)];
+        draw_text_cell(&b, builtin ? commands[i].name : user->name, width);
+        buffer_append_text(&b, "  ");
+        if (keys_width)
+        {
+            draw_text_cell(&b, keys[i], keys_width);
+            buffer_append_text(&b, "  ");
+        }
+        buffer_printf(&b, "%s\n", builtin ? commands[i].help : user->desc ? user->desc : "(Lua)");
+    }
+    scratch_end(scratch);
+    PickerOptions o = {.prompt = "command ", .hint = "enter: type it"}; // (typed: the best matches first)
+    s32 r = ui_pick_text((char *)b.p, b.len, &o, command_on_chosen, NULL, 0);
+    buffer_free(&b);
+    return r;
+}
+
+// split a line into words ("quoted" and 'quoted' words keep spaces)
+static s32 command_tokenize(char *s, Args *a)
+{
+    a->argc = 0;
+    while (*s && a->argc < MAX_ARGS)
+    {
+        while (*s == ' ' || *s == '\t')
+        {
+            s++;
+        }
+        if (!*s)
+        {
+            break;
+        }
+        char q = 0;
+        if (*s == '"' || *s == '\'')
+        {
+            q = *s++;
+        }
+        a->argv[a->argc++] = s;
+        char *o = s;
+        while (*s && (q ? *s != q : (*s != ' ' && *s != '\t')))
+        {
+            if (*s == '\\' && q == '"' && s[1])
+            {
+                s++;
+            }
+            *o++ = *s++;
+        }
+        if (*s)
+        {
+            s++;
+        }
+        *o = 0;
+    }
+    return a->argc;
+}
+
+static s32 command_run(const char *line)
+{
+    clear_error();
+    while (*line == ' ' || *line == ':')
+    {
+        line++;
+    }
+    if (!*line)
+    {
+        return 0;
+    }
+    // the text after the command name, verbatim (for NAME / TEXT / CODE)
+    const char *rest = line;
+    while (*rest && *rest != ' ')
+    {
+        rest++;
+    }
+    while (*rest == ' ')
+    {
+        rest++;
+    }
+    ArenaTemp scratch = scratch_begin(NULL);
+    char *copy = arena_copy_text(scratch.arena, line);
+    Args a = {0};
+    command_tokenize(copy, &a);
+    a.rest = *rest ? rest : NULL;
+    s32 r = -1;
+    if (!a.argc)
+    {
+        scratch_end(scratch);
+        return 0;
+    }
+    if (strncmp(a.argv[0], "history", 7))
+    { // (anything else ends a walk through the focus history: back, then forward, goes where back left)
+        navigation_history_reset();
+    }
+    u64 nl = strlen(a.argv[0]);
+    if (nl > 1 && a.argv[0][nl - 1] == '!')
+    {
+        a.argv[0][nl - 1] = 0;
+        a.bang = true;
+    }
+    for (s32 i = 0; i < app.user_command_count; i++)
+    { // user commands first (they may override)
+        if (strcmp(app.user_commands[i].name, a.argv[0]) != 0)
+        {
+            continue;
+        }
+        r = config_user_command(app.user_commands[i].lua_ref, a.argc, a.argv, a.bang);
+        scratch_end(scratch);
+        return r;
+    }
+    const Command *command = command_find(a.argv[0]);
+    if (command)
+    {
+        r = command->run(&a);
+        if (!r)
+        {
+            tutor_note(command->name); // (an exercise may wait for it)
+        }
+        if (r && !error_names(command->name))
+        { // every command's error starts with its name
+            prefix_error("%s: ", command->name);
+        }
+    }
+    else if (!strchr(a.argv[0], '.'))
+    {
+        fail("unknown command: %s", a.argv[0]);
+    }
+    else if (!a.argv[0][strspn(a.argv[0], "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")])
+    { // (a dotted name: an action's, which : doesn't run; else most likely Lua)
+        fail("unknown command: %s (an action runs with :action %s)", a.argv[0], a.argv[0]);
+    }
+    else
+    {
+        fail("unknown command: %s (Lua runs with :lua)", a.argv[0]);
+    }
+    scratch_end(scratch);
+    return r;
+}

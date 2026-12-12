@@ -1,0 +1,725 @@
+// Motions (where the cursor goes, count times), text objects (a range around the cursor), and yanking.
+
+static Point normal_word_forward(Point p, bool big)
+{
+    s32 c = normal_class(p, big);
+    Point t = p;
+    if (c) // (the rest of this word)
+    {
+        while (normal_step_forward(&t) && normal_class(t, big) == c && t.y == p.y)
+        {
+        }
+    }
+    else
+    {
+        t = p;
+    }
+    Point last = t;
+    while (normal_class(t, big) == 0)
+    { // (the spaces after it, rows included)
+        last = t;
+        if (!normal_step_forward(&t))
+        {
+            return last;
+        }
+        if (t.y != last.y && normal_empty_row(last.y) && last.y != p.y)
+        {
+            return last; // (an empty line is a word)
+        }
+    }
+    return t;
+}
+
+static Point normal_word_back(Point p, bool big)
+{
+    Point t = p;
+    if (!normal_back(&t))
+    {
+        return p;
+    }
+    while (normal_class(t, big) == 0)
+    {
+        if (normal_empty_row(t.y) && t.y != p.y)
+        {
+            return (Point){0, t.y};
+        }
+        if (!normal_back(&t))
+        {
+            return t;
+        }
+    }
+    s32 c = normal_class(t, big);
+    Point s = t;
+    while (normal_back(&s) && s.y == t.y && normal_class(s, big) == c)
+    {
+        t = s;
+    }
+    return t;
+}
+
+static Point normal_word_end(Point p, bool big)
+{
+    Point t = p;
+    if (!normal_step_forward(&t))
+    {
+        return p;
+    }
+    while (normal_class(t, big) == 0)
+    {
+        if (!normal_step_forward(&t))
+        {
+            return t;
+        }
+    }
+    s32 c = normal_class(t, big);
+    Point s = t;
+    while (normal_step_forward(&s) && s.y == t.y && normal_class(s, big) == c)
+    {
+        t = s;
+    }
+    return t;
+}
+
+static Point normal_word_back_end(Point p, bool big)
+{
+    Point t = p;
+    s32 c = normal_class(t, big);
+    if (c)
+    {
+        while (normal_class(t, big) == c)
+        {
+            if (!normal_back(&t))
+            {
+                return t;
+            }
+        }
+    }
+    while (normal_class(t, big) == 0)
+    {
+        if (!normal_back(&t))
+        {
+            return t;
+        }
+    }
+    return t;
+}
+
+static s32 normal_find_in_row(Point p, s32 cmd, u32 ch, s32 count)
+{
+    s32 x = p.x;
+    bool forward = cmd == M_FIND || cmd == M_TILL;
+    bool till = cmd == M_TILL || cmd == M_TILL_BACK;
+    if (!normal_load_row(p.y))
+    {
+        return -1;
+    }
+    s32 w = MIN(normal_width, MAX_ROW_CELLS);
+    for (s32 k = 0; k < count; k++)
+    {
+        s32 start = x + (forward ? 1 : -1);
+        if (till && k == 0)
+        {
+            start += forward ? 1 : -1; // (t again from just before a match: the next one)
+        }
+        s32 found = -1;
+        if (!forward)
+        {
+            start = MIN(start, w - 1); // (a cursor past the row text kept: rows wider than that)
+        }
+        for (s32 i = start; forward ? i < w : i >= 0; i += forward ? 1 : -1)
+        {
+            if (normal_row_text.cp[i] == ch && !normal_row_text.tail[i])
+            {
+                found = i;
+                break;
+            }
+        }
+        if (found < 0)
+        {
+            return -1;
+        }
+        x = found;
+    }
+    if (till)
+    {
+        x += forward ? -1 : 1;
+    }
+    return x;
+}
+
+static const char *normal_pairs = "()[]{}<>";
+
+static bool normal_match_pair(Point p, Point *out)
+{
+    // the bracket under the cursor, or the first one after it on the line
+    s32 w = MIN(normal_width, MAX_ROW_CELLS);
+    const char *k = NULL;
+    for (s32 x = p.x; x < w && !k; x++)
+    {
+        u32 c = normal_codepoint_at((Point){x, p.y});
+        if (c && c < 128 && strchr(normal_pairs, (s32)c))
+        {
+            k = strchr(normal_pairs, (s32)c), p.x = x;
+        }
+    }
+    if (!k)
+    {
+        return false;
+    }
+    s32 i = (s32)(k - normal_pairs);
+    bool open = i % 2 == 0;
+    u32 me = (u32)normal_pairs[i], other = (u32)normal_pairs[open ? i + 1 : i - 1];
+    s32 depth = 0;
+    Point t = p;
+    for (s32 steps = 0; steps < 200000; steps++)
+    {
+        u32 c = normal_codepoint_at(t);
+        if (c == me)
+        {
+            depth++;
+        }
+        else if (c == other && --depth == 0)
+        {
+            *out = t;
+            return true;
+        }
+        if (!(open ? normal_step_forward(&t) : normal_back(&t)))
+        {
+            break;
+        }
+    }
+    return false;
+}
+
+static s32 normal_prompt_row(s32 y, s32 dir)
+{ // the next row (going dir) a prompt starts on, or -1
+    for (s32 r = y + dir; r >= 0 && r < normal_rows; r += dir)
+    {
+        if (normal_load_row(r) && normal_row_text.sem == GHOSTTY_ROW_SEMANTIC_PROMPT)
+        {
+            return r;
+        }
+    }
+    return -1;
+}
+
+static s32 normal_paragraph_row(s32 y, s32 dir)
+{
+    s32 r = y;
+    while (r + dir >= 0 && r + dir < normal_rows && normal_empty_row(r + dir))
+    {
+        r += dir; // (out of these empty lines)
+    }
+    while (r + dir >= 0 && r + dir < normal_rows && !normal_empty_row(r + dir))
+    {
+        r += dir;
+    }
+    return MIN(MAX(r + dir, 0), normal_rows - 1);
+}
+
+// a rule between the help's sections: = and nothing else (a rule wider than the pane wraps into more of them)
+static bool normal_rule_row(s32 y)
+{
+    if (!normal_load_row(y))
+    {
+        return false;
+    }
+    s32 rules = 0;
+    for (s32 x = 0; x < normal_width && x < MAX_ROW_CELLS; x++)
+    {
+        u32 cp = normal_row_text.cp[x];
+        if (cp == '=')
+        {
+            rules++;
+        }
+        else if (cp && cp != ' ')
+        {
+            return false;
+        }
+    }
+    return rules >= 10;
+}
+
+// the next heading from y in this direction (-1: none): a line after a rule, as the help's (|help-keys|)
+static s32 normal_heading_row(s32 y, s32 dir)
+{
+    for (s32 r = y + dir; r > 0 && r < normal_rows; r += dir)
+    {
+        if (!normal_rule_row(r) && !normal_empty_row(r) && normal_rule_row(r - 1))
+        {
+            return r;
+        }
+    }
+    return -1;
+}
+
+static bool normal_any_prompts(void)
+{
+    for (s32 r = 0; r < normal_rows; r++)
+    {
+        if (normal_load_row(r) && normal_row_text.sem != GHOSTTY_ROW_SEMANTIC_NONE)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// a motion from p; false if it can't move (then nothing happens)
+static bool normal_motion(s32 cmd, Point p, s32 count, u32 ch, Point *out)
+{
+    bool has_count = count > 0;
+    if (count < 1)
+    {
+        count = 1;
+    }
+    Point t = p;
+    s32 half = (s32)MAX(view_len / 2, 1), page = (s32)MAX(view_len, 2) - 1;
+    switch (cmd)
+    {
+        case M_LEFT:
+            t.x = MAX(p.x - count, 0);
+            break;
+        case M_RIGHT:
+            t.x = MIN(p.x + count, normal_width - 1);
+            if (t.x < MAX_ROW_CELLS && t.x + 1 < normal_width && normal_load_row(t.y) && normal_row_text.tail[t.x])
+            {
+                t.x++; // (past a wide character's second half: the clamp would take it back to where it was)
+            }
+            break;
+        case M_DOWN:
+            t.y = MIN(p.y + count, normal_rows - 1);
+            break;
+        case M_UP:
+            t.y = MAX(p.y - count, 0);
+            break;
+        case M_WORD:
+        case M_BIGWORD:
+            for (s32 i = 0; i < count; i++)
+            {
+                t = normal_word_forward(t, cmd == M_BIGWORD);
+            }
+            break;
+        case M_BACK:
+        case M_BIGBACK:
+            for (s32 i = 0; i < count; i++)
+            {
+                t = normal_word_back(t, cmd == M_BIGBACK);
+            }
+            break;
+        case M_END:
+        case M_BIGEND:
+            for (s32 i = 0; i < count; i++)
+            {
+                t = normal_word_end(t, cmd == M_BIGEND);
+            }
+            break;
+        case M_BACKEND:
+        case M_BIGBACKEND:
+            for (s32 i = 0; i < count; i++)
+            {
+                t = normal_word_back_end(t, cmd == M_BIGBACKEND);
+            }
+            break;
+        case M_LINE_START:
+            t.x = 0;
+            break;
+        case M_FIRST_CHAR:
+            t.x = normal_first_char(p.y);
+            break;
+        case M_LINE_END:
+            t.y = MIN(p.y + count - 1, normal_rows - 1);
+            t.x = normal_line_end(t.y);
+            break;
+        case M_TOP:
+            t.y = has_count ? MIN(count - 1, normal_rows - 1) : 0;
+            t.x = normal_first_char(t.y);
+            break;
+        case M_BOTTOM:
+            if (has_count)
+            {
+                t.y = MIN(count - 1, normal_rows - 1);
+            }
+            else
+            { // (the last line with something on it)
+                t.y = normal_rows - 1;
+                while (t.y > 0 && t.y > normal_rows - (s32)view_len - 1 && normal_empty_row(t.y))
+                {
+                    t.y--;
+                }
+            }
+            t.x = normal_first_char(t.y);
+            break;
+        case M_SCREEN_TOP:
+            t.y = (s32)view_off + (has_count ? count - 1 : 0);
+            t.x = normal_first_char(t.y);
+            break;
+        case M_SCREEN_MIDDLE:
+            t.y = (s32)(view_off + view_len / 2);
+            t.x = normal_first_char(t.y);
+            break;
+        case M_SCREEN_BOTTOM:
+            t.y = (s32)(view_off + view_len) - (has_count ? count : 1);
+            t.x = normal_first_char(t.y);
+            break;
+        case M_HALF_UP:
+        case M_HALF_DOWN:
+        case M_PAGE_UP:
+        case M_PAGE_DOWN: {
+            s32 d = (cmd == M_HALF_UP || cmd == M_HALF_DOWN ? half : page) * count;
+            if (cmd == M_HALF_UP || cmd == M_PAGE_UP)
+            {
+                d = -d;
+            }
+            t.y = MIN(MAX(p.y + d, 0), normal_rows - 1);
+            // the screen moves with it, as in Neovim
+            s64 off = (s64)view_off + d;
+            off = MAX(off, 0);
+            normal_scroll_to((u64)off);
+            break;
+        }
+        case M_FIND:
+        case M_FIND_BACK:
+        case M_TILL:
+        case M_TILL_BACK:
+        case M_REPEAT_FIND:
+        case M_REPEAT_FIND_BACK: {
+            s32 c = cmd;
+            if (cmd == M_REPEAT_FIND || cmd == M_REPEAT_FIND_BACK)
+            {
+                if (normal_state.last_find < 0)
+                {
+                    return false;
+                }
+                c = normal_state.last_find, ch = normal_state.last_find_ch;
+                if (cmd == M_REPEAT_FIND_BACK)
+                {
+                    c = c == M_FIND ? M_FIND_BACK : c == M_FIND_BACK ? M_FIND : c == M_TILL ? M_TILL_BACK : M_TILL;
+                }
+            }
+            else
+            {
+                normal_state.last_find = cmd, normal_state.last_find_ch = ch;
+            }
+            s32 x = normal_find_in_row(p, c, ch, count);
+            if (x < 0)
+            {
+                return false;
+            }
+            t.x = x;
+            break;
+        }
+        case M_MATCH_PAIR:
+            if (!normal_match_pair(p, &t))
+            {
+                return false;
+            }
+            break;
+        case M_PREV_PROMPT:
+        case M_NEXT_PROMPT: {
+            s32 r = p.y;
+            for (s32 i = 0; i < count; i++)
+            {
+                s32 n = normal_prompt_row(r, cmd == M_PREV_PROMPT ? -1 : 1);
+                if (n < 0)
+                {
+                    break;
+                }
+                r = n;
+            }
+            if (r == p.y)
+            {
+                if (!normal_any_prompts())
+                {
+                    notify(true, "no prompt marks: the shell needs shell integration (OSC 133)");
+                }
+                return false;
+            }
+            t = (Point){0, r};
+            break;
+        }
+        case M_PREV_PARAGRAPH:
+        case M_NEXT_PARAGRAPH:
+            for (s32 i = 0; i < count; i++)
+            {
+                t.y = normal_paragraph_row(t.y, cmd == M_PREV_PARAGRAPH ? -1 : 1);
+            }
+            t.x = 0;
+            break;
+        case M_PREV_HEADING:
+        case M_NEXT_HEADING: {
+            s32 r = p.y;
+            for (s32 i = 0; i < count; i++)
+            {
+                s32 next = normal_heading_row(r, cmd == M_PREV_HEADING ? -1 : 1);
+                if (next < 0)
+                {
+                    break;
+                }
+                r = next;
+            }
+            if (r == p.y)
+            {
+                return false;
+            }
+            t = (Point){normal_first_char(r), r};
+            break;
+        }
+        case M_SEARCH_NEXT:
+        case M_SEARCH_PREV: {
+            if (!normal_state.match_count)
+            {
+                notify(true, normal_state.search ? "no matches" : "no search yet: / or ?");
+                return false;
+            }
+            bool backward = (cmd == M_SEARCH_PREV) != normal_state.search_back;
+            s32 i = normal_state.cur_match;
+            Point q = p;
+            for (s32 k = 0; k < count; k++)
+            {
+                i = normal_match_from(q, backward, false);
+                q = normal_state.match_start[i];
+            }
+            if ((!backward && normal_point_compare(normal_state.match_start[i], p) <= 0) ||
+                (backward && normal_point_compare(normal_state.match_start[i], p) >= 0))
+            {
+                notify(false, backward ? "search hit the top, continuing at the bottom"
+                                       : "search hit the bottom, continuing at the top");
+            }
+            normal_state.cur_match = i;
+            normal_pane->redraw = true;
+            t = normal_state.match_start[i];
+            break;
+        }
+        default:
+            return false;
+    }
+    normal_clamp(&t);
+    *out = t;
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// text objects: a range around the cursor
+
+static bool normal_object(s32 cmd, Point p, Point *a, Point *b, bool *linewise)
+{
+    *linewise = normal_commands[cmd].flags & LINEWISE;
+    switch (cmd)
+    {
+        case O_INNER_WORD:
+        case O_A_WORD:
+        case O_INNER_BIGWORD:
+        case O_A_BIGWORD: {
+            bool big = cmd == O_INNER_BIGWORD || cmd == O_A_BIGWORD;
+            s32 c = normal_class(p, big);
+            Point s = p, e = p, t = p;
+            while (normal_back(&t) && t.y == p.y && normal_class(t, big) == c)
+            {
+                s = t;
+            }
+            t = p;
+            while (normal_step_forward(&t) && t.y == p.y && normal_class(t, big) == c)
+            {
+                e = t;
+            }
+            if (cmd == O_A_WORD || cmd == O_A_BIGWORD)
+            { // and the spaces after (or before, at the end)
+                Point e2 = e;
+                t = e;
+                while (normal_step_forward(&t) && t.y == p.y && normal_class(t, big) == 0 &&
+                       t.x <= normal_line_end(p.y))
+                {
+                    e2 = t;
+                }
+                if (normal_point_compare(e2, e) == 0)
+                {
+                    t = s;
+                    while (normal_back(&t) && t.y == p.y && normal_class(t, big) == 0)
+                    {
+                        s = t;
+                    }
+                }
+                e = e2;
+            }
+            *a = s, *b = e;
+            return true;
+        }
+        case O_INNER_PARAGRAPH:
+        case O_A_PARAGRAPH: {
+            bool emp = normal_empty_row(p.y);
+            s32 s = p.y, e = p.y;
+            while (s > 0 && normal_empty_row(s - 1) == emp)
+            {
+                s--;
+            }
+            while (e + 1 < normal_rows && normal_empty_row(e + 1) == emp)
+            {
+                e++;
+            }
+            if (cmd == O_A_PARAGRAPH)
+            {
+                while (e + 1 < normal_rows && normal_empty_row(e + 1) != emp)
+                {
+                    e++;
+                }
+            }
+            *a = (Point){0, s}, *b = (Point){normal_width - 1, e};
+            return true;
+        }
+        case O_INNER_DQUOTE:
+        case O_A_DQUOTE:
+        case O_INNER_SQUOTE:
+        case O_A_SQUOTE:
+        case O_INNER_BACKTICK:
+        case O_A_BACKTICK: {
+            u32 q = cmd <= O_A_DQUOTE ? '"' : cmd <= O_A_SQUOTE ? '\'' : '`';
+            bool inner = cmd == O_INNER_DQUOTE || cmd == O_INNER_SQUOTE || cmd == O_INNER_BACKTICK;
+            if (!normal_load_row(p.y))
+            {
+                return false;
+            }
+            s32 w = MIN(normal_width, MAX_ROW_CELLS), qs[256], n = 0;
+            for (s32 x = 0; x < w && n < 256; x++)
+            {
+                if (normal_row_text.cp[x] == q)
+                {
+                    qs[n++] = x;
+                }
+            }
+            for (s32 i = 0; i + 1 < n; i += 2) // (pairs from the start of the line, as Neovim does)
+            {
+                if ((p.x >= qs[i] && p.x <= qs[i + 1]) || p.x < qs[i])
+                {
+                    *a = (Point){inner ? qs[i] + 1 : qs[i], p.y}, *b = (Point){inner ? qs[i + 1] - 1 : qs[i + 1], p.y};
+                    return inner ? qs[i + 1] > qs[i] + 1 : true;
+                }
+            }
+            return false;
+        }
+        default: { // brackets, across lines
+            s32 i = cmd <= O_A_PAREN ? 0 : cmd <= O_A_BRACKET ? 2 : cmd <= O_A_BRACE ? 4 : 6;
+            bool inner = cmd == O_INNER_PAREN || cmd == O_INNER_BRACKET || cmd == O_INNER_BRACE || cmd == O_INNER_ANGLE;
+            u32 open = (u32)normal_pairs[i], close = (u32)normal_pairs[i + 1];
+            Point s = p, e = p;
+            u32 here = normal_codepoint_at(p);
+            if (here == close)
+            { // (on the closing one: its partner)
+                if (!normal_match_pair(p, &s))
+                {
+                    return false;
+                }
+            }
+            else if (here != open)
+            { // (look back for the open bracket this is inside)
+                s32 depth = 0, steps = 0;
+                for (;;)
+                {
+                    if (!normal_back(&s) || ++steps > 200000)
+                    {
+                        return false;
+                    }
+                    u32 c = normal_codepoint_at(s);
+                    if (c == close)
+                    {
+                        depth++;
+                    }
+                    else if (c == open && depth-- == 0)
+                    {
+                        break;
+                    }
+                }
+            }
+            if (!normal_match_pair(s, &e) || normal_point_compare(e, p) < 0)
+            {
+                return false;
+            }
+            if (inner)
+            {
+                if (!normal_step_forward(&s) || !normal_back(&e) || normal_point_compare(s, e) > 0)
+                {
+                    return false;
+                }
+            }
+            *a = s, *b = e;
+            return true;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// yanking
+
+static void normal_yank_range(Point a, Point b, s32 mode)
+{
+    GhosttySelection sel;
+    if (!normal_make_selection(a, b, mode, &sel))
+    {
+        return;
+    }
+    u64 n = 0;
+    ArenaTemp scratch = scratch_begin(NULL);
+    char *text = normal_selection_text(scratch.arena, normal_term, &sel, &n);
+    if (!text || !n)
+    {
+        notify(true, "nothing to yank");
+        scratch_end(scratch);
+        return;
+    }
+    frontend_set_clipboard(text, n);
+    s32 lines = 1;
+    for (u64 i = 0; i < n; i++)
+    {
+        lines += text[i] == '\n';
+    }
+    if (lines > 1)
+    {
+        notify(false, "yanked %d lines", lines);
+    }
+    else
+    {
+        notify(false, "yanked %" PRIu64 " characters", n);
+    }
+    scratch_end(scratch);
+    tutor_note("yanked");
+}
+
+static void normal_after_yank(Point start)
+{
+    if (app.opt.yank_enters_terminal || normal_state.by_wheel)
+    {
+        mode_set(MODE_TERMINAL);
+        return;
+    }
+    normal_state.vmode = V_NONE;
+    normal_state.cur = start;
+    normal_update_selection();
+}
+
+// The WORD (between spaces) under NORMAL mode's cursor, into out (what K looks up). False on a space.
+static bool normal_word_under_cursor(char *out, u64 n)
+{
+    Point a, b;
+    bool linewise;
+    out[0] = 0;
+    if (!normal_object(O_INNER_BIGWORD, normal_state.cur, &a, &b, &linewise) || a.y != b.y ||
+        normal_class(normal_state.cur, true) == 0 || !normal_load_row(a.y))
+    {
+        return false;
+    }
+    u64 used = 0;
+    for (s32 x = a.x; x <= b.x && x < MAX_ROW_CELLS; x++)
+    {
+        u32 cp = normal_row_text.cp[x];
+        char bytes[4];
+        s32 size = normal_row_text.tail[x] ? 0 : utf8_encode(cp ? cp : ' ', bytes);
+        if (used + (u64)size + 1 > n)
+        {
+            break;
+        }
+        memcpy(out + used, bytes, (u64)size);
+        used += (u64)size;
+    }
+    out[used] = 0;
+    return used > 0;
+}

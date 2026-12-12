@@ -1,0 +1,338 @@
+# rextty: rules for the code, its layout and its API
+
+Read this before changing anything. rextty is a Rex client (the installed `rex` server) that
+draws terminals with libghostty-vt. One program, `rextty`, with two front ends: a GTK4 window
+(`apps/gui`, the default) and the terminal it was started in (`apps/tui`: `rextty --tui`, and
+always where there is no display). It is plain C11, written after Casey Muratori's advice
+(computer_enhance) in the way of `~/Documents/GitHub/ectophys/docs/style.md`, which is the longer reference for every rule
+here. When a rule and the code disagree, fix the code or, if the rule is wrong, the rule.
+
+## Writing code
+
+- Write the calls first: the code that will use a function or struct, as it should read,
+  before the function. What it needs and returns follows from them.
+- Usable before reusable. A case is written out where it happens; a function or struct is
+  made from it when the same code appears a second time, from what the two have in common.
+  A struct gathers what several pieces of code need at once, not a thing designed ahead.
+- A function made of others stays replaceable by them: a higher-level call is a few
+  lower-level calls, and those stay available for the case it does not fit.
+- Judge a choice by its whole cost (writing, reading, changing, running), not its looks.
+- Know what each choice asks of the machine: data used together lies together in plain
+  arrays of plain structs; a table indexed by a kind replaces a branch per kind; an id is
+  turned into a pointer or index once, not looked up inside a loop; a frame does no work
+  for what did not change (rows are compared before they are drawn or sent).
+- Frames are paced as Ghostty paces its renderer: the first change goes out at once (typing
+  stays immediate), and a flood of output makes one frame per display refresh, not one per
+  read (`TUI_FRAME_MS`; the GUI draws on GTK's frame clock, and its streams are read at a priority
+  below GTK's redraw, in 64 KiB turns, so a flood can't starve or delay the frames; its frames go to
+  a subsurface of their own, `GtkGraphicsOffload`, as Ghostty's do). Rows that scrolled are scrolled
+  by the host terminal, not sent again (`screen_flush_scroll`); in the GUI they keep the glyphs
+  already built for them (`gui_cells_reuse_moved`).
+- Understand a problem before fixing it. A change that hides a symptom is not a fix.
+- Leave the code at least as sound as you found it.
+
+## Data and functions
+
+- Every type is a struct with public fields, or an enum. No hidden state behind handles
+  except the libraries' own (`GhosttyTerminal`, `lua_State`, GTK).
+- The work is done by functions that take the data they need. State that the whole client
+  shares is one global, `app` (`client/app.h`): one instance, so no pointer to it is passed.
+- Names say what the thing holds, in full words: `session_id`, `block_id`, `pane`,
+  `window_id`, `count`, `context`; not `sid`, `p`, `n`, `ud`. A loop index is `i` (`j`, `k`
+  nested); a symmetric pair is `a` and `b`; `x`, `y`, `w`, `h` are cells.
+- A count is `..._count` (`pane_count`), a capacity `..._capacity`, a bound `max_...`
+  (`max_args`), a time carries its unit (`..._ms`, `..._seconds`, `..._at` for a moment on
+  the monotonic clock, in ms).
+- A function that answers yes or no reads as a question: `is_`, `has_`, `can_`, or a verb in
+  the third person (`pane_is_visible`, `picker_takes_keys`).
+- A name at file scope is seen by the whole program (the unity build), so it starts with its
+  topic: `pane_open`, `picker_close`, `keymap_set`, `rex_call`, `screen_flush`. One name
+  does not serve two meanings.
+- Types are `PascalCase` (`Pane`, `Picker`, `RexReply`), functions and variables
+  `snake_case`, enum values `TOPIC_VALUE` (`MODE_NORMAL`), macros `UPPER_CASE`.
+- Zero is the default: a struct set to `{0}` is valid. Where another value is the default,
+  the function that makes the struct gives it (`options_default()`).
+
+## Types and the C library
+
+- Sized types with short names (`base/types.h`): `u8 u16 u32 u64 s8 s16 s32 s64 f32 f64`,
+  `bool`, and `char` for text. A cell coordinate or count on screen is `s32`; a size in bytes
+  or an index into memory `u64`; times `f64` ms. They are the same types as C's on this
+  platform (`s32` is `int`, `u64` is `size_t`), so `main` and library callbacks use them too;
+  a library's own types (`gboolean`, `lua_Integer`, `FT_Pos`) stay as the library names them.
+- A 64-bit value is printed and scanned with `<inttypes.h>`'s macros (`"%" PRId64`).
+- The C library through its C headers; `snprintf` for formatted text and `copy_text` to copy
+  a string into a buffer, never `sprintf` or `strcpy`.
+- The length of an array is `array_count(a)`, never `sizeof a / sizeof a[0]`.
+- Casts are written as in C, `(s32)count`.
+
+## Files and the build
+
+- One translation unit (a unity build), as in Casey Muratori's sim86 and ectophys:
+  `src/rextty.h` includes the system headers and then every module's header, and
+  `src/rextty.c` includes `rextty.h` and then every shared module's `.c`.
+  `src/apps/main.c` includes `rextty.c`, then the front ends' headers, then their `.c` files,
+  `apps/frontend.c` and `apps/cli.c`, and has `main`. The compiler sees the whole program; a
+  build is one compiler call.
+- A module includes nothing. Every system header is in `rextty.h`; the front ends' own
+  libraries (GTK, epoxy, FreeType, termios) are included at the top of `apps/main.c`.
+- Every `.c` that others use has a `.h` beside it with its interface: the types other files
+  use, then the declarations of the functions they call, in the order of the `.c`. A type
+  or function used only in its own file stays in the `.c`, with no declaration; its comment
+  is at its definition. `rextty.h` includes the headers after the ones they use (`base/`,
+  then `input/`, `rex/`, `terminal/`, then the client's topics), and `client/app.h` last:
+  `App` is made of the other modules' types.
+- Every function and global is `static`.
+- Each file holds one topic, in the folder of its topic (the layout below): everything of
+  the topic is in that file, and nothing of another. A rule used in two places is one
+  function in the file of its topic.
+- The front ends call the shared code, and the shared code calls the front end through the
+  functions of `apps/frontend.h`. `apps/frontend.c` defines them: a `switch` on `frontend_kind`
+  (set by `main`) calls the running front end's own (`tui_theme_changed`, `gui_theme_changed`);
+  no function-pointer hooks.
+- A file that grows past one topic is split by topic (`client/`, `modes/normal_*.c`,
+  `session/save.c` and `restore.c` were one file each); the files are included in the order
+  that keeps every definition before its first use.
+- `make` builds `build/rextty`, `make debug` `build/rextty-debug` with AddressSanitizer and
+  UBSan, `make test` the unit tests in
+  `tests/` (each includes `src/rextty.c` and `tests/frontend_none.c`, the empty front end). Builds have zero warnings with
+  `-Wall -Wextra -Wshadow -Wformat=2 -Wvla`.
+
+### Layout
+
+| folder | topic |
+|---|---|
+| `src/rextty.h`, `src/rextty.c` | the unity build: every header, then every shared `.c`, in order |
+| `src/base/` | under everything: `types.h`, `arena`, `errors`, `util` (byte buffers, text and UTF-8, logging, time, files in rextty's data folder, a detached process, `die`), `json`, `fuzzy` |
+| `src/rex/` | the Rex server: `websocket`, `rex` (the control connection: requests, replies, events), `keymap` (the keymap Rex resolves), `key_spelling` |
+| `src/input/` | `keys`: decoding what the host sends, key notation (`<C-x>`) |
+| `src/terminal/` | `pane` (a pane's libghostty mirror and data stream), `screen` (the grid and flushing it), `images` |
+| `src/client/` | the attached client: `app` (its state), `panes`, `pane_input`, `view` (layout), `sessions`, `events`, `keyboard`, `mouse`, `draw` (bar, borders, title), `messages`, `compose`, `startup`, `colors`, `themes` (the theme shown, light and dark, `:themes`), `links` (opening links: `:open`, `gx`, `rex open`), `clipboard` (programs' copies, OSC 52), `shells` (the shell a pane runs, rextty's bash integration, where a new shell starts), `run` (start and the tick) |
+| `src/modes/` | `modes` (TERMINAL and NORMAL, the clue box), `normal*` (NORMAL's text: its commands, text, search, motions, running, keys, drawing) |
+| `src/commands/` | `options`, `commands` (session, tab and rextty commands), `command_line` (the `:` table and completion), `actions`, `lua` (the state, autocmds), `lua_api` (the `rextty` module), `lua_complete`, `paneplugin` (panetypes and a pane's own keys), `async` (Lua's timers and programs) |
+| `src/ui/` | `picker` (the minibuffer: lists, prompts, completion, history), `ui` (messages, prompts, choosing a session) |
+| `src/session/` | saved sessions (`saved`, `saved_programs`, `save`, `restore`, `saved_list`), `navigation` (undo, focus history), `targets` (naming sessions, tabs and panes; the list of every pane), `pane_commands`, `activity`, `resume`, `nvim` |
+| `src/help/` | `help` (`:help`: the pages compiled in, tags, rendering, the reader pane both use, `K`), `tutor` (`:tutor`: the lessons and their exercises); `help_pages.h` is made from `doc/` |
+| `doc/` | the help's pages in Neovim's help format (`help.txt` is the contents), and `tutor.txt`; `tools/gen_help.py` makes `src/help/help_pages.h` from them (a Makefile rule) |
+| `src/apps/` | `main.c` (the unity file, the arguments, which front end runs), `frontend` (what the shared code asks of a front end, sent to the running one), `cli` (the commands that do their work and end: `rextty sessions`, `help`...) |
+| `src/apps/tui/` | the terminal front end: `tui` (the loop, the host's colors and clipboard), `term` (the host terminal), `host_images` |
+| `src/apps/gui/` | the GTK4 + OpenGL front end: `gui` (its state, starting and ending it), `events`, `scheme` (the desktop's light or dark), `defaults`, `cells`, `images`, `render` (a frame: cells, cursor, images, GL), `window`, `keyboard`, `selection`, `mouse`, `gl`, `font`, `keyenc` |
+| `tests/` | unit tests and `frontend_none.c`, outside `src/` |
+
+## Errors
+
+- Errors are values (`base/errors.h`). A function that finds one records it with
+  `fail("format", ...)` (printf-style, checked by the compiler) and returns a value the code
+  after it can use (-1, false, NULL); only the first error is kept. No `char *err, size_t
+  errlen` parameters.
+- Each thing the user or Rex starts (`command_run`, an action from Rex, a call from Lua)
+  begins with `clear_error()`, so an error nobody took can't hide the next one.
+- The place that reports an error takes it: `notify_failure(prefix)` (the message box, red),
+  `take_error(text, size)` (into Lua, or the reply to Rex), or `error_message()` on stderr
+  before the program exits. A place that only logs it calls `clear_error()` after.
+- Context goes in front with `prefix_error("%s: ", name)`. `command_run` puts the command's
+  name in front of any error that doesn't start with it, and an action's error names the
+  action in place of the command it ran, so a message never names two things
+  (`pane.resize: left, down, up or right`).
+- A command fails with a message a user can act on: what was wrong and, if not obvious, the
+  words allowed (`tabmove: backward or forward`).
+- Asserts check the code's own invariants; they are cheap (no search, no allocation).
+- Out of memory ends the program (`die`), after the host terminal is restored.
+
+## Memory
+
+- All memory comes from arenas (`base/arena.h`), one per lifetime: blocks from `malloc`, given
+  out in zeroed pieces (`arena_push`, `arena_push_struct`, `arena_push_array`,
+  `arena_push_text`, `arena_copy_text`) and given back together with `arena_release`.
+  Nothing in an arena is freed alone; no other code calls `malloc` or `free`.
+- Each lifetime's arena is in the struct that owns it, with a comment that says when it is
+  released: a JSON tree (`json_free` on any node), the session view (a `json_clone`; the
+  tabs live in it), the resolved keymap and the server's actions (each reply), the user's
+  keymap and the config (`config_arena`: until the config is read again), a
+  choice list, an open minibuffer and its items, each history, a pane (the `Pane` itself is
+  in its arena), the screen grids (until the next resize), the connection's requests and
+  queued events, the client's arrays (`app_arena()`), the fonts, the GUI window.
+- Temporary memory is a scratch scope: `ArenaTemp scratch = scratch_begin(conflict);` …
+  `scratch_end(scratch);` on every path out. Pass the arena the function returns results in
+  as `conflict` (or NULL), so the scratch arena is the other one. Scopes nest; end them in
+  reverse order.
+- An array that grows uses `arena_array_push(arena, items, count, capacity)`: a full array is
+  copied to one twice as big in the same arena, so it wastes at most its own size. An array
+  that is emptied and filled again keeps its room (set the count to 0, keep the pointer).
+- Callbacks get their data as a copy, not as a pointer to free: a Rex request
+  (`rex_call_with`), the minibuffer (`picker_open`), a prompt and a select take a `context`
+  and its size, keep a copy, and give the callback a pointer to it. A context that needs
+  more (a list) points into an arena handed over with it (`PickerOptions.arena`: the
+  minibuffer releases it after `done`).
+- `Buffer` (a growable byte string) is the one exception: without an `arena` it grows on the
+  heap and its owner frees it (`buffer_free`); with one, it grows in that arena.
+- Text that the code keeps is a `char name[N]` in its struct where it has a natural bound
+  (ids, labels, key spellings), else a copy in the arena of its lifetime.
+
+## Formatting and comments
+
+- clang-format (`.clang-format`): Microsoft style, Allman braces, 4 spaces, 120 columns,
+  braces on every body (`InsertBraces`), includes kept in order by hand. Run
+  `clang-format -i` on what you change. A table laid out to be read is kept between
+  `// clang-format off` and `// clang-format on`.
+- A `switch` on an enum lists every value and has no `default`, so that the compiler names
+  a value without a case.
+- Comments say why, and where a number comes from; what the code does is in its names. A
+  file starts with a comment that says its topic.
+
+## The API: one vocabulary everywhere
+
+rextty is used like Neovim: modes, a `:` command line, `rextty.*` in Lua, options in
+`rextty.opt`. Every surface uses the same objects and verbs, so that knowing one command
+tells you the others.
+
+- **Objects**: `session`, `tab`, `pane`, `float`, `font`, `theme`, `color`, `server`, `mode`. (A Rex "tab" is
+  a tab everywhere; the word "window" is not used.)
+- **Verbs**: `new close only next previous rename move split focus navigate resize swap zoom
+  balance send save restore delete increase decrease reset mute unread`.
+- **Arguments**: directions `left down up right`; neighbours `next previous` (`+` and `-`
+  too); a number counts from `rextty.opt.tab_base_index`. A missing name asks for it in the
+  minibuffer (with completion) or uses the current one.
+- **`!`** after a command skips its question (`:sessionclose!`). It means nothing else.
+
+### Commands (`:`)
+
+A command is its object and verb fused, lowercase, as in Neovim (`:tabnew`, `:tabclose`):
+`:sessionnew`, `:sessionclose`, `:tabrename`, `:panesplit`, `:panefocus`, `:floatnew`. A
+command that only acts on rextty itself is one word (`:detach`, `:redraw`, `:reload`,
+`:undo`, `:echo`, `:open`, `:lua`, `:action`, `:help`, `:tutor`). A command that lists things to choose from is the
+plural noun (`:keys`, `:commands`, `:sessions`, `:resumes`, `:floats`, `:panes`, `:ports`), or the noun where
+it has no plural (`:activity`). A command with an object and no verb takes the thing's name
+(`:session NAME`). Every command has a one-line help, `ARGS what it does`, shown by
+`:commands` and completion. `:` runs commands only, as Neovim's runs Ex commands: an action
+runs with `:action NAME`, Lua with `:lua`. The full list is the table `commands` in
+`commands/command_line.c`; adding one is a line there, its function, (if it takes words)
+its completions in the same table, and its help.
+
+### Help (`:help`)
+
+Everything a user can name has a tag in `doc/*.txt`, in Neovim's help format: a command
+`*:name*`, an option `*'name'*`, a Lua function `*rextty.x.y()*`, an event, a NORMAL key as it is
+typed (`*gx*`, `*v_o*`). Actions and NORMAL commands by name get theirs in `index.txt`, which
+rextty writes from its tables. `tests/help_test.c` fails when something has no tag, a tag is
+twice, or a link names no tag: adding a command, option, function or key means adding its help.
+Pages stay short, as Neovim's are: what it does, its arguments, a line of example.
+
+### Actions
+
+A user of rextty meets commands and Lua, as in Neovim; actions are Rex's side. They are the
+names Rex's keymap binds keys to (`pane.split`, `client.tab.new`, `session.save`, the same in
+every Rex client): rextty performs each by running one of its commands, and never renames
+them. An action is a line of the table `actions` in `commands/actions.c`: its name, title,
+category and the command it runs. rextty adds no action of its own for a command: its keys
+reach Rex as `rextty.cmd` (a command line), `rextty.cmdline` (`:`) and `rextty.lua` (a Lua
+function), which no other client may ask for. The defaults (`keymap_defaults`) are command
+lines. An action is run by `:action NAME` and `rextty.action.run`, for what only Rex has
+(`rex.action`, block methods), and named in the help's `index-actions` and `rex.txt` only.
+
+### Lua (`rextty.*`)
+
+- `rextty.cmd("tabnew work")` runs a command line; `rextty.cmd.tabnew("work")` the same
+  (as `vim.cmd`). There are no other wrappers of commands.
+- Registries have the same three functions, `set`, `del`, `list`:
+  `rextty.keymap.set(mode, lhs, rhs, opts)`, `rextty.command.set(name, fn, opts)`,
+  `rextty.autocmd.set(event, fn, opts)` (returns an id for `del`), `rextty.theme.set(name, colors)`
+  (and `rextty.theme.get(name)`: its colours).
+- Colours, as Neovim's highlight groups: `rextty.color.set(name, value)`, `get`, `list` change and read one
+  colour of what is shown (a theme's, by name or palette number, or rextty's own); in a `theme_changed`
+  autocmd (Neovim's `ColorScheme`) they go with every theme.
+- Naming things: a session, tab or pane is named as `rex` names it (a *target*, `session/targets.c`): `0`
+  the current one, its id or the end of it (Rex's lists show the last 6), or its name (a tab: its number
+  too). One name works in rextty (`:pane tests`), Lua (`{ pane = "tests" }`) and a script
+  (`rex send -b tests`); a name two have is an error asking for the id. A command that acts on a pane
+  takes a target, as Neovim's API takes a buffer (0: the current one).
+- Data, as Neovim's `nvim_list_bufs` and `getbufinfo`: a `list` lists every one, in every session,
+  and options narrow it (`rextty.tab.list({ session = 0 })`, `rextty.pane.list({ tab = 0 })`);
+  `rextty.session.list()`, `rextty.session.current()`, `rextty.pane.get(target)`, `rextty.pane.current()`.
+  `:panes` is the same list for a person (`:ls`), with Neovim-like marks.
+- Terminals, as Neovim's channels: `rextty.pane.send(text, { pane, keys, submit })` (keys in Neovim's
+  notation; submit: paste then Enter, Rex's `input` method), `rextty.pane.text(target, opts)` (Rex's
+  `format`): any pane, in any session. `:panesend` reads the notation (`:panesend make<CR>`).
+- Later, as Neovim's `vim.defer_fn` and `vim.system`: `rextty.timer.set/del/list` and
+  `rextty.system(argv, opts, on_exit)` (`commands/async.c`); their functions run from `app_tick`, and
+  the front ends poll the programs' pipes.
+- `rextty.action.run(name, args)`, `rextty.action.list()` (Rex's actions), `rextty.notify(msg, level)`
+  (levels `"info"`, `"warn"`, `"error"`), `rextty.ui.select`, `rextty.ui.input`.
+- `rextty.opt.<name>`: read and set any option; a wrong value is an error naming what is
+  allowed. A table option (`theme = {dark = …, light = …}`) is assigned whole.
+- Events (`rextty.autocmd`): `attached`, `session_changed`, `tab_changed`, `pane_changed`,
+  `panetype`, `theme_changed`, `mode_changed`, `pane_opened`, `pane_closed`, `command_finished`,
+  `pane_exited`, `bell`. The callback gets one table, as Neovim's: `event`, `session`, and what the
+  event is about (`tab`, `pane`, `panetype`, `theme`, `mode`, `exit_code`). An event found where Lua
+  can't run (a pane's output being read) is queued for `app_tick` (`config_emit_later`).
+- Keymap modes are Neovim's letters or names: `n`/`normal`, `t`/`terminal`, `v`/`x`/`visual`,
+  `o` (after an operator), `""` for every mode, a Rex mode's name, or a list `{"n", "t"}`.
+  One spelling each: no other synonyms. A `rhs` is, as Neovim's, a command line
+  (`":tabnew"`, or the command without `:`; a Rex action is `":action NAME"`), a NORMAL-mode
+  text command, or a Lua function.
+- A pane's own keys, as Neovim's filetypes and ftplugins: a pane's panetype is `help`, `tutor`
+  or its program; when the focused pane's changes, rextty runs its own paneplugin (the help's
+  keys), `<config>/paneplugin/<panetype>.lua`, then the `panetype` autocmds
+  (`commands/paneplugin.c`). There `rextty.keymap.set(..., { pane = true })` binds a key of
+  that pane only (NORMAL mode's, before every other).
+- No compatibility names: when a name changes, the old one goes (README and
+  `examples/init.lua` change with it).
+
+### Options (`rextty.opt`)
+
+Named object first, then what they set, with the unit where there is one:
+`tab_base_index`, `pane_resize_step`, `pane_borders`, `pane_dim_unfocused`,
+`undo_seconds`, `clue_delay_ms`, `minibuffer_lines`, `scroll_enters_normal`,
+`yank_enters_terminal`, `bar`, `bar_right`, `tab_title`, `notify_desktop`, `remote_control`, `shell`,
+`shell_integration`, `start_mode`, `leader`, `mouse`, `title`, `confirm_kill`, `theme`,
+`font_family`, `font_size`, `font_features`.
+An option is one row of the table `options` in `commands/options.c` (name, kind, field,
+range or words, whether `false` turns it off, what it changes); reading, setting, errors and
+completion go through that table. Defaults are in `options_default()` only; README and
+`examples/init.lua` list them all. `false` turns off what can be off (`bar`,
+`clue_delay_ms`, `pane_dim_unfocused`, `undo_seconds`, `theme`, `remote_control`).
+
+### Command line (`rextty ...`)
+
+The same names as the commands: `rextty [SESSION]` attaches in a window (`--tui`: in this
+terminal; `--clean`: with the defaults, reading no init.lua), `rextty sessions` lists,
+`rextty sessionrestore [NAME]` (no name: lists the saved ones), `rextty sessionclose NAME`,
+`rextty serverstop [-y]`, `rextty help [TOPIC]`, and `rextty events [N]` (a debugging aid).
+
+## Testing
+
+- `make all debug test` after every change: zero warnings, every test passes.
+- Try a change in the real program, under the debug build, against a Rex server of its own,
+  never the user's: `rex server run --listen unix://$DIR/t.sock --state-dir $DIR/state`
+  (both flags), with `REX_SOCKET=$DIR/t.sock` for rextty and scratch `XDG_*_HOME` dirs,
+  driven in a detached `tmux -L <name>` as `rextty --tui` (without `--tui` it opens a window on
+  the user's desktop; the window is tried in Xephyr, with `DISPLAY` set to it and
+  `WAYLAND_DISPLAY` unset) (capture with `capture-pane -e`). The `rex` CLI
+  ignores `REX_SOCKET`: give it `-S unix://$DIR/t.sock --autostart=false`, or it talks to
+  the user's server. A terminal of the test server doesn't name its socket either: `rex` typed
+in it (`rex open`, `rex do`) reaches the user's server unless it has `-S` too. Run rextty
+directly, not under `script`: when its input ends `script` types ctrl-d into the program, and
+in TERMINAL mode that ends the focused shell. Stop only processes you started, by pid; never
+`pkill -f`.
+- In tmux, send `Escape` and the next key in separate `send-keys` calls: together they
+  arrive as alt+key.
+- Do not install (`~/.local/bin` is the user's), and do not touch the user's
+  `~/.config/rextty`, their Rex server or its socket.
+- A change that reorganises code keeps the behaviour identical: the same output, the same
+  messages.
+- The GUI cannot be seen from here: say so when a change touches it.
+
+## Where the code is not there yet
+
+The rules above are how code is written from now on. These parts of the older code don't
+follow them yet; fix them in a file when you change it, and update this list:
+
+- **Local names.** Every file-scope name has its topic, but many locals and some fields are
+  still one letter or abbreviated (`Pane *p` in about 120 places, `n`, `s`, `b`, `r`; `Row.n`
+  and `Row.cap` in the GUI; `RexPending.cb`, `Rex.sock`).
+- **Title code** is split between `client/events.c` and `client/view.c` (both `title_*`);
+  it belongs in one file of its own.
+- **Local `Buffer`s** (about 90) grow on the heap; each could be a scratch buffer, which
+  needs a conflict-free scratch scope at its call sites.
+- **The GUI** builds with zero warnings but cannot be seen here (only in Xephyr); every GUI
+  change is untested until the user runs `rextty`.

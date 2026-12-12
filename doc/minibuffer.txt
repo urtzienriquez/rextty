@@ -1,0 +1,49 @@
+*minibuffer.txt*  Lists, prompts, questions and messages
+
+==============================================================================
+THE MINIBUFFER                                                  *minibuffer*
+
+Everything you type or answer opens at the bottom of the screen, as in Emacs
+or Neovim's command line: the `:` command line (|cmdline.txt|), choosing a
+session, `:commands`, `:keys`, names, y/n questions, NORMAL mode's
+searches, and questions from your Rex actions (|rex-ui|). It takes only the
+lines it needs (at most |'minibuffer_lines'| of choices); no fzf is needed.
+
+==============================================================================
+CHOOSING FROM A LIST                                        *minibuffer-list*
+
+Type to filter. Matching is fuzzy: the letters in order, not together.
+Words separated by spaces must all match, in any order. A capital letter makes
+the match care about case. The matched letters show in `match`'s colour, the
+chosen line in `select`'s (|rextty.color.set()|).
+
+  <CR>                     pick the chosen line
+  <Esc> <C-g> <C-c> <C-[>  cancel
+  <Down> <Tab> <C-n> <C-j> the next line
+  <Up> <S-Tab> <C-p> <C-k> the line before
+  <PageDown> <C-d>         a page down
+  <PageUp> <C-S-u>         a page up
+
+Some lists take more keys; each says so in its help (|:sessions|, |:floats|).
+The line you typed is edited as any other (|cmdline-editing|).
+
+==============================================================================
+PROMPTS AND QUESTIONS                                     *minibuffer-prompt*
+
+A prompt asks for a line of text (a name, a search) and keeps a history of
+its own (|cmdline-history|); <CR> takes it, <Esc> cancels.
+
+A y/n question is answered by the first key: `y` is yes, any other key no.
+The questions before closing a session or stopping the server can be turned
+off (|'confirm_kill'|) or skipped once with `!` (|:bang|).
+
+Lua asks through the same minibuffer: |rextty.ui.select()|,
+|rextty.ui.input()|.
+
+==============================================================================
+MESSAGES                                                          *messages*
+
+Messages show in a small box in the top-right corner and go after 3 seconds,
+6 for a warning or an error. Warnings are the theme's yellow (orange with no
+theme), errors red. `:echo`, |rextty.notify()| and `print()` in Lua show one.
+Colours: `message`, `warn`, `error`.

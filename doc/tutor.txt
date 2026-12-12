@@ -1,0 +1,164 @@
+                         THE REXTTY TUTOR                          *tutor-top*
+
+rextty is a terminal you use like Neovim. These nine lessons teach it by
+doing: each exercise has a mark, ✗, that turns to ✓ when rextty sees it done.
+This pane is the tutor; the one on the right is a shell to practise in.
+
+Read the tutor in NORMAL mode: `j` and `k` move a line, <C-d> and <C-u> half a
+screen. A link (underlined) opens the help: put the cursor on it and press
+<CR>. `:tutor 3` goes to lesson 3. The marks last while rextty runs.
+
+==============================================================================
+LESSON 1: MODES                                                    *tutor-1*
+
+rextty has two modes. In NORMAL mode, keys are rextty's: they move through
+text and run commands, and nothing reaches the program. In TERMINAL mode,
+every key goes to the program. The bar (or the bottom-right corner) shows
+which. |modes.txt|
+
+{x:terminal} 1. Move to the shell on the right: <C-w>l (ctrl+w, then l). Press `i` for
+     TERMINAL mode, and type `ls` and <CR>.
+
+{x:normal} 2. Come back to NORMAL mode with <C-\><C-n> (ctrl+\, then ctrl+n). It
+     works in any terminal, even inside Neovim's.
+
+Come back to this pane with <C-w>h, and read on with `j`.
+
+==============================================================================
+LESSON 2: READING                                                  *tutor-2*
+
+NORMAL mode reads a pane's text, its history too, as Neovim reads a file.
+Do these in this pane. |normal.txt|
+
+{x:top} 1. `gg` goes to the top.
+
+{x:bottom} 2. `G` goes to the bottom.
+
+{x:search} 3. Search your way back: type `/LESSON 2` and <CR>. The search covers
+     the pane's whole history.
+
+{x:next} 4. `n` goes to the next match, `N` to the one before.
+
+{x:visual} 5. `v` starts a selection (`V` selects lines). Move to grow it.
+
+{x:yank} 6. `y` yanks it to the clipboard. `yy` yanks a line, `yw` a word.
+
+==============================================================================
+LESSON 3: PANES                                                    *tutor-3*
+
+A pane is a terminal and its program. Panes split a tab between them, and
+the keys are Neovim's: <C-w> and a letter. |layout.txt|
+
+{x:split} 1. Split a pane: <C-w>v splits it right, <C-w>s down. Do it in the shell
+     on the right (<C-w>l first).
+
+{x:focus} 2. Move between panes: <C-w>h, <C-w>j, <C-w>k, <C-w>l. <M-h> to <M-l>
+     (alt) do it in both modes.
+
+{x:zoom} 3. <C-w>z zooms the pane to fill the tab.
+
+{x:unzoom} 4. <C-w>z again puts it back.
+
+{x:resize} 5. <M-S-l> (alt+shift+l) moves the pane's border. `:paneresize right 10`
+     moves it ten cells.
+
+{x:close} 6. <C-w>q closes the pane. Close the one you made.
+
+Closed the wrong one? `:undo` brings it back, program and all.
+
+==============================================================================
+LESSON 4: FLOATS                                                   *tutor-4*
+
+A float is a pane over the others: a shell for a moment, a log to watch.
+|float|
+
+{x:float} 1. <leader>pf (space, p, f) opens a floating shell.
+
+{x:minimize} 2. `:floatminimize` hides it; its program keeps running. The tab shows how
+     many are hidden.
+
+{x:floats} 3. `:floats` lists them: <CR> brings one back.
+
+Close it with <C-w>q, or `exit` in it.
+
+==============================================================================
+LESSON 5: TABS                                                     *tutor-5*
+
+A tab is a layout of panes. |tab|
+
+{x:tabnew} 1. <C-w>t opens a tab.
+
+{x:tabrename} 2. <leader>tr renames it. Call it `scratch`.
+
+{x:tabnext} 3. `gt` goes to the next tab, `gT` to the one before.
+
+{x:tabclose} 4. `:tabclose` closes the tab you made (go to it first).
+
+==============================================================================
+LESSON 6: THE COMMAND LINE                                         *tutor-6*
+
+`:` opens the command line at the bottom, as in Neovim. <Tab> completes, <Up>
+goes back through what you ran. |cmdline.txt|
+
+{x:echo} 1. `:echo hello` shows a message.
+
+{x:commands} 2. <leader><Space> (or `:commands`) lists every command, with its
+     keys: type to find one, <CR> puts it on the command line. <Esc>
+     closes it.
+
+{x:keys} 3. `:keys` lists every key, and where it comes from.
+
+{x:again} 4. `:ec` then <Up> brings back `:echo hello` (<Up> brings back only what
+     starts with what is typed); <CR> runs it again.
+
+==============================================================================
+LESSON 7: SESSIONS                                                 *tutor-7*
+
+A session is a set of tabs that lives in the Rex server: it keeps running
+when rextty quits. This tutor is a session. |sessions.txt|
+
+{x:sessions} 1. <leader>ff lists the sessions.
+
+{x:sessionnew} 2. <leader>sn makes a new one; call it `practice`.
+
+{x:back} 3. Come back here: <leader>ff and pick `tutor`, or <leader>< (back where
+     you were).
+
+{x:undo} 4. Close `practice` (in <leader>ff, <C-x> on it), then bring it back with
+     `:undo` (<leader>u).
+
+`:detach` (`ZD`) leaves rextty with your sessions still running; `rextty`
+brings you back.
+
+==============================================================================
+LESSON 8: HELP                                                     *tutor-8*
+
+rextty's help is as Neovim's: short pages, with links. |help.txt|
+
+{x:help} 1. `:help` opens it, in a float. `:help 'bar'` opens it at an option.
+     <Tab> completes topics.
+
+{x:link} 2. In the help, put the cursor on a link and press <CR>.
+
+{x:helpback} 3. <C-o> goes back, <C-i> forward again. `q` closes the help.
+
+{x:K} 4. `K` on a word, in any pane, opens its help. Try it on `:tabnew`
+     here.
+
+==============================================================================
+LESSON 9: YOUR CONFIG                                              *tutor-9*
+
+rextty reads `~/.config/rextty/init.lua`. What you put there you can try first
+with `:lua`. |lua.txt|
+
+{x:option} 1. Show the bar: `:lua rextty.opt.bar = "top"`. Options are in
+     |options.txt|.
+
+{x:map} 2. Map a key: `:lua rextty.keymap.set("n", "<leader>z", ":panezoom")`,
+     then try <leader>z.
+
+{x:reload} 3. `:reload` (<leader>r) reads init.lua again, from the defaults: what you
+     did with `:lua` goes, and your file's settings stay.
+
+That's the tour. `:help` has the rest; |index.txt| lists everything.
+`:sessionclose tutor` ends this session when you're done.
