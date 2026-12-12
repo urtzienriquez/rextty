@@ -10,6 +10,8 @@ typedef struct
 
 // count, or -1
 static s32 session_list(Arena *arena, SessionInfo **out);
+// the session's view holds the pane this rextty draws in: true (and fail), and it is left
+static bool session_holds_rextty(const char *session_id, const char *label, const Json *view);
 static s32 session_find_labeled(const char *name, char *id, u64 n, char *label, u64 ln);
 static s32 session_find_id(const char *name, char *id, u64 n);
 static s32 session_create(const char *label, char *id, u64 n);

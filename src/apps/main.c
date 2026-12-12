@@ -159,10 +159,12 @@ s32 main(s32 argc, char **argv)
     // in this terminal; inside a Rex terminal already (like tmux inside tmux): only if asked
     frontend_kind = FRONTEND_TERMINAL;
     const char *tp = getenv("TERM_PROGRAM");
-    if ((getenv("REX_BLOCK") || (tp && !strcmp(tp, "rex"))) && !getenv("REXTTY_NESTED"))
+    copy_text(app.own_block_id, sizeof app.own_block_id, getenv("REX_BLOCK") ? getenv("REX_BLOCK") : "");
+    // (another server, or a session named: rextty runs, and won't show the session it is in)
+    if ((getenv("REX_BLOCK") || (tp && !strcmp(tp, "rex"))) && !app_server && !cmd && !getenv("REXTTY_NESTED"))
     {
         fputs("rextty: this terminal is already inside a Rex session (switch sessions with space f f;\n"
-              "        set REXTTY_NESTED=1 to nest anyway)\n",
+              "        name another session or server, or set REXTTY_NESTED=1, to nest anyway)\n",
               stderr);
         return 1;
     }

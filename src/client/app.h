@@ -13,6 +13,7 @@ typedef struct
     Rex rex;
     char session_id[96];
     char session_label[128];
+    char own_block_id[96]; // rextty --tui in a pane of Rex: that pane ($REX_BLOCK), never shown (it would draw itself)
     Json *view;
     Tab *tabs; // (in the view's arena)
     s32 tab_count;

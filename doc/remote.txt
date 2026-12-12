@@ -30,6 +30,11 @@ A value with a port or a scheme is always an address; a word is a label first.
 HTTPS checks the server's certificate against the system's trusted ones.
 `rextty -S {server} sessions` lists that server's sessions.
 
+Inside a pane of rextty, `rextty --tui -S {server}` runs as it is, but never
+shows the session holding that pane (it would draw its own drawing): it takes
+another session of the server, or says so. `rextty --tui -S {server} {name}`
+picks one.
+
 ==============================================================================
 TAILSCALE                                                     *remote-tailscale*
 

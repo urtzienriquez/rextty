@@ -88,7 +88,9 @@ REX_SOCKET       this machine's Rex server, a socket path; the default is
                  Rex's own (`$XDG_RUNTIME_DIR/rex/server.sock`)
 REXTTY_LOG       a file to write a log to (|rextty-log|)
 REXTTY_STATS     with REXTTY_LOG, log how long the window's frames take
-REXTTY_NESTED    `1`: start inside a Rex terminal anyway
+REXTTY_NESTED    `1`: start inside a Rex terminal anyway (no need with a
+                 session's name or `-S`). rextty never shows the session
+                 holding the pane it runs in: it would draw itself
 PAGER            what `rextty help` shows the help in
 SHELL            the shell for new panes when |'shell'| is empty
 

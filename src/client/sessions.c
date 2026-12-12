@@ -104,6 +104,24 @@ static void session_drop_state(void)
     app.drag_div = -1;
 }
 
+// A session whose view holds the pane this rextty draws in can't be shown: rextty would draw its own drawing, and
+// its keys would reach itself. True (and fail) for one; it leaves the session Rex attached it to.
+static bool session_holds_rextty(const char *session_id, const char *label, const Json *view)
+{
+    if (!app.own_block_id[0] || !view_has_block(view, app.own_block_id))
+    {
+        return false;
+    }
+    Buffer b = {0};
+    buffer_append_text(&b, "{\"session_id\":");
+    json_quote_str(&b, session_id);
+    buffer_append_byte(&b, '}');
+    rex_call(&app.rex, "session.detach", (char *)b.p, NULL, NULL);
+    buffer_free(&b);
+    fail("session %s holds the pane this rextty runs in: name another", label);
+    return true;
+}
+
 static s32 session_switch(const char *id)
 {
     if (!strcmp(id, app.session_id) && app.view)
@@ -125,6 +143,11 @@ static s32 session_switch(const char *id)
     {
         json_free(r);
         fail("no view of the session");
+        return -1;
+    }
+    if (session_holds_rextty(id, json_get_str(view, "label", id), view))
+    {
+        json_free(r);
         return -1;
     }
     session_drop_state();

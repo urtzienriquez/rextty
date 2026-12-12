@@ -55,6 +55,32 @@ static s32 app_attach(const char *name, s32 depth)
         fail("no view of the session");
         return -1;
     }
+    char selected_label[128];
+    copy_text(selected_label, sizeof selected_label, json_get_str(json_get(sel, "session"), "label", app.session_id));
+    if (session_holds_rextty(app.session_id, selected_label, view))
+    { // (none named: the server's current one is ours; another, if there is one)
+        json_free(r);
+        char selected[96], other[96] = "";
+        copy_text(selected, sizeof selected, app.session_id);
+        app.session_id[0] = 0;
+        ArenaTemp scratch = scratch_begin(NULL);
+        SessionInfo *sessions;
+        s32 count = name ? 0 : session_list(scratch.arena, &sessions);
+        for (s32 i = 0; i < count && !other[0]; i++)
+        {
+            if (strcmp(sessions[i].id, selected))
+            {
+                copy_text(other, sizeof other, sessions[i].id);
+            }
+        }
+        scratch_end(scratch);
+        if (!other[0] || depth > 0)
+        {
+            return -1;
+        }
+        clear_error();
+        return app_attach(other, depth + 1);
+    }
     // open streams with the tickets that came along, then ask for the rest
     app.attaching = true;
     view_apply(json_clone(view));
