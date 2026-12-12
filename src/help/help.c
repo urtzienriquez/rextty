@@ -519,7 +519,9 @@ static void help_reader_command(Buffer *b, u64 generation, const char *path, con
     json_quote_str(b, label);
     buffer_append_text(b, ",\"options\":{\"shell\":\"none\",\"login\":false,\"command\":[\"sh\",\"-c\",");
     json_quote_str(b, script);
-    buffer_printf(b, ",\"%s\",\"%" PRIu64 "\",", label, generation);
+    buffer_append_byte(b, ',');
+    json_quote_str(b, label);
+    buffer_printf(b, ",\"%" PRIu64 "\",", generation);
     json_quote_str(b, path);
     buffer_append_text(b, "]}}");
 }

@@ -70,6 +70,7 @@ static void normal_exit(void)
     }
     normal_state.search = NULL;
     normal_matches_clear();
+    normal_state.yank_until = 0; // (its light goes with NORMAL: the pane is drawn again above)
     normal_state.on = false;
     normal_reset_keys();
     normal_row_text.valid = false;

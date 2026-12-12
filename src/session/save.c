@@ -27,18 +27,13 @@ static bool save_scrollback(const char *sid, const char *bid, Buffer *out)
     {
         buffer_append(out, c->s, c->slen);
     }
-    char id[200];
-    copy_text(id, sizeof id, json_get_str(r, "id", ""));
+    s64 id = json_get_int(r, "id", -1, -1, INT64_MAX); // (Rex's blob id is a number; -1: it all came at once)
     json_free(r);
-    while (*id && out->len < MAX_SCROLLBACK)
+    while (id >= 0 && out->len < MAX_SCROLLBACK)
     { // (the rest, a part at a time)
-        char args[400];
-        Buffer q = {0};
-        buffer_append_text(&q, "{\"id\":");
-        json_quote_str(&q, id);
-        buffer_printf(&q, ",\"offset\":%" PRIu64 ",\"max_bytes\":983040}", out->len);
-        snprintf(args, sizeof args, "%s", (char *)q.p);
-        buffer_free(&q);
+        char args[128];
+        snprintf(args, sizeof args, "{\"id\":%" PRId64 ",\"offset\":%" PRIu64 ",\"max_bytes\":983040}", id,
+                 (u64)out->len);
         r = saved_block_sync(sid, bid, "blob_read", args);
         if (!r)
         {
@@ -318,6 +313,7 @@ static s32 save_now_in(const char *name, char *msg, u64 msglen)
         }
         const char *focused = json_get_str(w, "focused_block_id", "");
         s32 first = c.pane_count, focus_at = -1, nf = 0;
+        s32 stand_ins = 0; // (a shell in place of a layout of the help or the tutor only: a pane on restore too)
         const Json *layers = json_get(w, "layers");
         for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
         { // (the tiled one comes first)
@@ -327,6 +323,7 @@ static s32 save_now_in(const char *name, char *msg, u64 msglen)
                 if (save_layout_is_empty(l, json_get(l, "layout"), 0))
                 { // (only the tutor's pane: a shell)
                     buffer_append_text(&j, "{\"block\":{}}");
+                    stand_ins = 1;
                 }
                 else
                 {
@@ -360,7 +357,7 @@ static s32 save_now_in(const char *name, char *msg, u64 msglen)
             save_layout(&c, sid, l, json_get(l, "layout"), tmp, final, &j, focused, &focus_at, 0);
             buffer_append_byte(&j, '}');
         }
-        buffer_printf(&j, "],\"focused\":%d}", focus_at >= 0 ? focus_at - first : 0);
+        buffer_printf(&j, "],\"focused\":%d}", focus_at >= 0 ? focus_at - first + stand_ins : 0);
     }
     buffer_printf(&j, "],\"active\":%d}\n", active_at);
     json_free(view);

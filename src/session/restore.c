@@ -9,8 +9,17 @@ static const char REPLAY[] = "printf '\\033[H\\033[2J\\033[3J'; cat -- \"$1\" 2>
 // (a save from before "start" was kept: Neovim's and Claude's start, the rest is typed)
 static bool restore_starts_by_itself(const char *run)
 {
-    const char *p = strstr(run, " && ");
-    p = p ? p + 4 : run;
+    const char *p = run;
+    bool quoted = false; // (inside '...': a " && " there is part of an argument, not where the command starts)
+    for (const char *c = run; *c; c++)
+    {
+        quoted = *c == '\'' ? !quoted : quoted;
+        if (!quoted && !strncmp(c, " && ", 4))
+        {
+            p = c + 4;
+            break;
+        }
+    }
     return !strncmp(p, "nvim -S ", 8) || !strcmp(p, "claude") || !strncmp(p, "claude --resume ", 16);
 }
 
@@ -266,6 +275,11 @@ static s32 saved_restore_in(const char *name, char *label, u64 labellen, char *s
             buffer_append_byte(&L, '}');
             Json *lr = rex_call_sync(&app.rex, "session.new_layer", (char *)L.p, MAX(saved_time_left(5000), 1));
             buffer_free(&L);
+            if (!lr)
+            { // (a float that didn't come back: the rest of the session still does; only logged)
+                LOG("restore: a float: %s", error_message());
+                clear_error();
+            }
             const Json *lids = json_get(lr, "block_ids");
             for (const Json *id = lids ? lids->child : NULL; id; id = id->next, seen++)
             {
@@ -291,7 +305,14 @@ static s32 saved_restore_in(const char *name, char *label, u64 labellen, char *s
             buffer_append_text(&request, ",\"block_id\":");
             json_quote_str(&request, focus[i]);
             buffer_append_byte(&request, '}');
-            json_free(rex_call_sync(&app.rex, "session.focus_block", (char *)request.p, MAX(saved_time_left(5000), 1)));
+            Json *focused =
+                rex_call_sync(&app.rex, "session.focus_block", (char *)request.p, MAX(saved_time_left(5000), 1));
+            if (!focused)
+            {
+                LOG("restore: focus: %s", error_message());
+                clear_error(); // (only logged)
+            }
+            json_free(focused);
             buffer_free(&request);
         }
     }

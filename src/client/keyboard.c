@@ -101,7 +101,8 @@ static void app_key(Key k, const u8 *raw, u64 len)
         return;
     }
     if (!len && app.focused[0])
-    { // (a fed key with no bytes of its own, an arrow or F1: Rex encodes it for the program's keyboard modes)
+    { // (a key with no bytes of its own, a fed arrow or F1, or a window's key before its pane's modes are known:
+      // Rex encodes it for the program's keyboard modes)
         key_flush_forward();
         char notation[32];
         key_name(k, notation, sizeof notation);
@@ -130,7 +131,11 @@ static s32 key_feed(const char *text, u64 n)
         {
             s32 size;
             s32 cp = utf8_decode((const u8 *)text + i, n - i, &size);
-            key = cp < 0x80 ? key_from_byte((u8)cp) : key_make(cp < 0 ? 0xfffd : cp, 0);
+            if (cp < 0)
+            { // (a character cut off at the end: one U+FFFD for what is left)
+                cp = 0xfffd, size = (s32)(n - i);
+            }
+            key = cp < 0x80 ? key_from_byte((u8)cp) : key_make(cp, 0);
             length = (u64)size;
         }
         u8 raw[16];

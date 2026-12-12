@@ -31,7 +31,7 @@ static void keyenc_free(KeyEncoder *k)
 
 static GhosttyKey keyenc_key(u32 keycode)
 {
-    u64 lo = 0, hi = sizeof xkb_keys / sizeof xkb_keys[0];
+    u64 lo = 0, hi = array_count(xkb_keys);
     while (lo < hi)
     { // (sorted by keycode)
         u64 mid = (lo + hi) / 2;

@@ -623,6 +623,7 @@ static void lua_api_opts_session(lua_State *l, s32 index, const char *function, 
 // session }
 static s32 lua_api_tab_list(lua_State *l)
 {
+    clear_error(); // (a call from Lua starts clean: only the first error is kept)
     char session_id[96];
     lua_api_opts_session(l, 1, "tab.list", session_id, sizeof session_id);
     ArenaTemp scratch = scratch_begin(NULL);
@@ -707,6 +708,7 @@ static void lua_api_push_pane(lua_State *l, const PaneInfo *info)
 
 static s32 lua_api_pane_current(lua_State *l)
 {
+    clear_error(); // (a call from Lua starts clean: only the first error is kept)
     PaneInfo info;
     if (target_pane(NULL, &info))
     {
@@ -720,6 +722,7 @@ static s32 lua_api_pane_current(lua_State *l)
 // rextty.pane.get(target): the pane a target names, or nil
 static s32 lua_api_pane_get(lua_State *l)
 {
+    clear_error(); // (a call from Lua starts clean: only the first error is kept)
     char number[32];
     PaneInfo info;
     if (target_pane(lua_api_target(l, 1, number, sizeof number), &info))
@@ -747,6 +750,7 @@ static bool lua_api_pane_in_tab(const PaneInfo *info, const char *target)
 // tab of the session given, else of the one on screen)
 static s32 lua_api_pane_list(lua_State *l)
 {
+    clear_error(); // (a call from Lua starts clean: only the first error is kept)
     char session_id[96], tab_buffer[32];
     lua_api_opts_session(l, 1, "pane.list", session_id, sizeof session_id);
     const char *tab = NULL;
@@ -820,6 +824,7 @@ static bool lua_api_opts_bool(lua_State *l, s32 index, const char *name)
 // the scrollback too; lines: only the last N of them (the scrollback's too). Blank lines at the end are left out.
 static s32 lua_api_pane_text(lua_State *l)
 {
+    clear_error(); // (a call from Lua starts clean: only the first error is kept)
     char number[32];
     PaneInfo info;
     if (!lua_isnoneornil(l, 2) && !lua_istable(l, 2))
@@ -883,6 +888,7 @@ static s32 lua_api_pane_text(lua_State *l)
 // rextty.pane.send(text, { pane = target, keys = true, submit = true })
 static s32 lua_api_pane_send(lua_State *l)
 {
+    clear_error(); // (a call from Lua starts clean: only the first error is kept)
     u64 n;
     const char *text = luaL_checklstring(l, 1, &n);
     if (!lua_isnoneornil(l, 2) && !lua_istable(l, 2))
@@ -1564,7 +1570,7 @@ static s32 lua_api_timer_set(lua_State *l)
     {
         return luaL_error(l, "timer.set: the options are a table ({ every = ms })");
     }
-    if (ms < 0 || every < 0)
+    if (!(ms >= 0) || !(every >= 0)) // (NaN too: it would fire on every tick)
     {
         return luaL_error(l, "timer.set: a time is 0 ms or more");
     }
@@ -1651,12 +1657,13 @@ static s32 lua_api_system(lua_State *l)
     {
         return luaL_error(l, "system: the program and its arguments, as a list ({ \"make\", \"test\" })");
     }
+    clear_error();
+    luaL_checkstack(l, argc + 8, "system: too many arguments");
     const char *argv[257];
     for (s32 i = 0; i < argc; i++)
-    {
+    { // (each stays on the stack until the program has started: a number's text is a new string, held only there)
         lua_rawgeti(l, 1, i + 1);
-        argv[i] = lua_tostring(l, -1); // (each string stays in the table)
-        lua_pop(l, 1);
+        argv[i] = lua_type(l, -1) == LUA_TSTRING || lua_type(l, -1) == LUA_TNUMBER ? lua_tostring(l, -1) : NULL;
         if (!argv[i])
         {
             return luaL_error(l, "system: argument %d isn't a string", i + 1);
@@ -1673,13 +1680,16 @@ static s32 lua_api_system(lua_State *l)
     }
     else if (lua_istable(l, 2))
     {
-        lua_getfield(l, 2, "cwd");
+        lua_getfield(l, 2, "cwd"); // (these stay on the stack too)
         cwd = lua_tostring(l, -1);
         lua_getfield(l, 2, "stdin");
         stdin_text = lua_tolstring(l, -1, &stdin_size);
         lua_getfield(l, 2, "timeout_ms");
         timeout_ms = lua_isnil(l, -1) ? 0 : luaL_checknumber(l, -1);
-        lua_pop(l, 3); // (the strings stay in the options' table)
+        if (!(timeout_ms >= 0))
+        {
+            return luaL_error(l, "system: timeout_ms is 0 or more");
+        }
     }
     else if (!lua_isnoneornil(l, 2))
     {

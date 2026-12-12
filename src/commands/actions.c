@@ -214,7 +214,13 @@ static s32 action_expand(const char *tmpl, const Json *args, Buffer *out)
             snprintf(def, sizeof def, "%s", bar + 1);
             *bar = 0;
         }
-        char val[512];
+        char val[LINK_MAX_BYTES + 1]; // (room for the longest link `rex open` sends)
+        const Json *given = json_get(args, name);
+        if (given && given->type == J_STR && given->slen >= sizeof val)
+        {
+            fail("%s: longer than %d bytes", name, (s32)sizeof val - 1); // (not cut: a cut link opens another page)
+            return -1;
+        }
         if (!action_arg_text(args, name, val, sizeof val))
         {
             if (!has_def)

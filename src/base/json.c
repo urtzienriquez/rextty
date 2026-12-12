@@ -374,7 +374,10 @@ static f64 json_get_num(const Json *obj, const char *key, f64 def)
 static s64 json_get_int(const Json *obj, const char *key, s64 def, s64 min, s64 max)
 {
     f64 number = json_get_num(obj, key, (f64)def);
-    return number >= (f64)min && number <= (f64)max && number == floor(number) ? (s64)number : def;
+    // ((f64)INT64_MAX rounds up to 2^63, which doesn't fit: the second bound keeps it out)
+    return number >= (f64)min && number <= (f64)max && number < 9223372036854775808.0 && number == floor(number)
+               ? (s64)number
+               : def;
 }
 
 static bool json_get_bool(const Json *obj, const char *key, bool def)

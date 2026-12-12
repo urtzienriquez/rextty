@@ -29,8 +29,13 @@ static void gui_set_clipboard(const char *text, u64 n)
     {
         return;
     }
-    gdk_clipboard_set_text(gtk_widget_get_clipboard(gui.area), text);
-    gdk_clipboard_set_text(gtk_widget_get_primary_clipboard(gui.area), text);
+    ArenaTemp scratch = scratch_begin(NULL); // (its n bytes: text may go on past them, as a program's copy does)
+    char *copy = arena_push(scratch.arena, n + 1);
+    memcpy(copy, text, n);
+    copy[n] = 0;
+    gdk_clipboard_set_text(gtk_widget_get_clipboard(gui.area), copy);
+    gdk_clipboard_set_text(gtk_widget_get_primary_clipboard(gui.area), copy);
+    scratch_end(scratch);
 }
 
 static void gui_selection_clear(void)

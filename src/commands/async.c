@@ -6,7 +6,8 @@ enum
 {
     ASYNC_OUTPUT_MAX = 16 << 20, // a program's stdout or stderr kept, at most (what follows is read and dropped)
     ASYNC_STDIN_MAX = 65536,     // what a pipe takes without waiting for the program to read it
-    ASYNC_REAP_MS = 10,          // its pipes closed, the program not reaped yet: look again this soon
+    ASYNC_REAP_MS = 10,          // its pipes closed, the program not reaped yet: look again this soon...
+    ASYNC_REAP_SLOW_MS = 500,    // ...and this often once it has gone on running for a second (it closed them early)
     ASYNC_DUE_MAX = 64,          // timers run in one tick (a flood waits for the next)
 };
 
@@ -79,8 +80,9 @@ static s32 async_system(const char *const *argv, const char *cwd, const char *st
     pid_t pid = fork();
     if (pid == 0)
     {             // (only what is safe after fork in a program with threads: GTK's)
-        setsid(); // (its own session: it can't take the terminal rextty runs in)
-        s32 null = open("/dev/null", O_RDONLY);
+        setsid(); // (its own session: it can't take the terminal rextty runs in; its group is its pid, for kill)
+        signal(SIGPIPE, SIG_DFL); // (rextty ignores it, and an ignored signal stays ignored across exec)
+        s32 null = open("/dev/null", O_RDONLY | O_CLOEXEC);
         dup2(stdin_text ? in[0] : null, 0);
         dup2(out[1], 1);
         dup2(err[1], 2);
@@ -122,6 +124,13 @@ static s32 async_system(const char *const *argv, const char *cwd, const char *st
     return process->id;
 }
 
+// a signal to the program and what it started (its process group, made by setsid); to the program alone when the
+// group isn't there yet (setsid not run yet in the child)
+static s32 async_signal(pid_t pid, s32 signal_number)
+{
+    return kill(-pid, signal_number) == 0 ? 0 : kill(pid, signal_number);
+}
+
 static bool async_kill(s32 id, s32 signal_number)
 {
     for (s32 i = 0; i < async_state.process_count; i++)
@@ -130,7 +139,7 @@ static bool async_kill(s32 id, s32 signal_number)
         if (process->id == id && process->pid > 0)
         {
             process->killed = true;
-            return kill(process->pid, signal_number) == 0;
+            return async_signal(process->pid, signal_number) == 0;
         }
     }
     return false;
@@ -165,28 +174,25 @@ static void async_readable(s32 fd)
             continue;
         }
         Buffer *kept = is_out ? &process->out : &process->err;
-        u8 chunk[65536];
-        for (;;)
+        u8 chunk[65536]; // (one read a turn: a program that writes without end can't hold up frames and keys)
+        s64 n = read(fd, chunk, sizeof chunk);
+        if (n > 0)
         {
-            s64 n = read(fd, chunk, sizeof chunk);
-            if (n > 0)
+            if (kept->len < ASYNC_OUTPUT_MAX)
             {
-                if (kept->len < ASYNC_OUTPUT_MAX)
-                {
-                    buffer_append(kept, chunk, MIN((u64)n, ASYNC_OUTPUT_MAX - kept->len));
-                }
-                continue;
-            }
-            if (n < 0 && (errno == EINTR))
-            {
-                continue;
-            }
-            if (n == 0 || errno != EAGAIN)
-            { // (the end: the program closed it, or ended)
-                async_close_pipe(is_out ? &process->out_fd : &process->err_fd);
+                buffer_append(kept, chunk, MIN((u64)n, ASYNC_OUTPUT_MAX - kept->len));
             }
             return;
         }
+        if (n == 0 || (errno != EAGAIN && errno != EINTR))
+        { // (the end: the program closed it, or ended)
+            async_close_pipe(is_out ? &process->out_fd : &process->err_fd);
+            if (process->out_fd < 0 && process->err_fd < 0)
+            {
+                process->closed_at = time_now_ms();
+            }
+        }
+        return;
     }
 }
 
@@ -197,6 +203,7 @@ static void async_call_on_exit(const AsyncProcess *process, s32 status)
     {
         return;
     }
+    clear_error(); // (a call from Lua's side starts clean)
     lua_rawgeti(config_lua, LUA_REGISTRYINDEX, process->ref);
     lua_createtable(config_lua, 0, 4);
     lua_pushinteger(config_lua, WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status));
@@ -249,6 +256,7 @@ static f64 async_tick(f64 now)
             }
             if (config_lua)
             {
+                clear_error(); // (a call from Lua's side starts clean)
                 lua_rawgeti(config_lua, LUA_REGISTRYINDEX, ref);
                 config_pcall(0, 0);
                 clear_error(); // (notified)
@@ -267,7 +275,7 @@ static f64 async_tick(f64 now)
         if (process->kill_at && now >= process->kill_at && !process->killed)
         {
             process->killed = true;
-            kill(process->pid, SIGTERM);
+            async_signal(process->pid, SIGTERM);
         }
         s32 status = 0;
         if (process->out_fd < 0 && process->err_fd < 0 && waitpid(process->pid, &status, WNOHANG) == process->pid)
@@ -280,7 +288,8 @@ static f64 async_tick(f64 now)
             continue;
         }
         bool closed = process->out_fd < 0 && process->err_fd < 0;
-        f64 at = closed ? now + ASYNC_REAP_MS : process->killed ? 0 : process->kill_at;
+        f64 reap_ms = now - process->closed_at < 1000 ? ASYNC_REAP_MS : ASYNC_REAP_SLOW_MS;
+        f64 at = closed ? now + reap_ms : process->killed ? 0 : process->kill_at;
         if (at)
         {
             wake = wake ? MIN(wake, at) : at;
@@ -304,7 +313,7 @@ static void async_clear(void)
     for (s32 i = 0; i < async_state.process_count; i++)
     {
         AsyncProcess *process = &async_state.processes[i];
-        kill(process->pid, SIGKILL);
+        async_signal(process->pid, SIGKILL);
         waitpid(process->pid, NULL, 0); // (killed: at once)
         async_close_pipe(&process->out_fd), async_close_pipe(&process->err_fd);
         config_unref(process->ref);

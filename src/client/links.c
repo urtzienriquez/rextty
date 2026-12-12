@@ -2,8 +2,9 @@
 // rextty reaches Rex only on a Unix socket, so the server's machine is this one: a path or a localhost link the
 // programs in the panes name is valid here, as it is.
 
-// A local file the desktop might run rather than show: an executable or a launcher (.desktop). A link can hide
-// where it points (OSC 8 shows other text), so opening one must not start a program.
+// A local file the desktop might run rather than show: an executable, or a kind of file whose usual app runs or
+// installs it (a launcher, a Java archive, a Windows program under Wine, a package). A link can hide where it points
+// (OSC 8 shows other text), so opening one must not start a program.
 static bool link_opens_a_program(const char *url)
 {
     char path[LINK_MAX_BYTES + 1];
@@ -35,8 +36,23 @@ static bool link_opens_a_program(const char *url)
     {
         return false; // (a folder, or nothing there: xdg-open says so)
     }
-    u64 length = strlen(path);
-    return access(path, X_OK) == 0 || (length >= 8 && !strcasecmp(path + length - 8, ".desktop"));
+    if (access(path, X_OK) == 0)
+    {
+        return true;
+    }
+    static const char *const runs[] = {".desktop", ".jar",      ".exe",        ".msi",         ".bat",    ".cmd",
+                                       ".com",     ".appimage", ".flatpakref", ".flatpakrepo", ".deb",    ".rpm",
+                                       ".run",     ".sh",       ".bash",       ".py",          ".pl",     ".rb",
+                                       ".jnlp",    ".lnk",      ".snap",       ".bin",         ".x86_64", ".ps1"};
+    const char *dot = strrchr(path, '.');
+    for (u64 i = 0; dot && !strchr(dot, '/') && i < array_count(runs); i++)
+    {
+        if (!strcasecmp(dot, runs[i]))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 static s32 link_open(const char *url)

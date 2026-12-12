@@ -4,8 +4,8 @@
 static u64 images_serial;
 
 // libghostty-vt has no PNG decoder of its own: without one it rejects PNGs
-static bool image_decode_png(void *context, const GhosttyAllocator *alloc, const u8 *data, u64 len,
-                             GhosttySysImage *out)
+static bool images_decode_png(void *context, const GhosttyAllocator *alloc, const u8 *data, u64 len,
+                              GhosttySysImage *out)
 {
     (void)context;
     png_image img;
@@ -44,10 +44,10 @@ static bool image_decode_png(void *context, const GhosttyAllocator *alloc, const
 
 static void images_init(void)
 {
-    ghostty_sys_set(GHOSTTY_SYS_OPT_DECODE_PNG, (const void *)image_decode_png);
+    ghostty_sys_set(GHOSTTY_SYS_OPT_DECODE_PNG, (const void *)images_decode_png);
 }
 
-static s32 image_by_order(const void *a, const void *b)
+static s32 images_by_order(const void *a, const void *b)
 { // layer, then z
     const PaneImage *x = a, *y = b;
     if (x->layer != y->layer)
@@ -118,7 +118,7 @@ static void pane_images_update(Pane *p)
     }
     if (p->image_count > 1)
     {
-        qsort(p->imgs, (u64)p->image_count, sizeof *p->imgs, image_by_order);
+        qsort(p->imgs, (u64)p->image_count, sizeof *p->imgs, images_by_order);
     }
     if (p->image_count || was)
     {
@@ -141,7 +141,7 @@ static void pane_images_free(Pane *p)
     p->imgs_read = false;
 }
 
-static GhosttyKittyGraphicsImage image_find(Pane *p, u32 id)
+static GhosttyKittyGraphicsImage images_find(Pane *p, u32 id)
 {
     GhosttyKittyGraphics g = NULL;
     if (!p->term || ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &g) != GHOSTTY_SUCCESS || !g)
@@ -153,12 +153,12 @@ static GhosttyKittyGraphicsImage image_find(Pane *p, u32 id)
 
 static inline bool pane_image_exists(Pane *p, u32 id)
 {
-    return image_find(p, id) != NULL;
+    return images_find(p, id) != NULL;
 }
 
 static u64 pane_image_gen(Pane *p, u32 id)
 {
-    GhosttyKittyGraphicsImage img = image_find(p, id);
+    GhosttyKittyGraphicsImage img = images_find(p, id);
     u64 gen = 0;
     if (img)
     {
@@ -169,7 +169,7 @@ static u64 pane_image_gen(Pane *p, u32 id)
 
 static bool pane_image_pixels(Pane *p, u32 id, ImagePixels *out)
 {
-    GhosttyKittyGraphicsImage img = image_find(p, id);
+    GhosttyKittyGraphicsImage img = images_find(p, id);
     if (!img)
     {
         return false;

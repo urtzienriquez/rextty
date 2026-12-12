@@ -333,7 +333,8 @@ follow them yet; fix them in a file when you change it, and update this list:
   still one letter or abbreviated (`Pane *p` in about 120 places, `n`, `s`, `b`, `r`; `Row.n`
   and `Row.cap` in the GUI; `RexPending.cb`, `Rex.sock`).
 - **Title code** is split between `client/events.c` and `client/view.c` (both `title_*`);
-  it belongs in one file of its own.
+  it belongs in one file of its own. `client/draw.c` also holds `title_of_block`, `tab_name`,
+  `tab_needs_attention` and `view_block_visible`, which belong with their topics.
 - **Local `Buffer`s** (about 90) grow on the heap; each could be a scratch buffer, which
   needs a conflict-free scratch scope at its call sites.
 - **The GUI** builds with zero warnings but cannot be seen here (only in Xephyr); every GUI

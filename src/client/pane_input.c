@@ -2,7 +2,7 @@
 // pane, one call in flight at a time and the rest batched behind it, so nothing overtakes what was sent before it
 // (Rex doesn't order block calls). A pane in another tab or session has its queue too.
 
-// the queue of a pane (made when nothing is queued for it); NULL when there are too many
+// the queue of a pane (made when nothing is queued for it)
 static PaneInputQueue *pane_input_queue(const char *session_id, const char *block_id)
 {
     for (s32 i = 0; i < app.input_queue_count; i++)
@@ -47,6 +47,24 @@ static void pane_input_on_written(void *context, const Json *payload, const Json
     }
 }
 
+// the connection to Rex dropped with a call in flight: what was queued behind it goes too (the call may or may not
+// have reached the pane, and keys typed during the outage shouldn't run late, after a reconnect)
+static void pane_input_on_dropped(void *context)
+{
+    const char *block_id = context;
+    for (s32 i = 0; i < app.input_queue_count; i++)
+    {
+        PaneInputQueue *queue = &app.input_queues[i];
+        if (!strcmp(queue->block_id, block_id))
+        {
+            LOG("input %s: the connection dropped, %" PRIu64 " bytes not sent", block_id, (u64)queue->parts.len);
+            buffer_free(&queue->parts);
+            app.input_queues[i] = app.input_queues[--app.input_queue_count];
+            return;
+        }
+    }
+}
+
 // what is queued, as parts of one call of about WRITE_CHUNK bytes at most (at least one part)
 static void pane_input_flush(PaneInputQueue *queue)
 {
@@ -56,10 +74,18 @@ static void pane_input_flush(PaneInputQueue *queue)
     }
     const char *parts = (const char *)queue->parts.p;
     u64 size = 0;
+    u64 last = 0; // (where the last part taken starts)
     while (size < queue->parts.len && (size == 0 || size < WRITE_CHUNK))
     { // (whole parts: each ends with a newline, which no JSON string holds)
         const char *end = memchr(parts + size, '\n', queue->parts.len - size);
+        last = size;
         size = end ? (u64)(end - parts) + 1 : queue->parts.len;
+    }
+    static const char enter[] = "{\"key\":\"enter\"}\n";
+    if (!strncmp(parts + last, "{\"paste\":", 9) && queue->parts.len - size >= sizeof enter - 1 &&
+        !memcmp(parts + size, enter, sizeof enter - 1))
+    { // (a paste and the Enter that submits it go in one call)
+        size += sizeof enter - 1;
     }
     Buffer b = {0};
     buffer_append_text(&b, "{\"method\":\"input\"");
@@ -71,8 +97,8 @@ static void pane_input_flush(PaneInputQueue *queue)
         buffer_append_byte(&b, parts[i] == '\n' ? (i + 1 < size ? ',' : ']') : parts[i]);
     }
     buffer_append_text(&b, "}}");
-    if (!rex_call_with(&app.rex, "block.method", (char *)b.p, pane_input_on_written, NULL, queue->block_id,
-                       strlen(queue->block_id) + 1))
+    if (!rex_call_with(&app.rex, "block.method", (char *)b.p, pane_input_on_written, pane_input_on_dropped,
+                       queue->block_id, strlen(queue->block_id) + 1))
     {
         queue->writing = true;
     }
@@ -98,9 +124,10 @@ static u64 utf8_cut(const u8 *s, u64 n, u64 max)
 // a part: text sent as it is, a paste ("paste"), or a key as Rex spells it ("key": "ctrl+c")
 static void pane_input_add_part(PaneInputQueue *queue, const char *kind, const char *data, u64 n)
 {
+    bool whole = !strcmp(kind, "paste"); // (one paste: the program sees one, as `rex send --submit` gives it)
     do
     { // (text in pieces of WRITE_CHUNK, cut on UTF-8 boundaries)
-        u64 piece = utf8_cut((const u8 *)data, n, WRITE_CHUNK);
+        u64 piece = whole ? n : utf8_cut((const u8 *)data, n, WRITE_CHUNK);
         buffer_printf(&queue->parts, "{\"%s\":", kind);
         json_quote(&queue->parts, data, piece);
         buffer_append_text(&queue->parts, "}\n");

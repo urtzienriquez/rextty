@@ -41,6 +41,7 @@ static struct
     Point yank_start, yank_end;
     s32 yank_mode;
     f64 yank_until;
+    u64 yank_gen; // the pane it was in
 } normal_state = {.wait_char = -1, .cur_match = -1};
 
 // the pane and its terminal, for this key or frame

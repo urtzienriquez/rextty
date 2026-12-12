@@ -97,8 +97,7 @@ static bool gui_font_step(s32 step)
     app.opt.font_size = size;
     gui_font_reload();
     notify(false, "font %g pt (%d%%)", size, (s32)lround(size * 100 / gui_base_font_size));
-    gui_after_events();
-    return true;
+    return true; // (no app_tick here: this runs inside a command, maybe from Lua; the event that ran it ticks after)
 }
 
 static void gui_font_changed(void)

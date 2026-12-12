@@ -54,7 +54,7 @@ static void normal_tick(f64 now, f64 *wake)
         return;
     }
     normal_state.yank_until = 0;
-    Pane *p = app_pane_by_gen(normal_state.gen);
+    Pane *p = app_pane_by_gen(normal_state.yank_gen);
     if (p)
     {
         p->dirty = p->redraw = true;
@@ -63,7 +63,7 @@ static void normal_tick(f64 now, f64 *wake)
 
 static void normal_after_draw(Pane *p)
 {
-    bool lit = normal_state.yank_until > 0;
+    bool lit = normal_state.yank_until > 0 && normal_state.yank_gen == p->gen; // (NORMAL may have moved since)
     if (!normal_state.on || p->gen != normal_state.gen || (!normal_state.match_count && !lit) || !normal_begin())
     {
         return;

@@ -408,6 +408,13 @@ static s32 websocket_next(WebSocket *ws, s32 *op, const u8 **data, u64 *len)
         {
             h += 4; // (servers don't mask, but tolerate it)
         }
+        if (opcode >= 8 && (plen > 125 || !fin))
+        { // (RFC 6455 5.5: a control frame is whole and at most 125 bytes)
+            LOG("ws: a malformed control frame (opcode %d, %" PRIu64 " bytes)", opcode, (u64)plen);
+            ws->closed = true;
+            ws->close_code = 1002;
+            return 0;
+        }
         if (plen > MAX_WEBSOCKET_MESSAGE)
         {
             LOG("ws: frame too large (%" PRIu64 ")", (u64)plen);

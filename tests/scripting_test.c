@@ -90,6 +90,54 @@ static void test_parts(void)
     expect_parts("a character in <> is text", (PaneSendOptions){.keys = true}, "a<x>b", "{\"text\":\"a<x>b\"}\n");
     expect_parts("submit: a paste, then enter", (PaneSendOptions){.submit = true}, "ls -l\nwc",
                  "{\"paste\":\"ls -l\\nwc\"}\n{\"key\":\"enter\"}\n");
+    // a paste longer than a write is one part (text is cut in pieces)
+    char *long_text = malloc(40000);
+    memset(long_text, 'a', 39999), long_text[39999] = 0;
+    PaneInputQueue queue = {0};
+    pane_input_add_part(&queue, "paste", long_text, strlen(long_text));
+    s32 lines = 0;
+    for (u64 i = 0; i < queue.parts.len; i++)
+    {
+        lines += queue.parts.p[i] == '\n';
+    }
+    buffer_clear(&queue.parts);
+    pane_input_add_part(&queue, "text", long_text, strlen(long_text));
+    s32 text_lines = 0;
+    for (u64 i = 0; i < queue.parts.len; i++)
+    {
+        text_lines += queue.parts.p[i] == '\n';
+    }
+    if (lines != 1 || text_lines != 3)
+    {
+        printf("FAIL a long paste is one part (%d), text is cut (%d)\n", lines, text_lines);
+        failures++;
+    }
+    buffer_free(&queue.parts);
+    free(long_text);
+}
+
+// queued events: the session they happened in, a pane's bells once a tick, the rest all kept
+static void test_queue(void)
+{
+    config_emit_queue_count = 0;
+    copy_text(app.session_id, sizeof app.session_id, "session:one");
+    AutocmdArgs args = {0};
+    copy_text(args.pane, sizeof args.pane, "block:a");
+    config_emit_later("bell", &args);
+    config_emit_later("bell", &args);
+    args.has_exit_code = true;
+    config_emit_later("command_finished", &args);
+    config_emit_later("command_finished", &args);
+    copy_text(app.session_id, sizeof app.session_id, "session:two");
+    bool ok = config_emit_queue_count == 3 && !strcmp(config_emit_queue[0].args.session, "session:one");
+    if (!ok)
+    {
+        printf("FAIL queued events: %d (want 3), session %s\n", config_emit_queue_count,
+               config_emit_queue_count ? config_emit_queue[0].args.session : "-");
+        failures++;
+    }
+    config_emit_queue_count = 0;
+    app.session_id[0] = 0;
 }
 
 // a shell's D marks (their status) in a stream cut at every byte: a command_finished each, with the status (code -1:
@@ -183,6 +231,7 @@ int main(void)
 {
     test_targets();
     test_parts();
+    test_queue();
     test_finished();
     test_timers();
     if (!failures)
