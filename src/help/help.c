@@ -797,6 +797,10 @@ static void help_jump_to(Pane *p, s32 index)
 // The help pane shows a tag: the one there is, focused, else a new float. -1: fail().
 static s32 help_show(const char *tag)
 {
+    if (servers_refuse_remote())
+    { // (the reader pane shows a file of this machine)
+        return -1;
+    }
     HelpReader *reader = &help_state.reader;
     const char *path = help_file();
     if (!path)

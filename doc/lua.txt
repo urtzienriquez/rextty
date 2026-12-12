@@ -180,6 +180,11 @@ rextty.session.list()                                  *rextty.session.list()*
         The sessions: `{ id, name, current }`.
 rextty.session.current()                            *rextty.session.current()*
         This one: `{ id, name }`.
+rextty.server.list()                                    *rextty.server.list()*
+        This machine's Rex server, then those of `rex hosts`:
+        `{ name, address, local, current }` (|remote|).
+rextty.server.current()                              *rextty.server.current()*
+        The server attached to: `{ name, address, local }`.
 rextty.tab.list([{opts}])                                  *rextty.tab.list()*
         Every tab of every session: `{ id, name, index, active, session }`
         (`active`: the tab its session shows). `opts.session` keeps one

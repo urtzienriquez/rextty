@@ -104,10 +104,10 @@ here. When a rule and the code disagree, fix the code or, if the rule is wrong, 
 |---|---|
 | `src/rextty.h`, `src/rextty.c` | the unity build: every header, then every shared `.c`, in order |
 | `src/base/` | under everything: `types.h`, `arena`, `errors`, `util` (byte buffers, text and UTF-8, logging, time, files in rextty's data folder, a detached process, `die`), `json`, `fuzzy` |
-| `src/rex/` | the Rex server: `websocket`, `rex` (the control connection: requests, replies, events), `keymap` (the keymap Rex resolves), `key_spelling` |
+| `src/rex/` | the Rex server: `address` (where it is: a socket, HTTPS, HTTP, ssh), `websocket` (over a socket, TCP or TLS), `rex` (the control connection: requests, replies, events), `keymap` (the keymap Rex resolves), `key_spelling` |
 | `src/input/` | `keys`: decoding what the host sends, key notation (`<C-x>`) |
 | `src/terminal/` | `pane` (a pane's libghostty mirror and data stream), `screen` (the grid and flushing it), `images` |
-| `src/client/` | the attached client: `app` (its state), `panes`, `pane_input`, `view` (layout), `sessions`, `events`, `keyboard`, `mouse`, `draw` (bar, borders, title), `messages`, `compose`, `startup`, `colors`, `themes` (the theme shown, light and dark, `:themes`), `links` (opening links: `:open`, `gx`, `rex open`), `clipboard` (programs' copies, OSC 52), `shells` (the shell a pane runs, rextty's bash integration, where a new shell starts), `run` (start and the tick) |
+| `src/client/` | the attached client: `app` (its state), `panes`, `pane_input`, `view` (layout), `sessions`, `events`, `keyboard`, `mouse`, `draw` (bar, borders, title), `messages`, `compose`, `startup`, `colors`, `themes` (the theme shown, light and dark, `:themes`), `links` (opening links: `:open`, `gx`, `rex open`), `servers` (which server: `-S`, the host list, `:servers`), `clipboard` (programs' copies, OSC 52), `shells` (the shell a pane runs, rextty's bash integration, where a new shell starts), `run` (start and the tick) |
 | `src/modes/` | `modes` (TERMINAL and NORMAL, the clue box), `normal*` (NORMAL's text: its commands, text, search, motions, running, keys, drawing) |
 | `src/commands/` | `options`, `commands` (session, tab and rextty commands), `command_line` (the `:` table and completion), `actions`, `lua` (the state, autocmds), `lua_api` (the `rextty` module), `lua_complete`, `paneplugin` (panetypes and a pane's own keys), `async` (Lua's timers and programs) |
 | `src/ui/` | `picker` (the minibuffer: lists, prompts, completion, history), `ui` (messages, prompts, choosing a session) |
@@ -201,7 +201,7 @@ A command is its object and verb fused, lowercase, as in Neovim (`:tabnew`, `:ta
 `:sessionnew`, `:sessionclose`, `:tabrename`, `:panesplit`, `:panefocus`, `:floatnew`. A
 command that only acts on rextty itself is one word (`:detach`, `:redraw`, `:reload`,
 `:undo`, `:normal`, `:echo`, `:open`, `:lua`, `:action`, `:help`, `:tutor`). A command that lists things to choose from is the
-plural noun (`:keys`, `:commands`, `:sessions`, `:resumes`, `:floats`, `:panes`, `:ports`), or the noun where
+plural noun (`:keys`, `:commands`, `:sessions`, `:servers`, `:resumes`, `:floats`, `:panes`, `:ports`), or the noun where
 it has no plural (`:activity`). A command with an object and no verb takes the thing's name
 (`:session NAME`). Every command has a one-line help, `ARGS what it does`, shown by
 `:commands` and completion. `:` runs commands only, as Neovim's runs Ex commands: an action
@@ -249,7 +249,7 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
   takes a target, as Neovim's API takes a buffer (0: the current one).
 - Data, as Neovim's `nvim_list_bufs` and `getbufinfo`: a `list` lists every one, in every session,
   and options narrow it (`rextty.tab.list({ session = 0 })`, `rextty.pane.list({ tab = 0 })`);
-  `rextty.session.list()`, `rextty.session.current()`, `rextty.pane.get(target)`, `rextty.pane.current()`.
+  `rextty.session.list()`, `rextty.session.current()`, `rextty.server.list()`, `rextty.server.current()`, `rextty.pane.get(target)`, `rextty.pane.current()`.
   `:panes` is the same list for a person (`:ls`), with Neovim-like marks.
 - Terminals, as Neovim's channels: `rextty.pane.send(text, { pane, keys, submit })` (keys in Neovim's
   notation; submit: paste then Enter, Rex's `input` method), `rextty.pane.text(target, opts)` (Rex's
@@ -297,7 +297,8 @@ too. Defaults are in `options_default()` only; README and
 ### Command line (`rextty ...`)
 
 The same names as the commands: `rextty [SESSION]` attaches in a window (`--tui`: in this
-terminal; `--clean`: with the defaults, reading no init.lua), `rextty sessions` lists,
+terminal; `--clean`: with the defaults, reading no init.lua; `-S SERVER`: on another Rex server, as
+`rex -S` names it, also `$REX_SERVER`), `rextty sessions` lists,
 `rextty sessionrestore [NAME]` (no name: lists the saved ones), `rextty sessionclose NAME`,
 `rextty serverstop [-y]`, `rextty help [TOPIC]`, and `rextty events [N]` (a debugging aid).
 
@@ -331,7 +332,7 @@ follow them yet; fix them in a file when you change it, and update this list:
 
 - **Local names.** Every file-scope name has its topic, but many locals and some fields are
   still one letter or abbreviated (`Pane *p` in about 120 places, `n`, `s`, `b`, `r`; `Row.n`
-  and `Row.cap` in the GUI; `RexPending.cb`, `Rex.sock`).
+  and `Row.cap` in the GUI; `RexPending.cb`).
 - **Title code** is split between `client/events.c` and `client/view.c` (both `title_*`);
   it belongs in one file of its own. `client/draw.c` also holds `title_of_block`, `tab_name`,
   `tab_needs_attention` and `view_block_visible`, which belong with their topics.

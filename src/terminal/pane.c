@@ -118,7 +118,7 @@ static s32 base64url_decode(const char *s, u8 *out, u64 cap)
     return (s32)n;
 }
 
-static s32 pane_open(Pane *p, const char *sock, const char *ticket)
+static s32 pane_open(Pane *p, RexAddress *address, const char *ticket)
 {
     u8 t[16];
     if (base64url_decode(ticket, t, sizeof t) != 16)
@@ -127,7 +127,7 @@ static s32 pane_open(Pane *p, const char *sock, const char *ticket)
         return -1;
     }
     websocket_close(&p->ws);
-    if (websocket_connect(&p->ws, sock, "/api/data", "rex.data.terminal.v1"))
+    if (websocket_connect(&p->ws, address, "/api/data", "rex.data.terminal.v1"))
     {
         return -1;
     }

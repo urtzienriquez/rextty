@@ -28,6 +28,7 @@ Using rextty
 |minibuffer.txt|   lists, prompts and questions at the bottom of the screen
 |layout.txt|       tabs, panes and floats: split, focus, resize, zoom, undo
 |sessions.txt|     sessions; saving and restoring them; Program Resume
+|remote.txt|       Rex servers on other machines: `-S`, `:servers`, Tailscale
 |terminal.txt|     what the programs inside can do: shell integration, links,
                    the clipboard, images, notifications, activity, titles
 |mouse.txt|        the mouse

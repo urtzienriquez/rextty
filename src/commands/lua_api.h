@@ -23,6 +23,8 @@ static s32 lua_api_command_list(lua_State *l);
 static void lua_api_free_user_commands(void);
 static s32 lua_api_session_list(lua_State *l);
 static s32 lua_api_session_current(lua_State *l);
+static s32 lua_api_server_list(lua_State *l);
+static s32 lua_api_server_current(lua_State *l);
 static s32 lua_api_tab_list(lua_State *l);
 static s32 lua_api_pane_current(lua_State *l);
 static s32 lua_api_pane_list(lua_State *l);

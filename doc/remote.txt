@@ -1,0 +1,63 @@
+*remote.txt*  Rex servers on other machines: -S, :servers, Tailscale, ssh
+
+==============================================================================
+ANOTHER MACHINE'S SERVER                                  *remote* *rextty-S*
+
+rextty attaches to this machine's Rex server unless told another:
+
+  `rextty -S {server}`        (or `--server {server}`, or `$REX_SERVER`)
+  `:server {server}`          leave this server for that one (|:server|)
+  `:servers`                  this machine's and those of `rex hosts` (|:servers|)
+
+A {server} is what `rex -S` takes:
+  `studio`                    a label of Rex's host list (`rex hosts`), whose
+                              addresses are tried in order
+  `host.tail1234.ts.net`      a bare host: HTTPS on port 443, then on 7297,
+                              then plain HTTP on 7297, only if both ends are
+                              on this machine or on the tailnet
+  `host:7297`                 HTTPS on that port
+  `https://host`              HTTPS (`wss://` too)
+  `http://host:port`          plain HTTP, on a network you trust (`ws://` too)
+  `ssh://[user@]host[:port][/socket]`
+                              the server's socket on that machine, forwarded
+                              by your `ssh` (its keys, or Tailscale SSH). ssh
+                              can't ask for a password or a new host key here:
+                              run `ssh host` once in a shell first. Without
+                              /socket, rextty asks the machine where it is.
+  `/path/to.sock`             a Unix socket (`unix://` too)
+
+A value with a port or a scheme is always an address; a word is a label first.
+HTTPS checks the server's certificate against the system's trusted ones.
+`rextty -S {server} sessions` lists that server's sessions.
+
+==============================================================================
+TAILSCALE                                                     *remote-tailscale*
+
+Rex serves itself on your tailnet with a Tailscale node of its own: on the
+machine with the sessions, `rex server tailscale on` (sign in once; HTTPS
+certificates must be on in the tailnet's DNS settings), `rex server status`
+shows its name. On another machine of the tailnet:
+>
+    rextty -S rex.tail1234.ts.net
+<
+Only your own Tailscale login gets in, unless the server was started with
+`--allow-tailnet-members`. `rex server tailscale off` stops it; it is off
+again after the server restarts, unless the server starts with `--tailscale`.
+`rex hosts add` names a server, so `rextty -S name` reaches it.
+
+==============================================================================
+WHAT WORKS ONLY ON THIS MACHINE'S SERVER                         *remote-limits*
+
+The programs of another machine's server run there, so what passes files or
+ports of this machine to them says so instead, for now:
+  |:help|, |K| and |:tutor|     the reader pane shows a file of this machine
+  |:sessionsave|, |:sessionrestore|   saves are files of this machine
+  |:ports|, `gx` on a localhost link or a path   they are on the server's
+                              machine: rextty can't forward them yet
+  dropping files on the window    their paths are this machine's
+  |'shell_integration'|       new bash shells start without rextty's script
+
+`rextty help` reads the help in a shell anywhere.
+
+==============================================================================
+ vim:tw=78:ts=8:ft=help:norl:

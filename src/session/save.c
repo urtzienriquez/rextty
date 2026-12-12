@@ -408,6 +408,10 @@ static s32 save_now_in(const char *name, char *msg, u64 msglen)
 
 static s32 save_now(const char *name, char *msg, u64 msglen)
 {
+    if (servers_refuse_remote())
+    { // (scrollback and Neovim's sessions are saved as files of this machine)
+        return -1;
+    }
     f64 until = time_now_ms() + 8000;
     saved_deadline = until;
     s32 r = save_now_in(name, msg, msglen);

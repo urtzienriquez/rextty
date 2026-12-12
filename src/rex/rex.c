@@ -4,32 +4,6 @@
 #define API_MIN 20
 #define API_MAX 40
 
-// the Rex server's socket path; -1 (fail) when it doesn't fit (a path cut short would name another socket)
-static s32 rex_default_socket(char *out, u64 n)
-{
-    const char *s = getenv("REX_SOCKET");
-    const char *rt = getenv("REX_RUNTIME_DIR");
-    s32 len;
-    if (s && *s)
-    {
-        len = snprintf(out, n, "%s", strncmp(s, "unix://", 7) ? s : s + 7);
-    }
-    else if (rt && rt[0] == '/')
-    {
-        len = snprintf(out, n, "%s/server.sock", rt);
-    }
-    else
-    {
-        len = snprintf(out, n, "/run/user/%u/rex/server.sock", (u32)getuid());
-    }
-    if (len < 0 || (u64)len >= n)
-    {
-        fail("the Rex socket path is too long");
-        return -1;
-    }
-    return 0;
-}
-
 #ifndef REX_UNIT_SOCKET
 #define REX_UNIT_SOCKET "/run/user/%u/rex/server.sock"
 #endif
@@ -76,12 +50,12 @@ static s32 rex_run_quiet(char *const argv[])
 
 static bool rex_ensure_server(const char *sock)
 {
-    char def[108];
+    RexAddress usual;
     if (getenv("REX_SOCKET") && *getenv("REX_SOCKET"))
     {
         return rex_answers(sock); // (someone else's server: as given)
     }
-    if (rex_default_socket(def, sizeof def) || strcmp(sock, def) || rex_answers(sock))
+    if (address_default(&usual) || strcmp(sock, usual.path) || rex_answers(sock))
     {
         return rex_answers(sock);
     }
@@ -152,11 +126,11 @@ static Json *rex_receive(Rex *rex, s32 timeout_ms)
     }
 }
 
-static s32 rex_connect(Rex *rex, const char *sock)
+static s32 rex_connect_to(Rex *rex, const RexAddress *address)
 {
     *rex = (Rex){0};
-    snprintf(rex->sock, sizeof rex->sock, "%s", sock);
-    if (websocket_connect(&rex->ws, sock, "/api/control", "rex.control.v1"))
+    rex->address = *address; // (kept when it fails too: an ssh forward made meanwhile is in it)
+    if (websocket_connect(&rex->ws, &rex->address, "/api/control", "rex.control.v1"))
     {
         return -1;
     }
@@ -194,6 +168,42 @@ static s32 rex_connect(Rex *rex, const char *sock)
     }
     LOG("rex: connected, api revision %d, client %s", rex->api_revision, rex->client_id);
     return 0;
+}
+
+static s32 rex_connect(Rex *rex, const RexAddress *address)
+{
+    if (!(address->kind == ADDRESS_HTTPS && address->tries))
+    {
+        return rex_connect_to(rex, address);
+    }
+    // a bare host, as rex tries it: HTTPS on 443, HTTPS on 7297, then plain HTTP on 7297 where that is safe
+    // clang-format off
+    static const struct { AddressKind kind; s32 port; } tries[] = {
+        {ADDRESS_HTTPS, 443},
+        {ADDRESS_HTTPS, ADDRESS_REX_PORT},
+        {ADDRESS_HTTP,  ADDRESS_REX_PORT},
+    };
+    // clang-format on
+    char first_error[512] = "";
+    for (u64 i = 0; i < array_count(tries); i++)
+    {
+        RexAddress one = *address;
+        one.kind = tries[i].kind;
+        one.port = tries[i].port;
+        one.tries = one.kind == ADDRESS_HTTP; // (plain HTTP checks where it goes, on every connection)
+        if (!rex_connect_to(rex, &one))
+        {
+            return 0;
+        }
+        if (!first_error[0])
+        {
+            copy_text(first_error, sizeof first_error, error_message());
+        }
+        clear_error();
+    }
+    rex->address = *address;
+    fail("%s", first_error);
+    return -1;
 }
 
 static void rex_disconnect(Rex *rex)

@@ -67,7 +67,7 @@ static s32 app_attach(const char *name, s32 depth)
         {
             continue;
         }
-        if (pane_open(p, app.rex.sock, ticket))
+        if (pane_open(p, &app.rex.address, ticket))
         {
             LOG("pane %s: %s", p->block_id, error_message());
             clear_error();
@@ -96,16 +96,15 @@ static void app_start_reconnecting(void)
 
 static void app_try_reconnect(void)
 {
-    char sock[108], label[128], session_id[96];
-    copy_text(sock, sizeof sock, app.rex.sock);
+    RexAddress address = app.rex.address;
+    char label[128], session_id[96];
     copy_text(label, sizeof label, app.session_label[0] ? app.session_label : app.session_id);
     copy_text(session_id, sizeof session_id, app.session_id);
     app.reconnect_tries++;
     app.reconnect_at = time_now_ms() + MIN(500.0 * app.reconnect_tries, 5000);
-    if (rex_connect(&app.rex, sock))
+    if (rex_connect(&app.rex, &address))
     {
-        copy_text(app.rex.sock, sizeof app.rex.sock, sock); // (rex_connect cleared it)
-        return;
+        return; // (app.rex.address is kept: tried again next time)
     }
     app.rex.on_event = event_on_rex;
     session_drop_state();
@@ -147,6 +146,7 @@ static void app_finish(void)
     buffer_free(&key_forward_input);
     screen_free(&app.scr);
     rex_disconnect(&app.rex);
+    address_close(&app.rex.address); // (an ssh forward ends with us)
 }
 
 static void app_resize(s32 cols, s32 rows, s32 cell_w, s32 cell_h)

@@ -1,4 +1,4 @@
-// A WebSocket client (RFC 6455) over a Unix socket, for Rex's local server.
+// A WebSocket client (RFC 6455) to a Rex server: over its Unix socket, TCP, or TLS (HTTPS).
 // Reads are driven by poll(): call websocket_read() when the fd is readable, then
 // websocket_next() until it returns 0.
 #ifndef REXTTY_WEBSOCKET_H
@@ -15,7 +15,8 @@ enum
 
 typedef struct
 {
-    s32 fd;
+    s32 fd;    // non-blocking
+    SSL *tls;  // HTTPS: OpenSSL's connection on fd, else NULL
     Buffer in; // received; parsed up to in_off
     u64 in_off;
     Buffer msg;     // the message being reassembled (fragments)
@@ -28,9 +29,11 @@ typedef struct
 
 // a connection to the Unix socket at sock: its fd, or -1
 static s32 websocket_connect_unix(const char *sock);
-// Connect to the Unix socket `sock` and upgrade to a WebSocket at `path`
+// a TCP connection to host:port (non-blocking), within timeout_ms: its fd, or -1 (and fail)
+static s32 websocket_connect_tcp(const char *host, s32 port, s32 timeout_ms);
+// Connect to the server at `address` (a concrete one: not a bare host's tries) and upgrade to a WebSocket at `path`
 // with `subprotocol`. 0 on success, else -1 (and fail()).
-static s32 websocket_connect(WebSocket *ws, const char *sock, const char *path, const char *subprotocol);
+static s32 websocket_connect(WebSocket *ws, RexAddress *address, const char *path, const char *subprotocol);
 // 0 or -1
 static s32 websocket_send(WebSocket *ws, s32 opcode, const void *data, u64 len);
 // Read what's available. -1 when the connection ended (ws->closed set).

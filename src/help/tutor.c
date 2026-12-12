@@ -275,6 +275,10 @@ static s32 command_tutor(Args *a)
         fail("tutor: a lesson from 1 to %d, or its name (modes, reading, panes...)", (s32)array_count(tutor_lessons));
         return -1;
     }
+    if (servers_refuse_remote())
+    { // (the lessons are a file of this machine)
+        return -1;
+    }
     tutor_state.started = true;
     const char *path = tutor_file();
     if (!path)

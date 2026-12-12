@@ -70,7 +70,7 @@ typedef struct Pane
 static Pane *pane_new(const char *block_id);
 static void pane_free(Pane *p);
 // open the data stream with a ticket (base64url). 0, or -1 with err.
-static s32 pane_open(Pane *p, const char *sock, const char *ticket);
+static s32 pane_open(Pane *p, RexAddress *address, const char *ticket);
 static f64 pane_compress(Pane *p, f64 now);
 // the stream is readable: read and apply what arrived. -1 when it ended.
 static s32 pane_on_readable(Pane *p);

@@ -67,15 +67,34 @@
 s32 main(s32 argc, char **argv)
 {
     bool in_terminal = false;
+    if (getenv("REX_SERVER") && *getenv("REX_SERVER"))
+    {
+        app_server = getenv("REX_SERVER"); // (as rex reads it: -S goes first)
+    }
     for (s32 i = 1; i < argc;)
-    { // --clean and --tui anywhere: the defaults, the terminal; the other arguments as without them
+    { // --clean, --tui and -S SERVER anywhere: the defaults, the terminal, the server; the others as without them
         bool clean = !strcmp(argv[i], "--clean"), tui = !strcmp(argv[i], "--tui");
-        if (clean || tui)
+        bool server = !strcmp(argv[i], "-S") || !strcmp(argv[i], "--server");
+        if (server && i + 1 >= argc)
+        {
+            fprintf(stderr, "rextty: %s needs a server: a label of `rex hosts`, or an address\n", argv[i]);
+            return 1;
+        }
+        if (!strncmp(argv[i], "--server=", 9))
+        {
+            app_server = argv[i] + 9;
+        }
+        if (server)
+        {
+            app_server = argv[i + 1];
+        }
+        s32 taken = server ? 2 : clean || tui || !strncmp(argv[i], "--server=", 9) ? 1 : 0;
+        if (taken)
         {
             app_clean |= clean;
             in_terminal |= tui;
-            memmove(&argv[i], &argv[i + 1], (u64)(argc - i) * sizeof *argv); // (with argv[argc], the NULL)
-            argc--;
+            memmove(&argv[i], &argv[i + taken], (u64)(argc - i - taken + 1) * sizeof *argv); // (with the NULL)
+            argc -= taken;
         }
         else
         {

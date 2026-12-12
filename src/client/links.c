@@ -1,6 +1,6 @@
 // Links: opening a URL or a file in the desktop's app for it (xdg-open), for :open, gx, a click and `rex open`.
-// rextty reaches Rex only on a Unix socket, so the server's machine is this one: a path or a localhost link the
-// programs in the panes name is valid here, as it is.
+// A path or a localhost link the programs in the panes name is valid here when the server is this machine's; on a
+// server on another machine it names that machine, and is refused until rextty can forward it.
 
 // A local file the desktop might run rather than show: an executable, or a kind of file whose usual app runs or
 // installs it (a launcher, a Java archive, a Windows program under Wine, a package). A link can hide where it points
@@ -55,6 +55,31 @@ static bool link_opens_a_program(const char *url)
     return false;
 }
 
+// a link to the machine the programs run on: a path, a file:// link, or a loopback address
+static bool link_is_on_the_server(const char *url)
+{
+    if (url[0] == '/' || !strncasecmp(url, "file://", 7))
+    {
+        return true;
+    }
+    const char *host = !strncasecmp(url, "http://", 7) ? url + 7 : !strncasecmp(url, "https://", 8) ? url + 8 : NULL;
+    if (!host)
+    {
+        return false;
+    }
+    static const char *const loopback[] = {"localhost", "127.", "[::1]", "0.0.0.0"};
+    for (u64 i = 0; i < array_count(loopback); i++)
+    {
+        u64 length = strlen(loopback[i]);
+        bool whole = loopback[i][length - 1] == '.' || strchr(":/?#", host[length]); // ("localhost.example.com": no)
+        if (!strncasecmp(host, loopback[i], length) && whole)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 static s32 link_open(const char *url)
 {
     static const char *const schemes[] = {"http://", "https://", "mailto:", "file://"};
@@ -75,6 +100,12 @@ static s32 link_open(const char *url)
             fail("open: a link has no control characters");
             return -1;
         }
+    }
+    if (!address_is_local(&app.rex.address) && link_is_on_the_server(url))
+    {
+        fail("open: %.200s is on the server's machine (%s): rextty can't bring it here yet", url,
+             address_name(&app.rex.address));
+        return -1;
     }
     bool known = url[0] == '/' && access(url, F_OK) == 0; // (a local file)
     for (u64 i = 0; i < array_count(schemes) && !known; i++)

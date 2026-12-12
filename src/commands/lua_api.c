@@ -584,6 +584,44 @@ static s32 lua_api_session_current(lua_State *l)
     return 1;
 }
 
+// rextty.server.list(): this machine's server and the hosts of its host list, each {name, address, local, current}
+static s32 lua_api_server_list(lua_State *l)
+{
+    ArenaTemp scratch = scratch_begin(NULL);
+    ServerHost *hosts;
+    s32 count = servers_list(scratch.arena, &hosts);
+    lua_createtable(l, count + 1, 0);
+    for (s32 i = -1; i < count; i++)
+    {
+        lua_createtable(l, 0, 4);
+        lua_pushstring(l, i < 0 ? "this machine" : hosts[i].label);
+        lua_setfield(l, -2, "name");
+        lua_pushstring(l, i < 0 ? "" : hosts[i].endpoints[0]);
+        lua_setfield(l, -2, "address");
+        lua_pushboolean(l, i < 0);
+        lua_setfield(l, -2, "local");
+        lua_pushboolean(l, servers_is_current(i < 0 ? NULL : hosts[i].label));
+        lua_setfield(l, -2, "current");
+        lua_rawseti(l, -2, i + 2);
+    }
+    scratch_end(scratch);
+    return 1;
+}
+
+// rextty.server.current(): {name, address, local}
+static s32 lua_api_server_current(lua_State *l)
+{
+    bool local = address_is_local(&app.rex.address);
+    lua_createtable(l, 0, 3);
+    lua_pushstring(l, local ? "this machine" : address_name(&app.rex.address));
+    lua_setfield(l, -2, "name");
+    lua_pushstring(l, app.rex.address.text);
+    lua_setfield(l, -2, "address");
+    lua_pushboolean(l, local);
+    lua_setfield(l, -2, "local");
+    return 1;
+}
+
 // a target from Lua: a string, or a number (0: the current one; a tab's number)
 static const char *lua_api_target(lua_State *l, s32 index, char *buffer, u64 size)
 {
@@ -1756,6 +1794,8 @@ static void lua_api_open(void)
     static const luaL_Reg session[] = {
         {"list", lua_api_session_list}, {"current", lua_api_session_current}, {NULL, NULL}};
     lua_api_subtable("session", session);
+    static const luaL_Reg server[] = {{"list", lua_api_server_list}, {"current", lua_api_server_current}, {NULL, NULL}};
+    lua_api_subtable("server", server);
     static const luaL_Reg tab[] = {{"list", lua_api_tab_list}, {NULL, NULL}};
     lua_api_subtable("tab", tab);
     static const luaL_Reg pane[] = {{"current", lua_api_pane_current}, {"get", lua_api_pane_get},

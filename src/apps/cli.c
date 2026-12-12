@@ -7,6 +7,9 @@ static void cli_usage(FILE *f)
           "                                     exist), or to the server's current session\n"
           "       rextty --tui [SESSION]        the same in this terminal (with no display: always)\n"
           "       rextty --clean ...            the same with the defaults: no init.lua\n"
+          "       rextty -S SERVER ...          the same on another Rex server: a label of `rex hosts`,\n"
+          "                                     a host, https://HOST, http://HOST:PORT or\n"
+          "                                     ssh://[USER@]HOST (also $REX_SERVER)\n"
           "       rextty sessions               list the sessions\n"
           "       rextty sessionrestore [NAME]  bring back a saved session and attach to it\n"
           "                                     (no NAME: list the saved sessions)\n"
@@ -22,17 +25,7 @@ static void cli_usage(FILE *f)
 
 static s32 cli_connect(Rex *rex, bool start)
 {
-    char sock[108];
-    if (rex_default_socket(sock, sizeof sock))
-    {
-        fprintf(stderr, "rextty: %s\n", error_message());
-        return -1;
-    }
-    if (start)
-    {
-        rex_ensure_server(sock);
-    }
-    if (rex_connect(rex, sock))
+    if (servers_connect(rex, app_server, start))
     {
         fprintf(stderr, "rextty: %s\n", error_message());
         return -1;
@@ -52,6 +45,7 @@ static s32 cli_sessions(void)
     {
         fprintf(stderr, "rextty: %s\n", error_message());
         rex_disconnect(&rex);
+        address_close(&rex.address);
         return 1;
     }
     const Json *list = json_get(r, "sessions");
@@ -61,6 +55,7 @@ static s32 cli_sessions(void)
     }
     json_free(r);
     rex_disconnect(&rex);
+    address_close(&rex.address);
     return 0;
 }
 
@@ -76,6 +71,7 @@ static s32 cli_sessionclose(const char *name)
     { // (not "no session": the list itself failed, and why)
         fprintf(stderr, "rextty: can't list the sessions: %s\n", error_message());
         rex_disconnect(&rex);
+        address_close(&rex.address);
         return 1;
     }
     const Json *list = json_get(r, "sessions");
@@ -118,6 +114,7 @@ static s32 cli_sessionclose(const char *name)
         json_free(r);
     }
     rex_disconnect(&rex);
+    address_close(&rex.address);
     return status;
 }
 
@@ -150,6 +147,7 @@ static s32 cli_serverstop(bool yes)
     }
     json_free(r);
     rex_disconnect(&rex);
+    address_close(&rex.address);
     return status;
 }
 
@@ -185,6 +183,7 @@ static s32 cli_events(s32 seconds)
         fflush(stdout);
     }
     rex_disconnect(&rex);
+    address_close(&rex.address);
     return 0;
 }
 

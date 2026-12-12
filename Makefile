@@ -24,8 +24,8 @@ CC       ?= cc
 WARN     := -Wall -Wextra -Wshadow -Wno-unused-parameter -Wformat=2 -Wvla -Werror=implicit-function-declaration
 CFLAGS   ?= -O2 -g
 DEBUG    := -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined
-CPPFLAGS += -I$(VT)/include -I$(LUAJIT) -DGHOSTTY_STATIC -D_GNU_SOURCE
-LIBS     := $(VT)/lib/libghostty-vt.a $(LUAJIT)/libluajit.a -lpng -lz -lm -ldl
+CPPFLAGS += -I$(VT)/include -I$(LUAJIT) $(shell pkg-config --cflags openssl) -DGHOSTTY_STATIC -D_GNU_SOURCE
+LIBS     := $(VT)/lib/libghostty-vt.a $(LUAJIT)/libluajit.a $(shell pkg-config --libs openssl) -lpng -lz -lm -ldl
 DEPS     := $(VT)/lib/libghostty-vt.a $(LUAJIT)/libluajit.a
 
 GUI_PKGS   := gtk4 epoxy freetype2 harfbuzz fontconfig
@@ -34,7 +34,7 @@ GUI_LIBS    = $(shell pkg-config --libs $(GUI_PKGS))
 
 HELP_PAGES := src/help/help_pages.h
 SOURCES := $(sort $(shell find src -name '*.[ch]') $(HELP_PAGES))
-TESTS   := json keys rexkey keyenc fuzzy pane themes saved keymap help tutor scripting
+TESTS   := json keys rexkey keyenc fuzzy pane themes saved keymap help tutor scripting address
 
 all: build/rextty
 debug: build/rextty-debug

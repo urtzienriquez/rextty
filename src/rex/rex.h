@@ -30,7 +30,7 @@ typedef struct
 typedef struct
 {
     WebSocket ws;
-    char sock[108];
+    RexAddress address; // where the server is (a bare host: the try that answered)
     s32 api_revision;
     u64 max_message;
     char client_id[96];
@@ -46,12 +46,13 @@ typedef struct
     s32 queued_count, queued_capacity;
 } Rex;
 
-// The server's socket: $REX_SOCKET, else /run/user/<uid>/rex/server.sock.
-static s32 rex_default_socket(char *out, u64 n);
+// someone accepts connections on this Unix socket
+static bool rex_answers(const char *sock);
 // the local server answers on sock, started if it wasn't (the default socket only)
 static bool rex_ensure_server(const char *sock);
-// Connect and do the hello/welcome handshake. 0, or -1 (and fail()).
-static s32 rex_connect(Rex *rex, const char *sock);
+// Connect and do the hello/welcome handshake. 0, or -1 (and fail()); rex->address is where it connected, or tried
+// to.
+static s32 rex_connect(Rex *rex, const RexAddress *address);
 static void rex_disconnect(Rex *rex);
 // Send a request; `payload_json` is a JSON object's text. cb may be NULL; context must outlive the reply.
 static s32 rex_call(Rex *rex, const char *method, const char *payload_json, RexReply cb, void *context);

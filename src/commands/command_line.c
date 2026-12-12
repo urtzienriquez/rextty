@@ -248,6 +248,7 @@ static const Command commands[] = {
     {"keys",            command_keys,            NULL,                                 "the key bindings, and where each comes from"},
     {"commands",        command_commands,        NULL,                                 "the commands, with their keys (enter: type one)"},
     {"sessions",        command_sessions,        NULL,                                 "the sessions, to switch to one (ctrl-x closes it, ctrl-r renames it)"},
+    {"servers",         command_servers,         NULL,                                 "this machine's Rex server and those of `rex hosts`, to attach to one"},
     {"normalcommands",  command_normalcommands,  NULL,                                 "what NORMAL mode's text keys can do"},
     {"activity",        command_activity,        NULL,                                 "what programs are doing, in every session"},
     {"resumes",         command_resumes,         NULL,                                 "what Rex would start again here after a restart"},
@@ -258,6 +259,7 @@ static const Command commands[] = {
     {"floats",          command_floats,          NULL,                                 "the tab's floating panes, to bring one back (ctrl-x minimizes it)"},
     // sessions
     {"session",         command_session,         "@session",                           "NAME switch to a session"},
+    {"server",          command_server,          "@server",                            "[SERVER] attach to another Rex server: a label of `rex hosts` or an address (none: say which)"},
     {"sessionnew",      command_sessionnew,      NULL,                                 "[NAME] create a session and switch to it"},
     {"sessionnext",     command_sessionnext,     NULL,                                 "switch to the next session"},
     {"sessionprevious", command_sessionprevious, NULL,                                 "switch to the previous session"},
@@ -509,6 +511,10 @@ static u64 command_complete(void *context, const char *line, u64 cur)
         else if (!strcmp(w, "@lesson"))
         {
             tutor_complete();
+        }
+        else if (!strcmp(w, "@server"))
+        {
+            servers_complete();
         }
         else if (!strcmp(w, "@theme"))
         {

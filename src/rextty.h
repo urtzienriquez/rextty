@@ -10,6 +10,10 @@
 #include <inttypes.h>
 #include <limits.h>
 #include <locale.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <arpa/inet.h>
 #include <malloc.h>
 #include <math.h>
 #include <poll.h>
@@ -25,6 +29,7 @@
 #include <strings.h>
 #include <sys/file.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/random.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -37,6 +42,9 @@
 #include <lauxlib.h>
 #include <lua.h>
 #include <lualib.h>
+#include <openssl/err.h>
+#include <openssl/ssl.h>
+#include <openssl/x509v3.h>
 #include <png.h>
 
 #include "base/types.h"
@@ -46,6 +54,7 @@
 #include "base/json.h"
 #include "base/fuzzy.h"
 #include "input/keys.h"
+#include "rex/address.h"
 #include "rex/websocket.h"
 #include "rex/rex.h"
 #include "rex/key_spelling.h"
@@ -78,6 +87,7 @@
 #include "commands/commands.h"
 #include "commands/options.h"
 #include "client/themes.h" // (after commands.h: its commands take Args)
+#include "client/servers.h"
 #include "client/links.h"
 #include "client/clipboard.h"
 #include "commands/command_line.h"

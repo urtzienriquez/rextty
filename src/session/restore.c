@@ -178,6 +178,10 @@ static s32 saved_restore_in(const char *name, char *label, u64 labellen, char *s
 
 static s32 saved_restore(const char *name, char *label, u64 labellen, char *sid_out, u64 sidlen)
 {
+    if (servers_refuse_remote())
+    { // (its panes read files of this machine)
+        return -1;
+    }
     saved_deadline = time_now_ms() + 15000;
     s32 r = saved_restore_in(name, label, labellen, sid_out, sidlen);
     saved_deadline = 0;

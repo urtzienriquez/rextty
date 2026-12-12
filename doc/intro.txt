@@ -83,8 +83,9 @@ set.
 ==============================================================================
 ENVIRONMENT                                                *rextty-environment*
 
-REX_SOCKET       the Rex server to use, a socket path; the default is Rex's
-                 own (`$XDG_RUNTIME_DIR/rex/server.sock`)
+REX_SERVER       the Rex server to attach to, as `-S` takes it (|remote|)
+REX_SOCKET       this machine's Rex server, a socket path; the default is
+                 Rex's own (`$XDG_RUNTIME_DIR/rex/server.sock`)
 REXTTY_LOG       a file to write a log to (|rextty-log|)
 REXTTY_STATS     with REXTTY_LOG, log how long the window's frames take
 REXTTY_NESTED    `1`: start inside a Rex terminal anyway

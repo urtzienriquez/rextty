@@ -204,12 +204,17 @@ static void gui_on_focus(GtkEventControllerFocus *c, gpointer in)
 }
 
 // Files dropped on a pane: it takes focus and their paths are typed into it, quoted for a shell and separated by
-// spaces (as a terminal does), so a program such as Claude Code gets the files. The Rex server is on this machine,
-// so the paths are valid there; Rex's upload is for clients on another machine.
+// spaces (as a terminal does), so a program such as Claude Code gets the files. The paths are valid on a Rex server
+// on this machine; one on another machine needs Rex's upload, which rextty doesn't do yet.
 static gboolean gui_on_drop(GtkDropTarget *target, const GValue *value, f64 x, f64 y, gpointer user_data)
 {
     if (!gui.started || app_modal() || !G_VALUE_HOLDS(value, GDK_TYPE_FILE_LIST))
     {
+        return FALSE;
+    }
+    if (servers_refuse_remote())
+    {
+        notify_failure("drop");
         return FALSE;
     }
     gui_mouse_send(0, x, y, false, true); // (focus the pane under the drop, as a click does)

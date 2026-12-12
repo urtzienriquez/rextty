@@ -111,7 +111,8 @@ static bool shell_bash_rc(char *rc, u64 n)
 {
     const char *sh = shell_effective(), *base = strrchr(sh, '/');
     base = base ? base + 1 : sh;
-    return app.opt.shell_integration && !strcmp(base, "bash") && shell_bash_rcfile(rc, n);
+    return app.opt.shell_integration && address_is_local(&app.rex.address) && // (the script is a file here)
+           !strcmp(base, "bash") && shell_bash_rcfile(rc, n);
 }
 
 // what a shell block runs when it starts something first (a saved session's

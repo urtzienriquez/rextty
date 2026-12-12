@@ -25,6 +25,8 @@ rextty also uses what Rex offers beyond tmux:
 - what a program copies (OSC 52) reaches your clipboard, and `rex open` opens links in your browser
 - the ports your programs listen on (`:ports`)
 - `rex do -C rextty …`, with what other clients may do in `rextty.opt.remote_control`
+- Rex servers on other machines: `rextty -S HOST` over HTTPS (Tailscale), plain HTTP on a
+  network you trust, or ssh; the labels of `rex hosts`; `:servers` to switch
 
 If the Rex server isn't running, `rextty` (and `rextty sessions`) start it. With Rex's systemd
 units, that means restarting `rex.socket`, which recreates the socket so systemd starts the
@@ -40,11 +42,19 @@ rextty sessionrestore [NAME] bring back a saved session (no NAME: list the saved
 rextty sessionclose NAME     end a session and its programs
 rextty serverstop [-y]       stop the Rex server and every program in it
 rextty --clean [NAME]        the same with the defaults: no init.lua
+rextty -S SERVER ...         the same on another Rex server (also $REX_SERVER)
 rextty help [TOPIC]          read the help in your pager (piped: as text)
 ```
 
 These are the names of rextty's own commands (`:sessions`, `:sessionrestore`, see
 [Commands](#commands)).
+
+A SERVER is what `rex -S` takes: a label of `rex hosts`, a host (HTTPS on 443, then 7297, then plain
+HTTP on 7297 only on loopback or the tailnet), `HOST:PORT` or `https://HOST`, `http://HOST:PORT`,
+`ssh://[USER@]HOST[/SOCKET]` (your ssh forwards the server's socket), or a socket path. A server with
+Tailscale (`rex server tailscale on`) is `rextty -S rex.tail1234.ts.net` from another machine of the
+tailnet. On another machine's server, `:help`, `:tutor`, saving sessions, `:ports`, localhost links
+and dropped files say they need this machine's, for now (`:help remote`).
 
 With no theme set (see [Themes](#themes)), the programs inside see the colours of the terminal
 `rextty --tui` runs in. rextty asks it for them at start and again whenever it switches between light and
@@ -490,8 +500,8 @@ One vocabulary runs through the commands, Lua and the options: the objects
 
 | | |
 |---|---|
-| rextty | `:detach`, `:serverstop[!]`, `:redraw`, `:reload`, `:lua CODE`, `:echo TEXT`, `:open URL`, `:help [TOPIC]`, `:tutor [LESSON]`, `:action NAME ARGS`, `:undo`, `:historyback`, `:historyforward`, `:mode normal\|terminal`, `:normal KEYS`, `:search [backward]` |
-| lists | `:keys`, `:commands`, `:sessions`, `:normalcommands`, `:activity`, `:resumes`, `:themes`, `:floats`, `:panes`, `:ports` |
+| rextty | `:detach`, `:server [SERVER]`, `:serverstop[!]`, `:redraw`, `:reload`, `:lua CODE`, `:echo TEXT`, `:open URL`, `:help [TOPIC]`, `:tutor [LESSON]`, `:action NAME ARGS`, `:undo`, `:historyback`, `:historyforward`, `:mode normal\|terminal`, `:normal KEYS`, `:search [backward]` |
+| lists | `:keys`, `:commands`, `:sessions`, `:servers`, `:normalcommands`, `:activity`, `:resumes`, `:themes`, `:floats`, `:panes`, `:ports` |
 | sessions | `:session NAME`, `:sessionnew`, `:sessionnext`, `:sessionprevious`, `:sessionrename`, `:sessionclose[!]`, `:sessionsave`, `:sessionrestore`, `:sessiondelete[!]` |
 | tabs | `:tabnew`, `:tabnext [N]`, `:tabprevious`, `:tabrename`, `:tabmove backward\|forward`, `:tabtosession [next\|previous\|NAME]`, `:tabclose`, `:tabonly`, `:tabmute`, `:tabunread` |
 | panes | `:panesplit [right\|left\|down\|up\|auto]`, `:panefocus DIR\|next\|previous`, `:panenavigate DIR`, `:paneresize DIR [N]`, `:paneswap DIR`, `:panetotab`, `:panezoom`, `:panerename [NAME]`, `:panebalance`, `:panefloat`, `:pane NAME\|ID`, `:panesend TEXT` (`make<CR>`, `<C-c>`, `<leader>`), `:panescroll N\|pageup\|pagedown\|top\|bottom`, `:paneclose`, `:paneonly` |
@@ -553,6 +563,7 @@ r.autocmd.set("session_changed", function() r.notify(r.session.current().name) e
 | `rextty.command.set/del/list` | your own commands |
 | `rextty.autocmd.set/del/list` | events: `attached`, `session_changed`, `tab_changed`, `pane_changed`, `panetype`, `theme_changed`, `mode_changed`, `pane_opened`, `pane_closed`, `command_finished`, `pane_exited`, `bell`; the callback gets a table (`args.pane`, `args.exit_code`...) |
 | `rextty.action.run(name, args)`, `rextty.action.list()` | Rex's actions (`:action`) |
+| `rextty.server.list/current` | this machine's Rex server and those of `rex hosts`; the one attached to |
 | `rextty.session.list/current`, `rextty.tab.list`, `rextty.pane.list/get/current` | what is open: every tab and pane of every session (`{ session = 0 }`, `{ tab = 0 }` keep this one's) |
 | `rextty.pane.send(text, { pane, keys, submit })`, `rextty.pane.text(pane, { scrollback, lines })` | type into a pane (`"make<CR>"`), read its lines: any pane, in any session |
 | `rextty.timer.set/del/list`, `rextty.system(argv, opts, on_exit)` | timers, and programs run without waiting for them (as `vim.system`) |
@@ -577,4 +588,4 @@ make install    # ~/.local/bin/rextty
 The program is one translation unit, so a build is one compiler call. How the code is
 written and organised is in [CLAUDE.md](CLAUDE.md).
 
-Set `REXTTY_LOG=/path/to/file` to write a log. Set `REX_SOCKET` to use another Rex server.
+Set `REXTTY_LOG=/path/to/file` to write a log. Set `REX_SOCKET` to use another Rex server on this machine, `REX_SERVER` (or `-S`) for one anywhere.

@@ -3,19 +3,13 @@
 static s32 app_start(const char *name)
 {
     images_init();
-    char sock[108];
     app.drag_div = -1;
     app.cursor_x = app.cursor_y = -1;
     if (!app.scr.cur)
     {
         app_resize(80, 24, 0, 0);
     }
-    if (rex_default_socket(sock, sizeof sock))
-    {
-        return -1;
-    }
-    rex_ensure_server(sock); // (rex_connect says what's wrong if it still isn't there)
-    if (rex_connect(&app.rex, sock))
+    if (servers_connect(&app.rex, app_server, true))
     {
         return -1;
     }

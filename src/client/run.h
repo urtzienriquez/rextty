@@ -4,6 +4,8 @@
 
 // "rextty sessionrestore NAME": the saved session to bring back and attach to at the start
 static const char *app_restore;
+// "rextty -S SERVER": the server to attach to (a label of Rex's host list or an address), NULL for this machine's
+static const char *app_server;
 // "rextty --clean": no init.lua (nor the themes in its folder): the defaults
 static bool app_clean;
 

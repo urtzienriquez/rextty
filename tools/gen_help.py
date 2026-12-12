@@ -8,7 +8,7 @@ import os, sys
 # the pages, in the order :help shows them (help.txt first: what :help with no topic opens)
 PAGES = [
     "help.txt", "intro.txt", "rex.txt", "modes.txt", "normal.txt", "keys.txt", "cmdline.txt", "commands.txt",
-    "minibuffer.txt", "layout.txt", "sessions.txt", "options.txt", "lua.txt", "themes.txt", "terminal.txt",
+    "minibuffer.txt", "layout.txt", "sessions.txt", "remote.txt", "options.txt", "lua.txt", "themes.txt", "terminal.txt",
     "mouse.txt", "gui.txt", "faq.txt",
 ]
 

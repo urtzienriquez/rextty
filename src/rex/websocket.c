@@ -105,31 +105,80 @@ static void sha1_end(Sha1 *s, u8 out[20])
 
 // ---------------------------------------------------------------------------
 
-static s32 websocket_write_all(s32 fd, const void *data, u64 n)
+// What an OpenSSL call that didn't finish waits for: POLLIN, POLLOUT, or 0 (it failed).
+static s16 websocket_tls_waits_for(SSL *tls, s32 result)
+{
+    s32 error = SSL_get_error(tls, result);
+    return error == SSL_ERROR_WANT_READ ? POLLIN : error == SSL_ERROR_WANT_WRITE ? POLLOUT : 0;
+}
+
+// Read up to n bytes: how many, 0 when nothing has come yet, -1 when the connection ended.
+static s64 websocket_io_read(WebSocket *ws, void *into, u64 n)
+{
+    if (ws->tls)
+    {
+        u64 got = 0;
+        s32 result = SSL_read_ex(ws->tls, into, n, &got) ? 1 : 0;
+        if (result)
+        {
+            return (s64)got;
+        }
+        return websocket_tls_waits_for(ws->tls, result) ? 0 : -1;
+    }
+    for (;;)
+    {
+        s64 r = read(ws->fd, into, n);
+        if (r < 0 && errno == EINTR)
+        {
+            continue;
+        }
+        if (r < 0 && errno == EAGAIN)
+        {
+            return 0;
+        }
+        return r > 0 ? r : -1;
+    }
+}
+
+static s32 websocket_write_all(WebSocket *ws, const void *data, u64 n)
 {
     const u8 *p = data;
     while (n)
     {
-        s64 w = send(fd, p, n, MSG_NOSIGNAL); // (a server that hung up: an error, not SIGPIPE)
-        if (w < 0)
+        s16 wait_for;
+        if (ws->tls)
         {
-            if (errno == EINTR)
+            u64 written = 0;
+            s32 result = SSL_write_ex(ws->tls, p, n, &written) ? 1 : 0;
+            if (result)
             {
+                p += written;
+                n -= written;
                 continue;
             }
-            if (errno == EAGAIN)
-            { // (the server is slow to read: wait for room)
-                struct pollfd pfd = {fd, POLLOUT, 0};
-                if (poll(&pfd, 1, 5000) <= 0)
-                {
-                    return -1;
-                }
+            wait_for = websocket_tls_waits_for(ws->tls, result);
+        }
+        else
+        {
+            s64 w = send(ws->fd, p, n, MSG_NOSIGNAL); // (a server that hung up: an error, not SIGPIPE)
+            if (w >= 0)
+            {
+                p += w;
+                n -= (u64)w;
                 continue;
             }
+            wait_for = errno == EINTR || errno == EAGAIN ? POLLOUT : 0;
+        }
+        if (!wait_for)
+        {
             return -1;
         }
-        p += w;
-        n -= (u64)w;
+        // (the server is slow to read: wait for room)
+        struct pollfd pfd = {ws->fd, wait_for, 0};
+        if (poll(&pfd, 1, 5000) <= 0)
+        {
+            return -1;
+        }
     }
     return 0;
 }
@@ -157,53 +206,236 @@ static s32 websocket_connect_unix(const char *sock)
     return fd;
 }
 
-static s32 websocket_connect(WebSocket *ws, const char *sock, const char *path, const char *subprotocol)
+// TCP keepalive, as rex-rune's: a server that went away while the network was gone (a laptop asleep) never says so,
+// and a connection that only listens would wait forever. Idle 30 s, then a probe every 10 s, 3 times; data the
+// server doesn't acknowledge in 30 s ends it too.
+static void websocket_detect_silent_peer(s32 fd)
 {
-    *ws = (WebSocket){.fd = -1};
-    s32 fd = websocket_connect_unix(sock);
+    s32 on = 1, idle = 30, interval = 10, count = 3, unacknowledged_ms = 30000;
+    setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof on);
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof idle);
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof interval);
+    setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &count, sizeof count);
+    setsockopt(fd, IPPROTO_TCP, TCP_USER_TIMEOUT, &unacknowledged_ms, sizeof unacknowledged_ms);
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on); // (keys go out as typed)
+}
+
+// a TCP connection to host:port (non-blocking), within timeout_ms: its fd, or -1 (and fail)
+static s32 websocket_connect_tcp(const char *host, s32 port, s32 timeout_ms)
+{
+    char service[8];
+    snprintf(service, sizeof service, "%d", port);
+    struct addrinfo hints = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM};
+    struct addrinfo *found = NULL;
+    s32 lookup = getaddrinfo(host, service, &hints, &found);
+    if (lookup)
+    {
+        fail("%s: %s", host, gai_strerror(lookup));
+        return -1;
+    }
+    f64 deadline = time_now_ms() + timeout_ms;
+    s32 fd = -1, error = ECONNREFUSED;
+    for (struct addrinfo *a = found; a && fd < 0; a = a->ai_next)
+    {
+        fd = socket(a->ai_family, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+        if (fd < 0)
+        {
+            error = errno;
+            continue;
+        }
+        if (connect(fd, a->ai_addr, a->ai_addrlen) && errno != EINPROGRESS)
+        {
+            error = errno;
+            close(fd), fd = -1;
+            continue;
+        }
+        struct pollfd pfd = {fd, POLLOUT, 0};
+        s32 left = (s32)(deadline - time_now_ms());
+        socklen_t size = sizeof error;
+        if (left <= 0 || poll(&pfd, 1, left) <= 0)
+        {
+            error = ETIMEDOUT;
+            close(fd), fd = -1;
+        }
+        else if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &size) || error)
+        {
+            close(fd), fd = -1;
+        }
+    }
+    freeaddrinfo(found);
     if (fd < 0)
     {
+        fail("can't connect to %s:%d: %s", host, port, strerror(error));
         return -1;
+    }
+    websocket_detect_silent_peer(fd);
+    return fd;
+}
+
+// OpenSSL's settings for every connection: the system's trusted certificates, and checking them (made once)
+static SSL_CTX *websocket_tls_context;
+
+// TLS on fd, for host, its certificate checked, within the deadline. 0, or -1 (and fail).
+static s32 websocket_start_tls(WebSocket *ws, const char *host, f64 deadline)
+{
+    if (!websocket_tls_context)
+    {
+        websocket_tls_context = SSL_CTX_new(TLS_client_method());
+        if (!websocket_tls_context || !SSL_CTX_set_default_verify_paths(websocket_tls_context) ||
+            !SSL_CTX_set_min_proto_version(websocket_tls_context, TLS1_2_VERSION))
+        {
+            fail("TLS: OpenSSL could not start");
+            return -1;
+        }
+        SSL_CTX_set_verify(websocket_tls_context, SSL_VERIFY_PEER, NULL);
+    }
+    ws->tls = SSL_new(websocket_tls_context);
+    u8 ip[16];
+    bool is_ip = inet_pton(AF_INET, host, ip) == 1 || inet_pton(AF_INET6, host, ip) == 1;
+    if (!ws->tls || !SSL_set_fd(ws->tls, ws->fd) ||
+        (is_ip ? !X509_VERIFY_PARAM_set1_ip_asc(SSL_get0_param(ws->tls), host)               // (no SNI for an IP)
+               : !SSL_set_tlsext_host_name(ws->tls, host) || !SSL_set1_host(ws->tls, host))) // (the name it checks)
+    {
+        fail("TLS: OpenSSL could not start");
+        return -1;
+    }
+    for (;;)
+    {
+        ERR_clear_error();
+        s32 result = SSL_connect(ws->tls);
+        if (result == 1)
+        {
+            return 0;
+        }
+        s16 wait_for = websocket_tls_waits_for(ws->tls, result);
+        s32 left = (s32)(deadline - time_now_ms());
+        struct pollfd pfd = {ws->fd, wait_for, 0};
+        if (!wait_for)
+        {
+            long verified = SSL_get_verify_result(ws->tls);
+            char reason[160];
+            if (verified != X509_V_OK)
+            {
+                fail("%s: its certificate is not trusted (%s)", host, X509_verify_cert_error_string(verified));
+                return -1;
+            }
+            const char *why = ERR_reason_error_string(ERR_peek_last_error()); // ("wrong version number": plain HTTP)
+            snprintf(reason, sizeof reason, "%s", why ? why : "the server ended the connection");
+            fail("%s: no HTTPS there (%s)", host, reason);
+            return -1;
+        }
+        if (left <= 0 || poll(&pfd, 1, left) <= 0)
+        {
+            fail("%s: no TLS reply", host);
+            return -1;
+        }
+    }
+}
+
+// The Host header: the name as the server knows it, with a port that isn't the scheme's own
+static void websocket_host_header(const RexAddress *address, char *out, u64 size)
+{
+    if (address->kind != ADDRESS_HTTPS && address->kind != ADDRESS_HTTP)
+    {
+        copy_text(out, size, "localhost");
+        return;
+    }
+    bool ipv6 = strchr(address->host, ':') != NULL;
+    s32 usual_port = address->kind == ADDRESS_HTTPS ? 443 : 80;
+    if (address->port == usual_port)
+    {
+        snprintf(out, size, ipv6 ? "[%s]" : "%s", address->host);
+    }
+    else
+    {
+        snprintf(out, size, ipv6 ? "[%s]:%d" : "%s:%d", address->host, address->port);
+    }
+}
+
+// connect to the address: ws->fd (non-blocking), with TLS for HTTPS. 0, or -1 (and fail).
+static s32 websocket_open(WebSocket *ws, RexAddress *address, f64 deadline)
+{
+    if (address->kind == ADDRESS_HTTPS || address->kind == ADDRESS_HTTP)
+    {
+        ws->fd = websocket_connect_tcp(address->host, address->port, (s32)(deadline - time_now_ms()));
+        if (ws->fd < 0)
+        {
+            return -1;
+        }
+        if (address->kind == ADDRESS_HTTP && address->tries && !address_is_private_link(ws->fd))
+        { // (rex's rule for a bare host: nothing on the way can read plain HTTP on loopback or the tailnet)
+            fail("%s: no HTTPS, and plain HTTP only on this machine or the tailnet (http://%s:%d asks for it)",
+                 address->host, address->host, address->port);
+            return -1;
+        }
+        return address->kind == ADDRESS_HTTPS ? websocket_start_tls(ws, address->host, deadline) : 0;
+    }
+    const char *socket_path = address_socket(address);
+    if (!socket_path)
+    {
+        return -1;
+    }
+    ws->fd = websocket_connect_unix(socket_path);
+    if (ws->fd < 0)
+    {
+        return -1;
+    }
+    fcntl(ws->fd, F_SETFL, fcntl(ws->fd, F_GETFL) | O_NONBLOCK); // (reads after poll, as TCP's)
+    return 0;
+}
+
+static s32 websocket_connect(WebSocket *ws, RexAddress *address, const char *path, const char *subprotocol)
+{
+    *ws = (WebSocket){.fd = -1};
+    f64 deadline = time_now_ms() + 10000;
+    Buffer in = {0};
+    if (websocket_open(ws, address, deadline))
+    {
+        goto fail;
     }
     u8 nonce[16];
     char key[32];
     if (!random_fill(nonce, sizeof nonce))
     {
         fail("no randomness");
-        close(fd);
-        return -1;
+        goto fail;
     }
     base64_encode(nonce, sizeof nonce, key);
+    char host[300];
+    websocket_host_header(address, host, sizeof host);
     Buffer req = {0};
     buffer_printf(&req,
-                  "GET %s HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                  "GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                   "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: %s\r\n\r\n",
-                  path, key, subprotocol);
-    s32 w = websocket_write_all(fd, req.p, req.len);
+                  path, host, key, subprotocol);
+    s32 w = websocket_write_all(ws, req.p, req.len);
     buffer_free(&req);
     if (w)
     {
         fail("write: %s", strerror(errno));
-        close(fd);
-        return -1;
+        goto fail;
     }
     // the response headers (whatever follows them is the first frames)
-    Buffer in = {0};
     char *hdr_end = NULL;
     while (!hdr_end)
     {
-        struct pollfd pfd = {fd, POLLIN, 0};
-        if (poll(&pfd, 1, 5000) <= 0)
-        {
-            fail("no handshake reply from %s", sock);
-            goto fail;
-        }
         buffer_reserve(&in, 4096);
-        s64 r = read(fd, in.p + in.len, 4096);
-        if (r <= 0)
+        s64 r = websocket_io_read(ws, in.p + in.len, 4096);
+        if (r < 0)
         {
             fail("connection closed during handshake");
             goto fail;
+        }
+        if (r == 0)
+        {
+            struct pollfd pfd = {ws->fd, POLLIN, 0};
+            s32 left = (s32)(deadline - time_now_ms());
+            if (left <= 0 || poll(&pfd, 1, left) <= 0)
+            {
+                fail("no handshake reply from %s", address_name(address));
+                goto fail;
+            }
+            continue;
         }
         in.len += (u64)r;
         in.p[in.len] = 0;
@@ -257,13 +489,20 @@ static s32 websocket_connect(WebSocket *ws, const char *sock, const char *path, 
         goto fail;
     }
     buffer_consume(&in, hdr_len);
-    ws->fd = fd;
     ws->in_off = 0;
     ws->in = in;
     return 0;
 fail:
     buffer_free(&in);
-    close(fd);
+    if (ws->tls)
+    {
+        SSL_free(ws->tls);
+    }
+    if (ws->fd >= 0)
+    {
+        close(ws->fd);
+    }
+    *ws = (WebSocket){.fd = -1};
     return -1;
 }
 
@@ -310,7 +549,7 @@ static s32 websocket_send(WebSocket *ws, s32 opcode, const void *data, u64 len)
     {
         frame[h + i] = src[i] ^ mask[i & 3];
     }
-    s32 r = websocket_write_all(ws->fd, frame, h + len);
+    s32 r = websocket_write_all(ws, frame, h + len);
     scratch_end(scratch);
     return r;
 }
@@ -326,15 +565,14 @@ static s32 websocket_read(WebSocket *ws)
     {
         return -1;
     }
-    for (;;)
+    // TLS hands out a record (at most 16 KiB) per read: records up to the same 64 KiB, and every byte it has
+    // decrypted, so none waits behind a poll that sees nothing more on the socket
+    u64 got = 0;
+    do
     {
         buffer_reserve(&ws->in, WEBSOCKET_READ_BYTES);
-        s64 r = read(ws->fd, ws->in.p + ws->in.len, WEBSOCKET_READ_BYTES);
-        if (r < 0 && errno == EINTR)
-        {
-            continue;
-        }
-        if (r <= 0)
+        s64 r = websocket_io_read(ws, ws->in.p + ws->in.len, WEBSOCKET_READ_BYTES);
+        if (r < 0)
         {
             if (!ws->closed)
             {
@@ -343,10 +581,15 @@ static s32 websocket_read(WebSocket *ws)
             ws->closed = true;
             return -1;
         }
+        if (r == 0)
+        {
+            break;
+        }
         ws->in.len += (u64)r;
         ws->in.p[ws->in.len] = 0;
-        return 0;
-    }
+        got += (u64)r;
+    } while (ws->tls && (got < WEBSOCKET_READ_BYTES || SSL_pending(ws->tls) > 0));
+    return 0;
 }
 
 // drop the parsed bytes (once per batch, not per frame)
@@ -494,6 +737,12 @@ static void websocket_close(WebSocket *ws)
     {
         u8 code[2] = {1000 >> 8, 1000 & 0xFF};
         websocket_send(ws, WS_CLOSE, code, 2);
+        if (ws->tls)
+        {
+            SSL_shutdown(ws->tls); // (its close_notify; the answer isn't waited for)
+            SSL_free(ws->tls);
+            ws->tls = NULL;
+        }
         close(ws->fd);
     }
     buffer_free(&ws->in);

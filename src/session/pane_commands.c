@@ -666,6 +666,10 @@ static const char *ports_program(const Json *reply, f64 pid)
 // the TCP ports the programs in the tab's panes listen on (an agent's dev server): enter opens localhost:PORT
 static s32 command_ports(Args *a)
 {
+    if (servers_refuse_remote())
+    { // (a port there isn't one here: it needs a forward)
+        return -1;
+    }
     const Json *layers = json_get(view_tab_json(view_active_tab_id()), "layers");
     choice_begin();
     s32 pane_count = 0, unsupported = 0;

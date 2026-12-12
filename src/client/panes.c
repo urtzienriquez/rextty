@@ -73,7 +73,7 @@ static void pane_on_ticket(void *context, const Json *payload, const Json *error
         p->retry_at = time_now_ms() + 2000;
         return;
     }
-    if (pane_open(p, app.rex.sock, ticket))
+    if (pane_open(p, &app.rex.address, ticket))
     {
         LOG("pane %s: %s", p->block_id, error_message());
         clear_error();
