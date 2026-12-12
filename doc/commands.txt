@@ -37,7 +37,7 @@ Arguments:
                         (|rex-init|). <leader>r.
 :lua {code}             Run Lua, as in init.lua: `:lua rextty.opt.bar = "top"`.     *:lua*
                         `print()` shows a message.
-:echo {text}            Show a message.                                            *:echo*
+:echo [text]            Show a message; none: clear the one shown.                 *:echo*
 :open {url}             Open a link or a file in the desktop's app for it:         *:open*
                         http, https, mailto, file, or a file's path. A program
                         or a `.desktop` file is never opened (|links|).
@@ -60,6 +60,8 @@ Arguments:
                         bindings count. What the keys leave unfinished ends as
                         by <Esc>. In Lua: |rextty.feedkeys()|.
 :search [backward]      Search the pane's text in NORMAL mode (|/|).             *:search*
+:search next|previous   The last search's next match, or the one before, in
+                        NORMAL mode (|n|, |N|).
 :tutor [lesson]         The tutor (|tutor|).
 
 ==============================================================================
@@ -77,6 +79,13 @@ Each opens a list in the minibuffer (|minibuffer.txt|): type to filter,
                         renames it. <leader>ff.
 :servers                This machine's Rex server and those of `rex hosts`:     *:servers*
                         <Enter> attaches to one (|remote|).
+:clients                The Rex server's clients: other rextty, `rex`, the       *:clients*
+                        apps, a phone. Each with its program, who it is
+                        (`uid 1000`, a Tailscale login), how it came (`unix`,
+                        `tailscale`) and its session; those attached here
+                        first. <Enter> goes to its session. When one attaches
+                        to this session or leaves it, a message says so
+                        (|client_attached|).
 :normalcommands         NORMAL mode's text commands (|index-normal|).    *:normalcommands*
 :activity               What programs are doing in every session: working,     *:activity*
                         done, failed, waiting for you, and why. <leader>fa.
@@ -159,9 +168,14 @@ asks for the id. >
     rex send --submit -b tests make
 <
 :pane {target}          Go to the pane, in any session (as Neovim's `:buffer`).      *:pane*
-:panesplit [{dir}|auto] Split the pane: a new shell to the {dir} (`right`     *:panesplit*
+:panesplit [{dir}|auto] [{program}]                                      *:panesplit*
+                        Split the pane: a new shell to the {dir} (`right`
                         when none), in the same directory. `auto` splits
-                        along the longer side. <C-w>v, <C-w>s.
+                        along the longer side. <C-w>v, <C-w>s. With a
+                        {program}, it runs in place of the shell (as Neovim's
+                        `:terminal {cmd}`), by `sh` after your shell's startup
+                        files: `:panesplit down htop`. The pane closes when it
+                        ends.
 :panefocus {dir}|next|previous  Focus another pane. <C-w>h/j/k/l.          *:panefocus*
 :panenavigate {dir}     As `:panefocus`, but in a Neovim pane Neovim's       *:panenavigate*
                         own windows first. <M-h/j/k/l>.
@@ -176,13 +190,25 @@ asks for the id. >
 :panebalance            Share the space evenly between the panes. <C-w>=.   *:panebalance*
 :panefloat              Float the pane, or put a float back in the layout.    *:panefloat*
                         <leader>po.
-:panesend {text}        Type text into the pane, its keys in Neovim's             *:panesend*
+:panesend [{text}]      Type text into the pane, its keys in Neovim's             *:panesend*
                         notation (|key-notation|): `:panesend make<CR>` runs
                         `make`, `:panesend <C-c>` stops it, `<lt>` is a `<`.
                         Rex's spelling works too (`<ctrl+c>`), and `<leader>`
                         sends the leader key itself. In Lua:
                         |rextty.pane.send()|.
+                        No text: the next key you press goes to the pane as
+                        it is, whatever rextty binds it to (Vim's <C-v>).
+                        <C-\><C-v> (|<C-\><C-v>|).
 :panescroll {N}|pageup|pagedown|top|bottom  Scroll the pane's view.         *:panescroll*
+:panescroll prompt next|previous
+                        NORMAL mode, at the shell's next prompt or the one
+                        before (|]]|, |[[|; |shell-integration|).
+:paneclear [{pane}]     Clear the pane's screen and scrollback, keeping the     *:paneclear*
+                        line being typed (as `clear`). Not while a full-screen
+                        program runs. {pane}: a |pane-target|.
+:panereset [{pane}]     Reset the pane's terminal: modes and colours as at      *:panereset*
+                        the start, the screen cleared; the program keeps
+                        running. For a terminal left in a strange state.
 :paneclose              Close the pane. <C-w>q.                                *:paneclose*
 :paneonly               Close every other pane in the tab. <C-w>o.              *:paneonly*
 
@@ -191,7 +217,14 @@ asks for the id. >
 
 See |float|.
 
-:floatnew               Open a floating shell. <leader>pf.                      *:floatnew*
+:floatnew [{program}]   Open a floating shell, or the program (as             *:floatnew*
+                        |:panesplit|). <leader>pf.
+:floatmove {dir} [N]    Move the focused float N cells (|'pane_resize_step'|).  *:floatmove*
+:floatresize {dir} [N]  Move the float's right edge (`left`, `right`) or     *:floatresize*
+                        bottom edge (`up`, `down`) N cells.
+:floatraise             Bring the float in front of the others.              *:floatraise*
+:floatlower             Put the float behind the others.                     *:floatlower*
+:floatclose             Close the float and every pane in it.                *:floatclose*
 :floatminimize [all]    Minimize the focused float; `all`: every float of   *:floatminimize*
                         the tab. With no float focused: bring them all back.
 :floats                 The tab's floats (|:floats|).

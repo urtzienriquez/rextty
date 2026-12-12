@@ -35,6 +35,7 @@ typedef struct
     bool layout_dirty, bar_dirty;
     bool view_pending, view_again;
     Key swallow_release; // a key we used whose kitty release must not reach the pane
+    bool send_next_key;  // :panesend with no text: the next key goes to the focused pane as it is
     bool had_windows, made_window;
     bool quit, stopping;
     char exit_msg[256];

@@ -259,7 +259,12 @@ Its program keeps running, and the tab shows `[min N]` (with no bar, the corner 
 `N minimized`). `:floatminimize` with no float focused brings them all back,
 `:floatminimize all` minimizes every float of the tab (`pane.minimize_all_floating`), and
 `:floats` lists them: enter brings one back and focuses it, ctrl-x minimizes it. A tab
-keeps one pane visible, so its last visible panes can't be minimized.
+keeps one pane visible, so its last visible panes can't be minimized. `:floatmove DIR` and
+`:floatresize DIR` move a float and its right or bottom edge, `:floatraise` and `:floatlower`
+put it in front of the others or behind them, and `:floatclose` closes it.
+
+`ctrl+\ ctrl+v` sends the next key to the pane as it is (`:panesend` with no text), as Vim's
+`ctrl+v`: a rextty inside this one gets `ctrl+\` (then `ctrl+n`: its NORMAL mode).
 
 `zz`, `zt` and `zb` scroll within the scrollback; a terminal can't scroll past its last
 line, so near the bottom they move the view only as far as the text goes.
@@ -500,12 +505,12 @@ One vocabulary runs through the commands, Lua and the options: the objects
 
 | | |
 |---|---|
-| rextty | `:detach`, `:server [SERVER]`, `:serverstop[!]`, `:redraw`, `:reload`, `:lua CODE`, `:echo TEXT`, `:open URL`, `:help [TOPIC]`, `:tutor [LESSON]`, `:action NAME ARGS`, `:undo`, `:historyback`, `:historyforward`, `:mode normal\|terminal`, `:normal KEYS`, `:search [backward]` |
-| lists | `:keys`, `:commands`, `:sessions`, `:servers`, `:normalcommands`, `:activity`, `:resumes`, `:themes`, `:floats`, `:panes`, `:ports` |
+| rextty | `:detach`, `:server [SERVER]`, `:serverstop[!]`, `:redraw`, `:reload`, `:lua CODE`, `:echo [TEXT]`, `:open URL`, `:help [TOPIC]`, `:tutor [LESSON]`, `:action NAME ARGS`, `:undo`, `:historyback`, `:historyforward`, `:mode normal\|terminal`, `:normal KEYS`, `:search [backward\|next\|previous]` |
+| lists | `:keys`, `:commands`, `:sessions`, `:servers`, `:clients`, `:normalcommands`, `:activity`, `:resumes`, `:themes`, `:floats`, `:panes`, `:ports` |
 | sessions | `:session NAME`, `:sessionnew`, `:sessionnext`, `:sessionprevious`, `:sessionrename`, `:sessionclose[!]`, `:sessionsave`, `:sessionrestore`, `:sessiondelete[!]` |
 | tabs | `:tabnew`, `:tabnext [N]`, `:tabprevious`, `:tabrename`, `:tabmove backward\|forward`, `:tabtosession [next\|previous\|NAME]`, `:tabclose`, `:tabonly`, `:tabmute`, `:tabunread` |
-| panes | `:panesplit [right\|left\|down\|up\|auto]`, `:panefocus DIR\|next\|previous`, `:panenavigate DIR`, `:paneresize DIR [N]`, `:paneswap DIR`, `:panetotab`, `:panezoom`, `:panerename [NAME]`, `:panebalance`, `:panefloat`, `:pane NAME\|ID`, `:panesend TEXT` (`make<CR>`, `<C-c>`, `<leader>`), `:panescroll N\|pageup\|pagedown\|top\|bottom`, `:paneclose`, `:paneonly` |
-| floats | `:floatnew`, `:floatminimize [all]`, `:floats` |
+| panes | `:panesplit [right\|left\|down\|up\|auto] [PROGRAM]`, `:panefocus DIR\|next\|previous`, `:panenavigate DIR`, `:paneresize DIR [N]`, `:paneswap DIR`, `:panetotab`, `:panezoom`, `:panerename [NAME]`, `:panebalance`, `:panefloat`, `:pane NAME\|ID`, `:panesend [TEXT]` (`make<CR>`, `<C-c>`, `<leader>`; none: the next key as it is), `:panescroll N\|pageup\|pagedown\|top\|bottom\|prompt next\|prompt previous`, `:paneclear [PANE]`, `:panereset [PANE]`, `:paneclose`, `:paneonly` |
+| floats | `:floatnew [PROGRAM]`, `:floatmove DIR [N]`, `:floatresize DIR [N]`, `:floatraise`, `:floatlower`, `:floatclose`, `:floatminimize [all]`, `:floats` |
 | the theme | `:theme [NAME]` (none: which is shown) |
 | the font | `:fontincrease`, `:fontdecrease`, `:fontreset` (the window) |
 
@@ -561,9 +566,10 @@ r.autocmd.set("session_changed", function() r.notify(r.session.current().name) e
 | `rextty.feedkeys(keys)` | keys as if typed (`"<leader>ff"`), as `nvim_feedkeys`; `:normal KEYS` runs them in NORMAL mode |
 | `rextty.keymap.set/del/list/group` | key bindings |
 | `rextty.command.set/del/list` | your own commands |
-| `rextty.autocmd.set/del/list` | events: `attached`, `session_changed`, `tab_changed`, `pane_changed`, `panetype`, `theme_changed`, `mode_changed`, `pane_opened`, `pane_closed`, `command_finished`, `pane_exited`, `bell`; the callback gets a table (`args.pane`, `args.exit_code`...) |
+| `rextty.autocmd.set/del/list` | events: `attached`, `session_changed`, `tab_changed`, `pane_changed`, `panetype`, `theme_changed`, `mode_changed`, `pane_opened`, `pane_closed`, `command_finished`, `pane_exited`, `bell`, `client_attached`, `client_detached`; the callback gets a table (`args.pane`, `args.exit_code`...) |
 | `rextty.action.run(name, args)`, `rextty.action.list()` | Rex's actions (`:action`) |
 | `rextty.server.list/current` | this machine's Rex server and those of `rex hosts`; the one attached to |
+| `rextty.client.list({session})` | the server's clients (other rextty, `rex`, apps, phones), as `:clients` |
 | `rextty.session.list/current`, `rextty.tab.list`, `rextty.pane.list/get/current` | what is open: every tab and pane of every session (`{ session = 0 }`, `{ tab = 0 }` keep this one's) |
 | `rextty.pane.send(text, { pane, keys, submit })`, `rextty.pane.text(pane, { scrollback, lines })` | type into a pane (`"make<CR>"`), read its lines: any pane, in any session |
 | `rextty.timer.set/del/list`, `rextty.system(argv, opts, on_exit)` | timers, and programs run without waiting for them (as `vim.system`) |

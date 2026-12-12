@@ -618,7 +618,7 @@ static s32 command_activity(Args *a)
         choice_add(id, line);
     }
     scratch_end(scratch);
-    if (choice_open("activity ", activity_on_pick))
+    if (choice_open("activity ", activity_on_pick, NULL))
     {
         notify(false, "no program is doing anything");
     }

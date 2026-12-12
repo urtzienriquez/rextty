@@ -80,6 +80,64 @@ static const char *title_get(const char *block_id)
     return NULL;
 }
 
+// a call another client asks rextty to make (client_call_requested): rextty makes none, and says so at once, so the
+// caller doesn't wait for it to time out
+static void event_decline_call(const Json *payload)
+{
+    const char *call_id = json_get_str(payload, "call_id", "");
+    if (!*call_id)
+    {
+        return;
+    }
+    Buffer b = {0};
+    buffer_append_text(&b, "{\"call_id\":");
+    json_quote_str(&b, call_id);
+    buffer_append_text(&b, ",\"error\":{\"code\":\"not_supported\",\"message\":\"rextty makes no calls for other "
+                           "clients\"}}");
+    rex_call(&app.rex, "client.reply", (char *)b.p, NULL, NULL);
+    buffer_free(&b);
+}
+
+// Rex dropped events it had no room to send (event_dropped names the kind): what they would have changed is read
+// again, as rex-ox does
+static void event_on_dropped(const Json *payload)
+{
+    const char *kind = json_get_str(payload, "event_type", "");
+    const char *session_id = json_get_str(payload, "session_id", "");
+    bool here = app.session_id[0] && !strcmp(session_id, app.session_id);
+    if (!strcmp(kind, "keymap_changed"))
+    {
+        keymap_on_changed(NULL);
+    }
+    else if (!strcmp(kind, "session_created") || !strcmp(kind, "session_destroyed") || !strcmp(kind, "session_moved"))
+    {
+        picker_refresh("sessions");
+        if (app.session_id[0])
+        {
+            view_request(); // (this one may be the one destroyed)
+        }
+    }
+    else if (here && !strcmp(kind, "block_event"))
+    {
+        const char *block_id = json_get_str(payload, "block_id", "");
+        const char *name = json_get_str(payload, "block_event_name", "");
+        if (*block_id && (!strcmp(name, "process_changed") || !strcmp(name, "title_changed")))
+        {
+            pane_block_method_with(block_id, "process", "{}", title_on_process, block_id, strlen(block_id) + 1);
+            pane_block_method_with(block_id, "title", "{}", title_on_reply, block_id, strlen(block_id) + 1);
+        }
+        else if (!strcmp(name, "ports_changed"))
+        {
+            picker_refresh("ports");
+        }
+    }
+    else if (here)
+    { // (the layout, its tabs' names, the session's name)
+        view_request();
+        picker_refresh("sessions");
+    }
+}
+
 static void event_on_rex(void *context, const Json *ev)
 {
     (void)context;
@@ -88,6 +146,7 @@ static void event_on_rex(void *context, const Json *ev)
     if (!strcmp(type, "session_destroyed"))
     {
         activity_forget_session(json_get_str(pl, "session_id", ""));
+        picker_refresh("sessions");
         if (!strcmp(json_get_str(pl, "session_id", ""), app.session_id))
         {
             session_gone();
@@ -99,7 +158,27 @@ static void event_on_rex(void *context, const Json *ev)
         keymap_on_changed(json_get_str(pl, "hash", NULL));
         return;
     }
-    if (!strncmp(type, "client_", 7) && strcmp(type, "client_joined") && strcmp(type, "client_left"))
+    if (!strcmp(type, "client_joined") || !strcmp(type, "client_changed"))
+    {
+        clients_note(json_get(pl, "client"));
+        return;
+    }
+    if (!strcmp(type, "client_left"))
+    {
+        clients_forget(json_get_str(pl, "client_id", ""));
+        return;
+    }
+    if (!strcmp(type, "event_dropped"))
+    {
+        event_on_dropped(pl);
+        return;
+    }
+    if (!strcmp(type, "session_created") || !strcmp(type, "session_moved"))
+    {
+        picker_refresh("sessions");
+        return;
+    }
+    if (!strncmp(type, "client_", 7))
     {
         Buffer b = {0};
         json_write(&b, ev);
@@ -121,6 +200,11 @@ static void event_on_rex(void *context, const Json *ev)
         action_on_perform(pl);
         return;
     }
+    if (!strcmp(type, "client_call_requested"))
+    {
+        event_decline_call(pl);
+        return;
+    }
     if (strcmp(type, "session_event") != 0)
     {
         return;
@@ -133,13 +217,22 @@ static void event_on_rex(void *context, const Json *ev)
         activity_event(json_get_str(pl, "session_id", ""), json_get_str(ep, "block_id", ""),
                        json_get_str(ep, "name", ""), json_get(ep, "payload"));
     }
+    if (!strcmp(et, "session_label_changed"))
+    {
+        picker_refresh("sessions");
+    }
     if (strcmp(json_get_str(pl, "session_id", ""), app.session_id) != 0)
     {
         return;
     }
-    if (!strcmp(et, "session_view_changed"))
-    {
+    if (!strcmp(et, "session_view_changed") || !strcmp(et, "session_label_changed"))
+    { // (the view has the session's name: the bar shows it)
         view_request();
+    }
+    else if (!strcmp(et, "client_connected") || !strcmp(et, "client_disconnected"))
+    { // another client attached to this session, or left it
+        clients_on_session(json_get_str(ep, "client_id", ""), !strcmp(et, "client_connected"),
+                           json_get(ep, "principal"));
     }
     else if (!strcmp(et, "session_destroyed"))
     {
@@ -160,6 +253,10 @@ static void event_on_rex(void *context, const Json *ev)
         else if (!strcmp(name, "clipboard_written"))
         { // a program copied text (OSC 52)
             clipboard_on_written(json_get_str(ep, "block_id", ""), json_get(ep, "payload"));
+        }
+        else if (!strcmp(name, "ports_changed"))
+        { // (an open :ports shows them)
+            picker_refresh("ports");
         }
         else if (!strcmp(name, "title_changed"))
         { // the program set its title

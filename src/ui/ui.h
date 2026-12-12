@@ -28,6 +28,8 @@ static void notify_failure(const char *prefix);
 static void prompt_open(const char *label, const char *initial, bool confirm, PromptDone done, const void *context,
                         u64 context_size);
 static void ui_pick_session(void);
+static s32 ui_select_with(const char **items, s32 n, const PickerOptions *picker_options, SelectDone done,
+                          const void *context, u64 context_size);
 static s32 ui_select(const char **items, s32 n, const char *prompt, SelectDone done, const void *context,
                      u64 context_size);
 static s32 ui_pick_text(const char *text, u64 len, const PickerOptions *o, PickDone done, const void *context,

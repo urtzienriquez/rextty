@@ -393,3 +393,12 @@ static void normal_run(s32 cmd, s32 count, u32 ch)
     normal_run_command(cmd, count, ch);
     tutor_note_normal(normal_commands[cmd].name);
 }
+
+static void normal_run_named(const char *name)
+{
+    s32 cmd = normal_command_by_name(name);
+    if (cmd >= 0 && normal_active())
+    {
+        normal_run(cmd, 1, 0);
+    }
+}

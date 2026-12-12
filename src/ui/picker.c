@@ -469,6 +469,7 @@ static s32 picker_start(const char *const *items, const char *const *descs, s32 
     snprintf(app.pick.prompt, sizeof app.pick.prompt, "%s", o && o->prompt ? o->prompt : "> ");
     snprintf(app.pick.hint, sizeof app.pick.hint, "%s", o && o->hint ? o->hint : "");
     snprintf(app.pick.keys, sizeof app.pick.keys, "%s", o && o->keys ? o->keys : "");
+    snprintf(app.pick.refresh, sizeof app.pick.refresh, "%s", o && o->refresh ? o->refresh : "");
     app.pick.keep_order = o && o->keep_order;
     app.pick.input = o && (o->input || o->confirm);
     app.pick.confirm = o && o->confirm;
@@ -562,6 +563,32 @@ static void picker_close(void)
     }
 }
 
+static void picker_refresh(const char *command)
+{
+    if (!app.pick.on || strcmp(app.pick.refresh, command) != 0)
+    {
+        return;
+    }
+    ArenaTemp scratch = scratch_begin(NULL);
+    char *query = arena_push(scratch.arena, app.pick.query.len + 1);
+    memcpy(query, app.pick.query.p, app.pick.query.len);
+    u64 query_size = app.pick.query.len;
+    s32 chosen = app.pick.sel;
+    picker_close(); // (first: its callback frees what the list it made points to)
+    clear_error();
+    if (command_run(command))
+    {
+        LOG("%s: %s", command, error_message());
+        clear_error();
+    }
+    else if (app.pick.on && !strcmp(app.pick.refresh, command))
+    {
+        picker_text(query, query_size);
+        app.pick.sel = MAX(0, MIN(chosen, app.pick.match_count - 1));
+    }
+    scratch_end(scratch);
+}
+
 // ---------------------------------------------------------------------------
 // editing
 
@@ -643,12 +670,17 @@ static void picker_set_text(const char *s)
 // "ctrl-x" for an extra key the caller asked for, else NULL
 static const char *picker_extra_key(Key k)
 {
-    if (!app.pick.keys[0] || k.cp <= 0 || k.cp >= 128 || !(k.mods & (MOD_CTRL | MOD_ALT)))
+    bool tab = k.cp == KEY_TAB && !k.mods; // ("tab": a list's key to mark items, as fzf's)
+    if (!app.pick.keys[0] || k.cp <= 0 || k.cp >= 128 || (!tab && !(k.mods & (MOD_CTRL | MOD_ALT))))
     {
         return NULL;
     }
     static char name[32];
     snprintf(name, sizeof name, "%s-%c", k.mods & MOD_CTRL ? "ctrl" : "alt", tolower(k.cp));
+    if (tab)
+    {
+        snprintf(name, sizeof name, "tab");
+    }
     const char *p = app.pick.keys;
     u64 n = strlen(name);
     while (*p)

@@ -195,6 +195,7 @@ static void ui_pick_session(void)
                        .hint = "enter switch or create · ctrl-x close · ctrl-r rename",
                        .keys = "ctrl-x,ctrl-r",
                        .keep_order = false,
+                       .refresh = "sessions",
                        .arena = arena};
     picker_open(items, l.n, &o, ui_on_session_picked, &l, sizeof l);
     scratch_end(scratch);
@@ -215,8 +216,9 @@ static void ui_on_selected(void *context, s32 idx, const char *query, const char
     c->done(c->context, query ? idx : -1, query);
 }
 
-static s32 ui_select(const char **items, s32 n, const char *prompt, SelectDone done, const void *context,
-                     u64 context_size)
+// a list in the minibuffer, with the options given (prompt, keys, refresh)
+static s32 ui_select_with(const char **items, s32 n, const PickerOptions *picker_options, SelectDone done,
+                          const void *context, u64 context_size)
 {
     SelectContext c = {.done = done};
     if (context_size > sizeof c.context)
@@ -228,8 +230,14 @@ static s32 ui_select(const char **items, s32 n, const char *prompt, SelectDone d
     {
         memcpy(c.context, context, context_size);
     }
+    return picker_open(items, n, picker_options, ui_on_selected, &c, sizeof c);
+}
+
+static s32 ui_select(const char **items, s32 n, const char *prompt, SelectDone done, const void *context,
+                     u64 context_size)
+{
     PickerOptions o = {.prompt = prompt && *prompt ? prompt : "> "};
-    return picker_open(items, n, &o, ui_on_selected, &c, sizeof c);
+    return ui_select_with(items, n, &o, done, context, context_size);
 }
 
 // a list of lines (one choice each) in the minibuffer

@@ -32,6 +32,7 @@
 #include "client/colors.c"
 #include "client/themes.c"
 #include "client/servers.c"
+#include "client/clients.c"
 #include "client/links.c"
 #include "client/clipboard.c"
 #include "client/shells.c"

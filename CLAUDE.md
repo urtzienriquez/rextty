@@ -107,7 +107,7 @@ here. When a rule and the code disagree, fix the code or, if the rule is wrong, 
 | `src/rex/` | the Rex server: `address` (where it is: a socket, HTTPS, HTTP, ssh), `websocket` (over a socket, TCP or TLS), `rex` (the control connection: requests, replies, events), `keymap` (the keymap Rex resolves), `key_spelling` |
 | `src/input/` | `keys`: decoding what the host sends, key notation (`<C-x>`) |
 | `src/terminal/` | `pane` (a pane's libghostty mirror and data stream), `screen` (the grid and flushing it), `images` |
-| `src/client/` | the attached client: `app` (its state), `panes`, `pane_input`, `view` (layout), `sessions`, `events`, `keyboard`, `mouse`, `draw` (bar, borders, title), `messages`, `compose`, `startup`, `colors`, `themes` (the theme shown, light and dark, `:themes`), `links` (opening links: `:open`, `gx`, `rex open`), `servers` (which server: `-S`, the host list, `:servers`), `clipboard` (programs' copies, OSC 52), `shells` (the shell a pane runs, rextty's bash integration, where a new shell starts), `run` (start and the tick) |
+| `src/client/` | the attached client: `app` (its state), `panes`, `pane_input`, `view` (layout), `sessions`, `events`, `keyboard`, `mouse`, `draw` (bar, borders, title), `messages`, `compose`, `startup`, `colors`, `themes` (the theme shown, light and dark, `:themes`), `links` (opening links: `:open`, `gx`, `rex open`), `servers` (which server: `-S`, the host list, `:servers`), `clients` (the server's other clients: `:clients`, attaching and leaving), `clipboard` (programs' copies, OSC 52), `shells` (the shell a pane runs, rextty's bash integration, where a new shell starts), `run` (start and the tick) |
 | `src/modes/` | `modes` (TERMINAL and NORMAL, the clue box), `normal*` (NORMAL's text: its commands, text, search, motions, running, keys, drawing) |
 | `src/commands/` | `options`, `commands` (session, tab and rextty commands), `command_line` (the `:` table and completion), `actions`, `lua` (the state, autocmds), `lua_api` (the `rextty` module), `lua_complete`, `paneplugin` (panetypes and a pane's own keys), `async` (Lua's timers and programs) |
 | `src/ui/` | `picker` (the minibuffer: lists, prompts, completion, history), `ui` (messages, prompts, choosing a session) |
@@ -186,10 +186,10 @@ rextty is used like Neovim: modes, a `:` command line, `rextty.*` in Lua, option
 `rextty.opt`. Every surface uses the same objects and verbs, so that knowing one command
 tells you the others.
 
-- **Objects**: `session`, `tab`, `pane`, `float`, `font`, `theme`, `color`, `server`, `mode`. (A Rex "tab" is
+- **Objects**: `session`, `tab`, `pane`, `float`, `font`, `theme`, `color`, `server`, `client`, `mode`. (A Rex "tab" is
   a tab everywhere; the word "window" is not used.)
 - **Verbs**: `new close only next previous rename move split focus navigate resize swap zoom
-  balance send save restore delete increase decrease reset mute unread`.
+  balance send save restore delete increase decrease reset mute unread clear raise lower`.
 - **Arguments**: directions `left down up right`; neighbours `next previous` (`+` and `-`
   too); a number counts from `rextty.opt.tab_base_index`. A missing name asks for it in the
   minibuffer (with completion) or uses the current one.
@@ -201,7 +201,7 @@ A command is its object and verb fused, lowercase, as in Neovim (`:tabnew`, `:ta
 `:sessionnew`, `:sessionclose`, `:tabrename`, `:panesplit`, `:panefocus`, `:floatnew`. A
 command that only acts on rextty itself is one word (`:detach`, `:redraw`, `:reload`,
 `:undo`, `:normal`, `:echo`, `:open`, `:lua`, `:action`, `:help`, `:tutor`). A command that lists things to choose from is the
-plural noun (`:keys`, `:commands`, `:sessions`, `:servers`, `:resumes`, `:floats`, `:panes`, `:ports`), or the noun where
+plural noun (`:keys`, `:commands`, `:sessions`, `:servers`, `:clients`, `:resumes`, `:floats`, `:panes`, `:ports`), or the noun where
 it has no plural (`:activity`). A command with an object and no verb takes the thing's name
 (`:session NAME`). Every command has a one-line help, `ARGS what it does`, shown by
 `:commands` and completion. `:` runs commands only, as Neovim's runs Ex commands: an action
@@ -249,7 +249,7 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
   takes a target, as Neovim's API takes a buffer (0: the current one).
 - Data, as Neovim's `nvim_list_bufs` and `getbufinfo`: a `list` lists every one, in every session,
   and options narrow it (`rextty.tab.list({ session = 0 })`, `rextty.pane.list({ tab = 0 })`);
-  `rextty.session.list()`, `rextty.session.current()`, `rextty.server.list()`, `rextty.server.current()`, `rextty.pane.get(target)`, `rextty.pane.current()`.
+  `rextty.session.list()`, `rextty.session.current()`, `rextty.server.list()`, `rextty.server.current()`, `rextty.client.list()`, `rextty.pane.get(target)`, `rextty.pane.current()`.
   `:panes` is the same list for a person (`:ls`), with Neovim-like marks.
 - Terminals, as Neovim's channels: `rextty.pane.send(text, { pane, keys, submit })` (keys in Neovim's
   notation; submit: paste then Enter, Rex's `input` method), `rextty.pane.text(target, opts)` (Rex's
@@ -263,8 +263,8 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
   allowed. A table option (`theme = {dark = …, light = …}`) is assigned whole.
 - Events (`rextty.autocmd`): `attached`, `session_changed`, `tab_changed`, `pane_changed`,
   `panetype`, `theme_changed`, `mode_changed`, `pane_opened`, `pane_closed`, `command_finished`,
-  `pane_exited`, `bell`. The callback gets one table, as Neovim's: `event`, `session`, and what the
-  event is about (`tab`, `pane`, `panetype`, `theme`, `mode`, `exit_code`). An event found where Lua
+  `pane_exited`, `bell`, `client_attached`, `client_detached`. The callback gets one table, as Neovim's: `event`, `session`, and what the
+  event is about (`tab`, `pane`, `panetype`, `theme`, `mode`, `exit_code`, `client`). An event found where Lua
   can't run (a pane's output being read) is queued for `app_tick` (`config_emit_later`).
 - Keymap modes are Neovim's letters or names: `n`/`normal`, `t`/`terminal`, `v`/`x`/`visual`,
   `o` (after an operator), `""` for every mode, a Rex mode's name, or a list `{"n", "t"}`.

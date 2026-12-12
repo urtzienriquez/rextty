@@ -157,6 +157,11 @@ The events:
   pane_exited       a pane's program ended (`pane`,             *pane_exited*
                     `exit_code`), in any session
   bell              a program rang the bell (`pane`), in any session   *bell*
+  client_attached   another client attached to this session  *client_attached*
+                    (`client`: its id; |:clients|); not the `rex`
+                    command, which attaches for a moment
+  client_detached   another client left this session         *client_detached*
+                    (`client`)
 
 ==============================================================================
 6. Actions                                                        *lua-action*
@@ -185,6 +190,17 @@ rextty.server.list()                                    *rextty.server.list()*
         `{ name, address, local, current }` (|remote|).
 rextty.server.current()                              *rextty.server.current()*
         The server attached to: `{ name, address, local }`.
+rextty.client.list([{opts}])                            *rextty.client.list()*
+        The server's clients, as |:clients|: `{ id, name, version, kind,
+        platform, label, user, transport, address, connected_at, lost,
+        current, sessions }` (`name`: the program, `user`: who Rex says it
+        is, `lost`: its connection dropped, `current`: this rextty,
+        `sessions`: the ids of those it is attached to). `opts.session` keeps
+        one session's (a session's |pane-target|, `0` this one). >
+            for _, c in ipairs(rextty.client.list({ session = 0 })) do
+              print(c.name, c.user)
+            end
+<
 rextty.tab.list([{opts}])                                  *rextty.tab.list()*
         Every tab of every session: `{ id, name, index, active, session }`
         (`active`: the tab its session shows). `opts.session` keeps one

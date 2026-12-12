@@ -320,7 +320,7 @@ static s32 command_tutor(Args *a)
                   ratio);
     help_reader_command(&b, help_reader_next(reader), path, TUTOR_LABEL);
     buffer_append_text(&b, "},\"after\":{\"block\":");
-    shell_block(&b, NULL);
+    shell_block(&b, NULL, NULL);
     buffer_append_text(&b, "}}}}]}");
     Json *r = rex_call_sync(&app.rex, "session.create", (char *)b.p, 10000);
     buffer_free(&b);

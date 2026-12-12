@@ -21,7 +21,7 @@ typedef struct
 {
     const char *prompt; // "session "
     const char *hint;   // a short help, shown dim on the right
-    const char *keys;   // extra keys that end it, e.g. "ctrl-x,ctrl-r" (passed as key)
+    const char *keys;   // extra keys that end it, e.g. "ctrl-x,ctrl-r" or "tab" (passed as key)
     bool keep_order;    // filter only: don't sort by how well they match
     // a line of text instead of a choice (done gets idx -1 and the text)
     bool input;
@@ -32,12 +32,14 @@ typedef struct
     void (*moved)(void *context, s32 idx);            // a list: another item is chosen, by a move or by typing
     s32 selected;                                     // a list in keep_order: the item chosen at the start
     const char *history;                              // up/down go through earlier lines with this name
+    const char *refresh; // a list: the command that makes it, run again when Rex says it changed (picker_refresh)
     Arena *arena; // the minibuffer's from now on: released when it ends, after done (the context may point into it)
 } PickerOptions;
 typedef struct
 {
     bool on, dirty;
     char prompt[96], hint[200], keys[96];
+    char refresh[32]; // PickerOptions.refresh
     bool keep_order, input, confirm;
     CompleteFn complete;
     void (*changed)(void *context, const char *text);
@@ -75,6 +77,8 @@ static s32 picker_open_desc(const char *const *items, const char *const *descs, 
 static s32 picker_open(const char *const *items, s32 n, const PickerOptions *o, PickDone done, const void *context,
                        u64 context_size);
 static void picker_close(void);
+// the open list, if the command named made it, made again (what it lists changed), with what was typed kept
+static void picker_refresh(const char *command);
 static void picker_text(const char *s, u64 n);
 static void picker_key(Key k);
 // the minibuffer's first row (the screen's height when closed)

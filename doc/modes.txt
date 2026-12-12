@@ -42,6 +42,13 @@ i  a  I  A          From NORMAL mode: TERMINAL mode. All four do the same: the
 <                   (<C-[> needs the kitty keyboard protocol, as in Ghostty,
                     to tell it from <Esc>.)
 
+                                                           *<C-\><C-v>*
+<C-\><C-v>          In either mode: the next key goes to the program as it
+                    is, whatever rextty binds it to (|:panesend|), as Vim's
+                    <C-v>. For a rextty inside this one: <C-\><C-v><C-\>
+                    then <C-n> takes the inner one to NORMAL mode, and
+                    <C-\><C-v><M-h> gives it <M-h>.
+
                                                                     *:mode*
 :mode normal|terminal
                     Change the mode.

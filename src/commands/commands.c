@@ -6,6 +6,18 @@ static const char *command_arg(Args *a, s32 i)
     return i < a->argc ? a->argv[i] : NULL;
 }
 
+// the command line's text after its first words (a program to run after a direction), "" when nothing follows
+static const char *command_text_after(Args *a, s32 words)
+{
+    const char *text = a->rest ? a->rest : "";
+    for (s32 i = 0; i < words; i++)
+    {
+        text += strspn(text, " \t");
+        text += strcspn(text, " \t");
+    }
+    return text + strspn(text, " \t");
+}
+
 static s32 command_detach(Args *a)
 {
     snprintf(app.exit_msg, sizeof app.exit_msg, "detached from %s", app.session_label);
@@ -243,7 +255,7 @@ static s32 command_tabnew(Args *a)
     {
         json_kv(&b, "window_label", a->rest);
     }
-    shell_new("session.new_window", (char *)b.p);
+    shell_new("session.new_window", (char *)b.p, NULL);
     buffer_free(&b);
     return 0;
 }
@@ -407,7 +419,7 @@ static s32 command_panesplit(Args *a)
     {
         buffer_append_text(&b, "\"window_id\":"), json_quote_str(&b, app.active_tab);
     }
-    shell_new("session.new_split", (char *)b.p);
+    shell_new("session.new_split", (char *)b.p, command_text_after(a, 1));
     buffer_free(&b);
     return 0;
 }
@@ -532,8 +544,14 @@ static s32 command_paneonly(Args *a)
 // :panesend TEXT, its keys in Neovim's notation: ":panesend make<CR>"
 static s32 command_panesend(Args *a)
 {
-    if (!a->rest || !app.focused[0])
+    if (!app.focused[0])
     {
+        return 0;
+    }
+    if (!a->rest)
+    { // the next key goes to the program as it is, as Vim's ctrl-v (a rextty in this one gets its own keys)
+        app.send_next_key = true;
+        notify(false, "the next key goes to the pane");
         return 0;
     }
     return pane_input_send_text(app.session_id, app.focused, a->rest, strlen(a->rest), (PaneSendOptions){.keys = true});

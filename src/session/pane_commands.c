@@ -99,7 +99,7 @@ static void choice_add(const char *id, const char *line)
         arena_copy_text(choice.arena, line);
 }
 
-static s32 choice_open(const char *prompt, SelectDone done)
+static s32 choice_open(const char *prompt, SelectDone done, const char *refresh)
 {
     if (!choice.count)
     {
@@ -107,7 +107,8 @@ static s32 choice_open(const char *prompt, SelectDone done)
         fail("nothing to choose");
         return -1;
     }
-    if (ui_select((const char **)choice.lines, choice.count, prompt, done, NULL, 0))
+    PickerOptions picker_options = {.prompt = prompt, .refresh = refresh};
+    if (ui_select_with((const char **)choice.lines, choice.count, &picker_options, done, NULL, 0))
     {
         choice_free();
         return -1;
@@ -161,7 +162,7 @@ static s32 command_panetotab(Args *a)
         fail("panetotab: no other tab");
         return -1;
     }
-    return choice_open("move the pane to tab ", pane_on_pick_tab);
+    return choice_open("move the pane to tab ", pane_on_pick_tab, NULL);
 }
 
 static s32 command_tabmove(Args *a)
@@ -271,7 +272,7 @@ static s32 command_tabtosession(Args *a)
                 choice_add(v[i].id, v[i].label);
             }
         }
-        choice_open("move the tab to session ", pane_on_pick_session);
+        choice_open("move the tab to session ", pane_on_pick_session, NULL);
     }
     scratch_end(scratch);
     return 0;
@@ -316,8 +317,109 @@ static s32 command_panefloat(Args *a)
 
 static s32 command_floatnew(Args *a)
 {
-    shell_new("session.new_layer", "\"bounds\":[0.1,0.08,0.8,0.84],\"focus\":true");
+    shell_new("session.new_layer", "\"bounds\":[0.1,0.08,0.8,0.84],\"focus\":true", a->rest);
     return 0;
+}
+
+// the floating layer of the focused pane, or NULL (and fail, naming the command)
+static const Json *float_focused(const char *command)
+{
+    const Json *layer = app.focused[0] ? view_layer_of(app.focused) : NULL;
+    if (!layer || strcmp(json_get_str(layer, "kind", ""), "floating") != 0)
+    {
+        fail("%s: the pane isn't floating (:floats lists the floats)", command);
+        return NULL;
+    }
+    return layer;
+}
+
+// a float's place and size, as fractions of the tab's: x, y, w, h
+static void float_bounds(const Json *layer, f64 bounds[4])
+{
+    const Json *b = json_get(layer, "bounds");
+    bounds[0] = 0.1, bounds[1] = 0.1, bounds[2] = 0.8, bounds[3] = 0.8;
+    if (b && b->type == J_ARR && json_len(b) == 4)
+    {
+        s32 i = 0;
+        for (const Json *c = b->child; c; c = c->next)
+        {
+            bounds[i++] = c->n;
+        }
+    }
+}
+
+// a float moved (move) or its right and bottom edges (resize) by cells in the direction the arguments name
+static s32 float_change(Args *a, bool resize)
+{
+    const char *command = resize ? "floatresize" : "floatmove";
+    const Json *layer = float_focused(command);
+    s32 direction = layer ? command_direction_arg(a) : -1;
+    if (direction < 0)
+    {
+        return -1;
+    }
+    s64 cells = command_arg(a, 2) ? strtol(command_arg(a, 2), NULL, 10) : app.opt.pane_resize_step;
+    cells = cells > 0 ? MIN(cells, 10000) : app.opt.pane_resize_step;
+    static const s32 dx[] = {-1, 0, 0, 1}, dy[] = {0, 1, -1, 0};
+    f64 bounds[4];
+    float_bounds(layer, bounds);
+    f64 step_x = (f64)(dx[direction] * cells) / MAX(app.cols, 1),
+        step_y = (f64)(dy[direction] * cells) / MAX(app.height, 1);
+    if (resize)
+    { // (as small as a float is drawn: 4 by 3 cells, its frame and a cell)
+        bounds[2] = MAX(bounds[2] + step_x, 4.0 / MAX(app.cols, 1));
+        bounds[3] = MAX(bounds[3] + step_y, 3.0 / MAX(app.height, 1));
+        bounds[2] = MIN(bounds[2], 1 - bounds[0]), bounds[3] = MIN(bounds[3], 1 - bounds[1]);
+    }
+    else
+    { // (Rex wants it inside the tab)
+        bounds[0] = MAX(0, MIN(bounds[0] + step_x, 1 - bounds[2]));
+        bounds[1] = MAX(0, MIN(bounds[1] + step_y, 1 - bounds[3]));
+    }
+    char extra[256];
+    snprintf(extra, sizeof extra, "\"layer_id\":\"%s\",\"bounds\":[%.5f,%.5f,%.5f,%.5f]",
+             json_get_str(layer, "layer_id", ""), bounds[0], bounds[1], bounds[2], bounds[3]);
+    session_call("session.resize_layer", extra);
+    return 0;
+}
+
+static s32 command_floatmove(Args *a)
+{
+    return float_change(a, false);
+}
+
+static s32 command_floatresize(Args *a)
+{
+    return float_change(a, true);
+}
+
+// the focused float, in front of the others or behind them (method), or closed
+static s32 float_layer_call(const char *command, const char *method)
+{
+    const Json *layer = float_focused(command);
+    if (!layer)
+    {
+        return -1;
+    }
+    char extra[160];
+    snprintf(extra, sizeof extra, "\"layer_id\":\"%s\"", json_get_str(layer, "layer_id", ""));
+    session_call(method, extra);
+    return 0;
+}
+
+static s32 command_floatraise(Args *a)
+{
+    return float_layer_call("floatraise", "session.raise_layer");
+}
+
+static s32 command_floatlower(Args *a)
+{
+    return float_layer_call("floatlower", "session.lower_layer");
+}
+
+static s32 command_floatclose(Args *a)
+{
+    return float_layer_call("floatclose", "session.close_layer");
 }
 
 // the panes of the active tab that stay visible without the layer skip (NULL: with every layer shown)
@@ -614,7 +716,7 @@ static s32 command_panes(Args *a)
         choice_add(id, line);
     }
     scratch_end(scratch);
-    return choice_open("go to pane ", panes_on_pick);
+    return choice_open("go to pane ", panes_on_pick, NULL);
 }
 
 // :pane TARGET, Neovim's :buffer: go to the pane, in any session
@@ -725,7 +827,49 @@ static s32 command_ports(Args *a)
                                                               : "nothing listens on a port in this tab's panes");
         return 0;
     }
-    return choice_open("open port ", ports_on_pick);
+    return choice_open("open port ", ports_on_pick, "ports");
+}
+
+// ---------------------------------------------------------------------------
+// clear and reset: Rex's terminal methods, on the focused pane or the one a target names
+
+static s32 pane_terminal_call(Args *a, const char *command, const char *method)
+{
+    PaneInfo info = {0};
+    if (a->rest && *a->rest)
+    {
+        if (target_pane(a->rest, &info))
+        {
+            return -1;
+        }
+    }
+    else if (app.focused[0])
+    {
+        copy_text(info.session_id, sizeof info.session_id, app.session_id);
+        copy_text(info.block_id, sizeof info.block_id, app.focused);
+    }
+    else
+    {
+        return 0;
+    }
+    Json *reply = pane_block_method_sync(info.session_id, info.block_id, method, "{}", 3000);
+    if (!reply)
+    {
+        prefix_error("%s: ", command);
+        return -1;
+    }
+    json_free(reply);
+    return 0;
+}
+
+static s32 command_paneclear(Args *a)
+{
+    return pane_terminal_call(a, "paneclear", "clear");
+}
+
+static s32 command_panereset(Args *a)
+{
+    return pane_terminal_call(a, "panereset", "reset");
 }
 
 // ---------------------------------------------------------------------------
@@ -809,13 +953,27 @@ static s32 command_panescroll(Args *a)
     {
         pane_scroll_focused(1000000000);
     }
+    else if (!strcmp(w, "prompt"))
+    { // NORMAL mode, at the shell's prompt before or after ([[ and ]])
+        const char *which = a->argc > 2 ? a->argv[2] : "";
+        if (strcmp(which, "next") != 0 && strcmp(which, "previous") != 0)
+        {
+            fail("panescroll: prompt next or prompt previous");
+            return -1;
+        }
+        if (app.mode != MODE_NORMAL)
+        {
+            mode_set(MODE_NORMAL);
+        }
+        normal_run_named(!strcmp(which, "next") ? "next-prompt" : "previous-prompt");
+    }
     else if (*w)
     {
         pane_scroll_focused(atoi(w));
     }
     else
     {
-        fail("panescroll: N, pageup, pagedown, top or bottom");
+        fail("panescroll: N, pageup, pagedown, top, bottom or prompt");
         return -1;
     }
     return 0;

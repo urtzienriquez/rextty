@@ -6,12 +6,18 @@ static s32 command_paneswap(Args *a);
 static void choice_free(void);
 static void choice_begin(void);
 static void choice_add(const char *id, const char *line);
-static s32 choice_open(const char *prompt, SelectDone done);
+// refresh: the command that makes the list (PickerOptions.refresh), or NULL
+static s32 choice_open(const char *prompt, SelectDone done, const char *refresh);
 static s32 command_panetotab(Args *a);
 static s32 command_tabmove(Args *a);
 static s32 command_tabtosession(Args *a);
 static s32 command_panefloat(Args *a);
 static s32 command_floatnew(Args *a);
+static s32 command_floatmove(Args *a);
+static s32 command_floatresize(Args *a);
+static s32 command_floatraise(Args *a);
+static s32 command_floatlower(Args *a);
+static s32 command_floatclose(Args *a);
 // the focused float minimized, or the minimized ones back; "all": every float minimized
 static s32 command_floatminimize(Args *a);
 // the tab's floats, to bring one back (enter) or minimize it (ctrl-x)
@@ -23,6 +29,9 @@ static s32 command_pane(Args *a);
 static s32 command_panerename(Args *a);
 // the ports the tab's programs listen on, to open one in the browser
 static s32 command_ports(Args *a);
+// Rex's clear and reset of the focused pane's terminal (or of the pane a target names)
+static s32 command_paneclear(Args *a);
+static s32 command_panereset(Args *a);
 static s32 command_panebalance(Args *a);
 static s32 command_panescroll(Args *a);
 

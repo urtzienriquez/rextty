@@ -8,8 +8,9 @@ static void shell_bash_integration_file(void);
 static void shell_launch(Buffer *b, char *argv0, u64 n);
 // a new shell's options (after a comma)
 static void shell_options(Buffer *b, bool comma);
-static void shell_block(Buffer *b, const char *cwd);
-// a new tab or split (method) with a shell, in the focused pane's directory
-static void shell_new(const char *method, const char *extra);
+// program: a command line to run in place of the shell (NULL: the shell)
+static void shell_block(Buffer *b, const char *cwd, const char *program);
+// a new tab, split or float (method) with a shell (or program), in the focused pane's directory
+static void shell_new(const char *method, const char *extra, const char *program);
 
 #endif

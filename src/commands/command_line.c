@@ -53,16 +53,21 @@ static s32 command_normal(Args *a)
 static s32 command_search(Args *a)
 {
     const char *which = command_arg(a, 1);
-    if (which && strcmp(which, "backward") != 0 && strcmp(which, "forward") != 0)
+    bool again = which && (!strcmp(which, "next") || !strcmp(which, "previous"));
+    if (which && !again && strcmp(which, "backward") != 0 && strcmp(which, "forward") != 0)
     {
-        fail("search: forward or backward");
+        fail("search: forward, backward, next or previous");
         return -1;
     }
     if (app.mode != MODE_NORMAL)
     {
         mode_set(MODE_NORMAL); // (not when in it: NORMAL again is Esc, which could leave it or drop the selection)
     }
-    if (normal_active())
+    if (normal_active() && again)
+    { // the next match of the last search, or the one before (n and N)
+        normal_run_named(!strcmp(which, "next") ? "search-next" : "search-previous");
+    }
+    else if (normal_active())
     {
         normal_search_start(which && !strcmp(which, "backward"));
     }
@@ -98,7 +103,12 @@ static s32 command_lua(Args *a)
 
 static s32 command_echo(Args *a)
 {
-    notify(false, "%s", a->rest ? a->rest : "");
+    if (!a->rest)
+    { // (nothing: the message shown goes, as Neovim's :echo clears it)
+        app.message[0] = 0, app.message_agent = 0, app.bar_dirty = true;
+        return 0;
+    }
+    notify(false, "%s", a->rest);
     return 0;
 }
 
@@ -232,7 +242,7 @@ static const Command commands[] = {
     {"redraw",          command_redraw,          NULL,                                 "draw the screen again"},
     {"reload",          command_reload,          NULL,                                 "run init.lua again (Rex's too)"},
     {"lua",             command_lua,             NULL,                                 "CODE run Lua"},
-    {"echo",            command_echo,            NULL,                                 "TEXT show a message"},
+    {"echo",            command_echo,            NULL,                                 "[TEXT] show a message (none: clear the one shown)"},
     {"open",            command_open,            NULL,                                 "URL open a link (or a file) in the desktop's app for it"},
     {"help",            command_help,            "@help",                              "[TOPIC] the help for a topic: a command (:tabnew), option ('leader'), key, Lua function"},
     {"tutor",           command_tutor,           "@lesson",                            "[LESSON] learn rextty by doing: lessons beside a shell, in a session of their own"},
@@ -243,11 +253,12 @@ static const Command commands[] = {
     {"mode",            command_mode,            "normal terminal",                    "normal|terminal NORMAL: rextty's keys and the pane's text; TERMINAL: keys go to the program"},
     {"set",             command_set,             "@option",                            "[NAME? NAME=VALUE NAME noNAME] show or set options, as Neovim's (none: list them)"},
     {"normal",          command_normal,          NULL,                                 "KEYS run keys as typed in NORMAL mode (<leader>ff, 3k), then back to the mode it was in"},
-    {"search",          command_search,          "backward forward",                   "[backward] search the pane's text (NORMAL mode)"},
+    {"search",          command_search,          "backward forward next previous",     "[backward|next|previous] search the pane's text (NORMAL mode); next, previous: the last search's next match, or the one before"},
     // lists to choose from
     {"keys",            command_keys,            NULL,                                 "the key bindings, and where each comes from"},
     {"commands",        command_commands,        NULL,                                 "the commands, with their keys (enter: type one)"},
     {"sessions",        command_sessions,        NULL,                                 "the sessions, to switch to one (ctrl-x closes it, ctrl-r renames it)"},
+    {"clients",         command_clients,         NULL,                                 "the Rex server's clients (other rextty, rex, apps, phones), to go to one's session"},
     {"servers",         command_servers,         NULL,                                 "this machine's Rex server and those of `rex hosts`, to attach to one"},
     {"normalcommands",  command_normalcommands,  NULL,                                 "what NORMAL mode's text keys can do"},
     {"activity",        command_activity,        NULL,                                 "what programs are doing, in every session"},
@@ -281,7 +292,7 @@ static const Command commands[] = {
     {"tabclose",        command_tabclose,        NULL,                                 "close this tab and its panes"},
     {"tabonly",         command_tabonly,         NULL,                                 "close every other tab"},
     // panes
-    {"panesplit",       command_panesplit,       "right left down up auto",            "[right|left|down|up|auto] split the pane"},
+    {"panesplit",       command_panesplit,       "right left down up auto",            "[right|left|down|up|auto] [PROGRAM] split the pane: a shell, or the program"},
     {"panefocus",       command_panefocus,       "left down up right next previous",   "left|down|up|right|next|previous focus another pane"},
     {"panenavigate",    command_panenavigate,    "left down up right",                 "left|down|up|right like panefocus, but Neovim's own windows first"},
     {"paneresize",      command_paneresize,      "left down up right",                 "left|down|up|right [N] move the pane's border"},
@@ -290,12 +301,19 @@ static const Command commands[] = {
     {"panezoom",        command_panezoom,        NULL,                                 "zoom the pane (again to undo)"},
     {"panebalance",     command_panebalance,     NULL,                                 "share the space evenly between the panes"},
     {"panefloat",       command_panefloat,       NULL,                                 "float the pane, or put a float back in the layout"},
-    {"panesend",        command_panesend,        NULL,                                 "TEXT type text into the pane, keys in Neovim's notation (make<CR>, <C-c>, <leader>)"},
-    {"panescroll",      command_panescroll,      "pageup pagedown top bottom",         "N|pageup|pagedown|top|bottom scroll the pane"},
+    {"panesend",        command_panesend,        NULL,                                 "[TEXT] type text into the pane, keys in Neovim's notation (make<CR>, <C-c>, <leader>); none: the next key you press, as it is"},
+    {"panescroll",      command_panescroll,      "pageup pagedown top bottom prompt",  "N|pageup|pagedown|top|bottom|prompt next|prompt previous scroll the pane (prompt: to the shell's prompt, in NORMAL mode)"},
+    {"paneclear",       command_paneclear,       "@pane",                              "[PANE] clear the pane's screen and scrollback, keeping the line typed (not while a full-screen program runs)"},
+    {"panereset",       command_panereset,       "@pane",                              "[PANE] reset the pane's terminal: its modes and colours as at the start, the screen cleared; the program keeps running"},
     {"paneclose",       command_paneclose,       NULL,                                 "close the pane"},
     {"paneonly",        command_paneonly,        NULL,                                 "close every other pane in the tab"},
     // floats
-    {"floatnew",        command_floatnew,        NULL,                                 "open a floating shell"},
+    {"floatnew",        command_floatnew,        NULL,                                 "[PROGRAM] open a floating shell, or the program"},
+    {"floatmove",       command_floatmove,       "left down up right",                 "left|down|up|right [N] move the float N cells"},
+    {"floatresize",     command_floatresize,     "left down up right",                 "left|down|up|right [N] move the float's right or bottom edge N cells"},
+    {"floatraise",      command_floatraise,      NULL,                                 "bring the float in front of the others"},
+    {"floatlower",      command_floatlower,      NULL,                                 "put the float behind the others"},
+    {"floatclose",      command_floatclose,      NULL,                                 "close the float and every pane in it"},
     {"floatminimize",   command_floatminimize,   "all",                                "[all] minimize the float (all: every float), or bring the floats back"},
     // the theme
     {"theme",           command_theme,           "@theme",                             "[NAME] show a theme, for dark and light (none: say which is shown)"},

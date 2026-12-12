@@ -88,6 +88,7 @@
 #include "commands/options.h"
 #include "client/themes.h" // (after commands.h: its commands take Args)
 #include "client/servers.h"
+#include "client/clients.h"
 #include "client/links.h"
 #include "client/clipboard.h"
 #include "commands/command_line.h"

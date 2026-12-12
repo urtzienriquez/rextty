@@ -46,6 +46,11 @@ static const ClientAction actions[] = {
     {"pane.minimize_all_floating",          "Minimize Floating Windows",               "Pane",    "floatminimize all",                 false},
     {"pane.view_activity",                  "View Activity…",                          "Pane",    "activity",                          false},
     {"pane.send_key",                       "Send Key",                                "Pane",    "panesend <{key}>",                  false},
+    {"client.find.open",                    "Find…",                                   "Pane",    "search",                            false},
+    {"client.find.next",                    "Find Next",                               "Pane",    "search next",                       true},
+    {"client.find.previous",                "Find Previous",                           "Pane",    "search previous",                   true},
+    {"client.prompt.previous",              "Jump to Previous Prompt",                 "Pane",    "panescroll prompt previous",        true},
+    {"client.prompt.next",                  "Jump to Next Prompt",                     "Pane",    "panescroll prompt next",            true},
     // tabs
     {"client.tab.new",                      "New Tab",                                 "Tab",     "tabnew",                            false},
     {"client.tab.close",                    "Close Tab",                               "Tab",     "tabclose",                          false},
@@ -60,10 +65,13 @@ static const ClientAction actions[] = {
     {"client.tab.move_to_next_session",     "Move Tab to Next Session",                "Tab",     "tabtosession next",                 false},
     {"client.tab.move_to_previous_session", "Move Tab to Previous Session",            "Tab",     "tabtosession previous",             false},
     {"client.tab.move_to_session",          "Move Tab to Session…",                    "Tab",     "tabtosession",                      false},
+    {"client.tab.mute",                     "Mute Tab",                                "Tab",     "tabmute",                           false},
+    {"client.tab.unread",                   "Mark as Unread",                          "Tab",     "tabunread",                         false},
     // the font
     {"client.font.increase",                "Zoom In",                                 "View",    "fontincrease",                      true},
     {"client.font.decrease",                "Zoom Out",                                "View",    "fontdecrease",                      true},
     {"client.font.reset",                   "Actual Size",                             "View",    "fontreset",                         true},
+    {"client.theme.change",                 "Change Theme…",                           "View",    "themes",                            false},
     // sessions
     {"session.new",                         "New Session",                             "Session", "sessionnew",                        false},
     {"session.switch",                      "Change Session…",                         "Session", "sessions",                          false},
@@ -73,6 +81,7 @@ static const ClientAction actions[] = {
     {"session.rename",                      "Rename Session",                          "Session", "sessionrename",                     false},
     {"session.close",                       "Close Session",                           "Session", "sessionclose",                      false},
     {"session.undo_close",                  "Undo Close",                              "Session", "undo",                              false},
+    {"client.undo_close",                   "Undo Close",                              "Session", "undo",                              false},
     {"session.save",                        "Save Session",                            "Session", "sessionsave",                       false},
     {"session.restore",                     "Restore Saved Session…",                  "Session", "sessionrestore",                    false},
     // history and scrolling
@@ -92,6 +101,8 @@ static const ClientAction actions[] = {
     {"client.palette.toggle",               "Command Palette…",                        "App",     "commands",                          false},
     {"client.config.reload",                "Reload Config",                           "App",     "reload",                            false},
     {"client.url.open",                     "Open URL or File",                        "App",     "open {url}",                        false},
+    {"client.help",                         "Help",                                    "App",     "help",                              false},
+    {"client.notice.dismiss",               "Dismiss Notice",                          "App",     "echo",                              false},
     // what rextty's own bindings run: a command line, the command line opened, a Lua function
     {"rextty.cmdline",                      "Command Line",                            "App",     NULL,                                false},
     {"rextty.cmd",                          "Run a Command",                           "App",     NULL,                                false},
@@ -544,7 +555,7 @@ static bool action_changes_only_the_view(const char *name)
     static const char *const names[] = {
         "session.select",      "client.tab.goto",  "client.tab.next", "client.tab.previous", "pane.focus",
         "pane.focus.left",     "pane.focus.right", "pane.focus.up",   "pane.focus.down",     "pane.focus_next",
-        "pane.focus_previous", "pane.zoom",        "client.url.open"};
+        "pane.focus_previous", "pane.zoom",        "client.url.open", "client.tab.mute",     "client.tab.unread"};
     for (u64 i = 0; i < array_count(names); i++)
     {
         if (!strcmp(name, names[i]))
@@ -689,7 +700,11 @@ static struct
     char call_id[96];
     Arena *arena; // a pick's items, while it is open
     char **ids, **lines;
+    bool *marked; // (multiple: the items chosen so far)
     s32 count;
+    bool multiple;    // several items may be chosen (tab marks them)
+    bool allow_other; // the text typed may be the answer (one item only)
+    char label[200];
 } action_ask;
 
 static void action_ask_free_items(void)
@@ -697,6 +712,7 @@ static void action_ask_free_items(void)
     arena_release(action_ask.arena);
     action_ask.arena = NULL;
     action_ask.ids = action_ask.lines = NULL;
+    action_ask.marked = NULL;
     action_ask.count = 0;
 }
 
@@ -739,21 +755,92 @@ static void action_on_ask_input(void *context, const char *text)
     buffer_free(&r);
 }
 
-static void action_on_ask_pick(void *context, s32 idx, const char *query)
+static void action_on_ask_pick(void *context, s32 idx, const char *query, const char *key);
+
+// the pick's list in the minibuffer (again after tab marks an item: chosen is the item to stand on, query what was
+// typed); 0, or -1
+static s32 action_ask_open_pick(s32 chosen, const char *query)
 {
-    if (idx >= 0 && idx < action_ask.count)
+    ArenaTemp scratch = scratch_begin(action_ask.arena);
+    const char **lines = arena_push_array(scratch.arena, const char *, MAX(action_ask.count, 1));
+    for (s32 i = 0; i < action_ask.count; i++)
     {
-        Buffer r = {0};
+        lines[i] = action_ask.lines[i];
+        if (action_ask.multiple)
+        {
+            char line[620];
+            snprintf(line, sizeof line, "%s %s", action_ask.marked[i] ? "●" : " ", action_ask.lines[i]);
+            lines[i] = arena_copy_text(scratch.arena, line);
+        }
+    }
+    PickerOptions picker_options = {.prompt = action_ask.label,
+                                    .hint = action_ask.multiple ? "tab marks · enter: the marked ones (none: this one)"
+                                            : action_ask.allow_other ? "enter with no match: the text typed"
+                                                                     : NULL,
+                                    .keys = action_ask.multiple ? "tab" : NULL,
+                                    .keep_order = true, // (in the script's order)
+                                    .initial = query,
+                                    .selected = chosen};
+    s32 result = picker_open(lines, action_ask.count, &picker_options, action_on_ask_pick, NULL, 0);
+    scratch_end(scratch);
+    return result;
+}
+
+static void action_on_ask_pick(void *context, s32 idx, const char *query, const char *key)
+{
+    bool chosen = idx >= 0 && idx < action_ask.count;
+    if (query && key && !strcmp(key, "tab") && action_ask.multiple)
+    { // (mark it, or not, and on to the next)
+        if (chosen)
+        {
+            action_ask.marked[idx] = !action_ask.marked[idx];
+        }
+        if (action_ask_open_pick(chosen ? MIN(idx + 1, action_ask.count - 1) : 0, query) == 0)
+        {
+            return;
+        }
+        query = NULL; // (couldn't show it again: cancelled)
+    }
+    Buffer r = {0};
+    if (!query)
+    {
+        buffer_append_text(&r, "{\"cancelled\":true}");
+    }
+    else if (action_ask.multiple)
+    {
+        buffer_append_text(&r, "{\"ids\":[");
+        bool any = false;
+        for (s32 i = 0; i < action_ask.count; i++)
+        {
+            if (action_ask.marked[i])
+            {
+                buffer_append_text(&r, any ? "," : ""), json_quote_str(&r, action_ask.ids[i]), any = true;
+            }
+        }
+        if (!any && chosen)
+        {
+            json_quote_str(&r, action_ask.ids[idx]);
+        }
+        buffer_append_text(&r, "]}");
+    }
+    else if (chosen)
+    {
         buffer_append_text(&r, "{\"ids\":[");
         json_quote_str(&r, action_ask.ids[idx]);
         buffer_append_text(&r, "]}");
-        action_ask_reply((char *)r.p, NULL, NULL);
-        buffer_free(&r);
+    }
+    else if (action_ask.allow_other && *query)
+    {
+        buffer_append_text(&r, "{\"text\":");
+        json_quote_str(&r, query);
+        buffer_append_byte(&r, '}');
     }
     else
     {
-        action_ask_reply("{\"cancelled\":true}", NULL, NULL);
+        buffer_append_text(&r, "{\"cancelled\":true}");
     }
+    action_ask_reply((char *)r.p, NULL, NULL);
+    buffer_free(&r);
     action_ask_free_items();
 }
 
@@ -787,6 +874,10 @@ static void action_on_prompt(const Json *pl)
         action_ask.arena = arena_create(16 * 1024);
         action_ask.ids = arena_push_array(action_ask.arena, char *, json_len(items));
         action_ask.lines = arena_push_array(action_ask.arena, char *, json_len(items));
+        action_ask.marked = arena_push_array(action_ask.arena, bool, MAX(json_len(items), 1));
+        action_ask.multiple = json_get_bool(pr, "multiple", false);
+        action_ask.allow_other =
+            !action_ask.multiple && json_get_bool(pr, "allow_other", false); // (as Rex's: not both)
         for (const Json *it = items ? items->child : NULL; it; it = it->next)
         {
             const char *id = it->type == J_STR ? it->s : json_get_str(it, "id", "");
@@ -796,12 +887,13 @@ static void action_on_prompt(const Json *pl)
             char line[600];
             snprintf(line, sizeof line, "%-*s %s%s%s", 30 + (s32)strlen(t) - screen_text_columns(t), t, sub,
                      *detail ? "  " : "", detail);
+            action_ask.marked[action_ask.count] = action_ask.multiple && it->type != J_STR &&
+                                                  json_get_bool(it, "selected", false); // (chosen at the start)
             action_ask.ids[action_ask.count] = arena_copy_text(action_ask.arena, id);
             action_ask.lines[action_ask.count++] = arena_copy_text(action_ask.arena, line);
         }
-        snprintf(label, sizeof label, "%s ", title);
-        if (!action_ask.count ||
-            ui_select((const char **)action_ask.lines, action_ask.count, label, action_on_ask_pick, NULL, 0))
+        snprintf(action_ask.label, sizeof action_ask.label, "%s ", title);
+        if ((!action_ask.count && !action_ask.allow_other) || action_ask_open_pick(0, NULL))
         {
             action_ask_free_items();
             action_ask_reply(NULL, "internal", "rextty couldn't show the list");

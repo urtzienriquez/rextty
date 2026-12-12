@@ -88,7 +88,11 @@ key does what it did before. A mode's name is also a keymap mode for
 
                                                                       *rex-ui*
 An action that asks with `rex.ui.input` or `rex.ui.pick` gets rextty's prompt
-or list (|minibuffer.txt|).
+or list (|minibuffer.txt|). A pick of several (`multiple`): <Tab> marks an
+item, <Enter> answers the marked ones (none marked: the one under the
+cursor). A pick that takes your own answer (`allow_other`): <Enter> with
+nothing matching answers the text typed.
+A call another client asks rextty to make for it is declined at once.
 
 ==============================================================================
 THE REX COMMAND                                                      *rex-cli*

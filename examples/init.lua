@@ -122,8 +122,9 @@ end, { desc = "[NAME] a throwaway session" })
 
 -- Events ----------------------------------------------------------------------
 -- attached, session_changed, tab_changed, pane_changed, panetype, theme_changed, mode_changed,
--- pane_opened, pane_closed, command_finished, pane_exited, bell. The callback gets one table, as
--- Neovim's: { event, session, and what it is about: tab, pane, panetype, theme, mode, exit_code }.
+-- pane_opened, pane_closed, command_finished, pane_exited, bell, client_attached, client_detached.
+-- The callback gets one table, as Neovim's: { event, session, and what it is about: tab, pane,
+-- panetype, theme, mode, exit_code, client }.
 
 r.autocmd.set("session_changed", function()
   r.notify("session " .. r.session.current().name)

@@ -14,6 +14,7 @@ typedef struct
 typedef s32 (*CmdFn)(Args *a);
 
 static const char *command_arg(Args *a, s32 i);
+static const char *command_text_after(Args *a, s32 words);
 static s32 command_detach(Args *a);
 static s32 command_sessionclose(Args *a);
 static s32 command_serverstop(Args *a);
@@ -32,10 +33,13 @@ static s32 command_tabonly(Args *a);
 static s32 command_panesplit(Args *a);
 static s32 command_panefocus(Args *a);
 static s32 command_panenavigate(Args *a);
+// the direction the first argument names: 0 left, 1 down, 2 up, 3 right; -1 (and fail) if none
+static s32 command_direction_arg(Args *a);
 static s32 command_paneresize(Args *a);
 static s32 command_panezoom(Args *a);
 static s32 command_paneclose(Args *a);
 static s32 command_paneonly(Args *a);
+// TEXT: typed into the pane; nothing: the next key is sent to it as it is
 static s32 command_panesend(Args *a);
 static s32 command_fontincrease(Args *a);
 static s32 command_fontdecrease(Args *a);

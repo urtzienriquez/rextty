@@ -657,6 +657,58 @@ static void lua_api_opts_session(lua_State *l, s32 index, const char *function, 
     }
 }
 
+// rextty.client.list({ session = target }): the server's clients (or one session's), each { id, name, version,
+// kind, platform, label, user, transport, address, connected_at, lost, current, sessions }
+static s32 lua_api_client_list(lua_State *l)
+{
+    char session_id[96];
+    lua_api_opts_session(l, 1, "client.list", session_id, sizeof session_id);
+    ArenaTemp scratch = scratch_begin(NULL);
+    ClientInfo *clients;
+    s32 count = clients_list(scratch.arena, session_id, &clients);
+    if (count < 0)
+    {
+        scratch_end(scratch);
+        char message[256];
+        take_error(message, sizeof message);
+        return luaL_error(l, "client.list: %s", message);
+    }
+    lua_createtable(l, count, 0);
+    for (s32 i = 0; i < count; i++)
+    {
+        const ClientInfo *c = &clients[i];
+        lua_createtable(l, 0, 13);
+        const struct
+        {
+            const char *name, *value;
+        } fields[] = {{"id", c->id},
+                      {"name", c->name},
+                      {"version", c->version},
+                      {"kind", c->kind},
+                      {"platform", c->platform},
+                      {"label", c->label},
+                      {"user", c->user},
+                      {"transport", c->transport},
+                      {"address", c->address},
+                      {"connected_at", c->connected_at}};
+        for (u64 j = 0; j < array_count(fields); j++)
+        {
+            lua_pushstring(l, fields[j].value), lua_setfield(l, -2, fields[j].name);
+        }
+        lua_pushboolean(l, c->lost), lua_setfield(l, -2, "lost");
+        lua_pushboolean(l, c->current), lua_setfield(l, -2, "current");
+        lua_createtable(l, c->session_count, 0);
+        for (s32 j = 0; j < c->session_count; j++)
+        {
+            lua_pushstring(l, c->session_ids[j]), lua_rawseti(l, -2, j + 1);
+        }
+        lua_setfield(l, -2, "sessions");
+        lua_rawseti(l, -2, i + 1);
+    }
+    scratch_end(scratch);
+    return 1;
+}
+
 // rextty.tab.list({ session = target }): every tab of every session (or of one), as { id, name, index, active,
 // session }
 static s32 lua_api_tab_list(lua_State *l)
@@ -1796,6 +1848,8 @@ static void lua_api_open(void)
     lua_api_subtable("session", session);
     static const luaL_Reg server[] = {{"list", lua_api_server_list}, {"current", lua_api_server_current}, {NULL, NULL}};
     lua_api_subtable("server", server);
+    static const luaL_Reg client[] = {{"list", lua_api_client_list}, {NULL, NULL}};
+    lua_api_subtable("client", client);
     static const luaL_Reg tab[] = {{"list", lua_api_tab_list}, {NULL, NULL}};
     lua_api_subtable("tab", tab);
     static const luaL_Reg pane[] = {{"current", lua_api_pane_current}, {"get", lua_api_pane_get},

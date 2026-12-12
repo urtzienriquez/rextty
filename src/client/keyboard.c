@@ -67,6 +67,24 @@ static void app_key(Key k, const u8 *raw, u64 len)
         clue_update();
         return;
     }
+    if (app.send_next_key)
+    { // (:panesend: this key is the program's, in either mode, whatever rextty binds it to)
+        app.send_next_key = false;
+        app.message[0] = 0, app.bar_dirty = true; // ("the next key goes to the pane": it went)
+        if (len)
+        {
+            buffer_append(&key_forward_input, raw, len);
+        }
+        else if (app.focused[0])
+        {
+            key_flush_forward();
+            char notation[32];
+            key_name(k, notation, sizeof notation);
+            pane_input_send_text(app.session_id, app.focused, notation, strlen(notation),
+                                 (PaneSendOptions){.keys = true});
+        }
+        return;
+    }
     if (app.mode == MODE_NORMAL)
     { // nothing reaches the program (but what app_pass_key gives it)
         key_raw = raw, key_raw_length = len;

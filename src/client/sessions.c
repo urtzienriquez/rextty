@@ -63,7 +63,7 @@ static s32 session_create(const char *label, char *id, u64 n)
         buffer_printf(&b, "%02x", key[i]);
     }
     buffer_append_text(&b, "\",\"initial_windows\":[{\"layout\":{\"block\":");
-    shell_block(&b, NULL);
+    shell_block(&b, NULL, NULL);
     buffer_append_text(&b, "}}]}");
     Json *r = rex_call_sync(&app.rex, "session.create", (char *)b.p, 10000);
     buffer_free(&b);

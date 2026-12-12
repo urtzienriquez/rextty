@@ -24,6 +24,7 @@ typedef struct
     char panetype[64];
     char theme[128];
     char mode[16];
+    char client[96]; // another client's id
     s32 exit_code;
     bool has_exit_code;
 } AutocmdArgs;

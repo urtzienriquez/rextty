@@ -164,6 +164,8 @@ static const struct
     {N, "shift+z shift+z", "sessionclose", "close the session (asks first)"},
     {N, "shift+z shift+q", "serverstop", "stop the Rex server (asks first)"},
     {T, "ctrl+\\ ctrl+n", "mode normal", "NORMAL mode"},
+    {T, "ctrl+\\ ctrl+v", "panesend", "send the next key to the pane as it is (a rextty inside gets ctrl+\\)"},
+    {N, "ctrl+\\ ctrl+v", "panesend", "send the next key to the pane as it is"},
     {NULL, "alt+h", "panenavigate left", "focus left (Neovim's windows first)"},
     {NULL, "alt+j", "panenavigate down", "focus down (Neovim's windows first)"},
     {NULL, "alt+k", "panenavigate up", "focus up (Neovim's windows first)"},
