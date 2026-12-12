@@ -507,7 +507,8 @@ one of Rex's actions (Rex's keymap above) with `:action dev`.
 
 `~/.config/rextty/init.lua`. Every setting is optional; [examples/init.lua](examples/init.lua)
 lists them with the defaults. The API is Neovim's shape: `rextty.opt`, `rextty.keymap`,
-`rextty.cmd`, `rextty.notify`, `rextty.ui`.
+`rextty.cmd`, `rextty.notify`, `rextty.ui`. `:set` changes an option for now, as Neovim's
+(`:set bar?`, `:set bar=top`, `:set nomouse`; alone, it lists them).
 
 ```lua
 local r = rextty
@@ -518,6 +519,7 @@ r.opt.pane_dim_unfocused = 0.25    -- fade the panes without the focus, text and
 r.opt.bar = "bottom"               -- or "top"; false: no bar (the default)
 r.opt.shell = "/usr/bin/fish"      -- for new shells (default: your login shell)
 r.opt.scroll_enters_normal = false -- the wheel just scrolls (default: it goes to NORMAL mode)
+r.opt.yank_highlight_ms = false    -- a yank's text not lit (default: lit for 150 ms, as vim.hl.on_yank)
 r.opt.shell_integration = false    -- bash without rextty's prompt marks (default: with them)
 r.opt.theme = { dark = "tokyonight_night", light = "tokyonight_day" } -- or one name for both
 r.opt.font_family = "Iosevka Term"  -- the window (default: "JetBrainsMono Nerd Font", 13)
@@ -557,7 +559,7 @@ r.autocmd.set("session_changed", function() r.notify(r.session.current().name) e
 | `rextty.notify(msg, level)`, `rextty.ui.select`, `rextty.ui.input` | messages and questions |
 | `rextty.theme.set/del/list/get` | themes of your own, and any theme's colours |
 | `rextty.color.set/get/list` | one colour of what is shown |
-| `rextty.opt.NAME` | options (a wrong value is an error that says what is allowed) |
+| `rextty.opt.NAME` | options (a wrong value is an error that says what is allowed); `:set` the same from the command line |
 
 ## Build
 

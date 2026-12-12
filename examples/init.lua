@@ -26,6 +26,7 @@ r.opt.pane_resize_step = 5          -- cells per :paneresize without a count
 r.opt.tab_base_index = 1            -- the first tab's number
 r.opt.scroll_enters_normal = true   -- scrolling back with the wheel in TERMINAL mode goes to NORMAL (and back at the bottom)
 r.opt.yank_enters_terminal = false  -- y goes back to TERMINAL mode
+r.opt.yank_highlight_ms = 150       -- how long a yank's text stays lit; false: not lit
 r.opt.undo_seconds = 300            -- how long closes can be undone (<leader>u, :undo), at most 600
 r.opt.title = true                  -- set the terminal's title: "● 2 · session · tab"
 r.opt.notify_desktop = true         -- desktop notifications when an unseen pane needs you

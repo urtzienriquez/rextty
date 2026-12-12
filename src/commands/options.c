@@ -53,6 +53,7 @@ static const Option options[] = {
     {"start_mode",            OPTION_WORDS,    FIELD(start_mode),               0,    0,      "normal terminal",      false, OPTION_CHANGES_SCREEN},
     {"scroll_enters_normal",  OPTION_BOOL,     FIELD(scroll_enters_normal),     0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"yank_enters_terminal",  OPTION_BOOL,     FIELD(yank_enters_terminal),     0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
+    {"yank_highlight_ms",     OPTION_INTEGER,  FIELD(yank_highlight_ms),        0,    10000,  NULL,                   true,  OPTION_CHANGES_SCREEN},
     {"undo_seconds",          OPTION_INTEGER,  FIELD(undo_seconds),             0,    600,    NULL,                   true,  OPTION_CHANGES_SCREEN},
     {"confirm_kill",          OPTION_BOOL,     FIELD(confirm_kill),             0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"title",                 OPTION_BOOL,     FIELD(title),                    0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
@@ -89,6 +90,7 @@ static void options_default(void)
     o->pane_dim_unfocused = 0.18;
     o->scroll_enters_normal = true;
     o->yank_enters_terminal = false;
+    o->yank_highlight_ms = 150; // (Neovim's vim.hl.on_yank)
     o->start_mode = MODE_NORMAL;
     o->clue_delay_ms = 500;
     o->shell_integration = true;
@@ -396,4 +398,272 @@ static s32 options_set(lua_State *lua)
     }
     app_redraw_all();
     return 0;
+}
+
+// ---------------------------------------------------------------------------
+// :set, as Neovim's: `:set name?` shows it, `:set name=value` sets it, `:set name` turns it on (one that is true or
+// false; any other: shows it), `:set noname` turns it off. Values go through rextty.opt's own checks.
+
+static void options_value_text(s32 index, char *text, u64 size)
+{
+    const Option *option = &options[index];
+    void *field = (char *)&app.opt + option->offset;
+    switch (option->kind)
+    {
+        case OPTION_BOOL: {
+            snprintf(text, size, "%s", *(bool *)field ? "true" : "false");
+            break;
+        }
+        case OPTION_INTEGER: {
+            s32 value = *(s32 *)field;
+            if (option->false_is_min && value == (s32)option->min)
+            {
+                snprintf(text, size, "false");
+            }
+            else
+            {
+                snprintf(text, size, "%d", value);
+            }
+            break;
+        }
+        case OPTION_NUMBER: {
+            f64 value = *(f64 *)field;
+            if (option->false_is_min && value == option->min)
+            {
+                snprintf(text, size, "false");
+            }
+            else
+            {
+                snprintf(text, size, "%g", value);
+            }
+            break;
+        }
+        case OPTION_WORDS: {
+            options_word(option->words, *(s32 *)field, text, size);
+            break;
+        }
+        case OPTION_KEY: {
+            key_spelling_name(key_spelling_normalize(*(Key *)field), text, size);
+            break;
+        }
+        case OPTION_TEXT: {
+            snprintf(text, size, "%s", (char *)field);
+            break;
+        }
+        case OPTION_FUNCTION: {
+            snprintf(text, size, "%s", *(s32 *)field ? "a Lua function" : "none");
+            break;
+        }
+        case OPTION_THEME: {
+            if (!app.opt.theme_dark[0] && !app.opt.theme_light[0])
+            {
+                snprintf(text, size, "false");
+            }
+            else if (!strcmp(app.opt.theme_dark, app.opt.theme_light))
+            {
+                snprintf(text, size, "%s", app.opt.theme_dark);
+            }
+            else
+            {
+                snprintf(text, size, "{dark = %s, light = %s}", app.opt.theme_dark, app.opt.theme_light);
+            }
+            break;
+        }
+    }
+}
+
+// one option set from :set's text (NULL value: false), through rextty.opt's __newindex
+static s32 options_set_text(const Option *option, const char *value)
+{
+    if (option->kind == OPTION_FUNCTION)
+    {
+        fail("%s: a Lua function: rextty.opt.%s = function() ... end", option->name, option->name);
+        return -1;
+    }
+    lua_State *l = config_state();
+    if (!l)
+    {
+        fail("Lua isn't running");
+        return -1;
+    }
+    lua_pushcfunction(l, options_set);
+    lua_pushnil(l);
+    lua_pushstring(l, option->name);
+    bool text = option->kind == OPTION_TEXT || option->kind == OPTION_KEY;
+    if (!value)
+    {
+        lua_pushboolean(l, false);
+    }
+    else if (!text && (!strcmp(value, "true") || !strcmp(value, "false")))
+    {
+        lua_pushboolean(l, !strcmp(value, "true"));
+    }
+    else
+    {
+        lua_pushstring(l, value); // (a number in text: rextty.opt takes it as the number)
+    }
+    if (lua_pcall(l, 3, 0, 0) != 0)
+    {
+        fail("%s", lua_tostring(l, -1));
+        lua_pop(l, 1);
+        return -1;
+    }
+    return 0;
+}
+
+// the next word of :set's line into word (a backslash keeps a space or a backslash, as in Neovim); where the line
+// goes on, NULL at its end
+static const char *options_next_word(const char *line, char *word, u64 size)
+{
+    while (*line == ' ' || *line == '\t')
+    {
+        line++;
+    }
+    if (!*line)
+    {
+        return NULL;
+    }
+    u64 used = 0;
+    for (; *line && *line != ' ' && *line != '\t'; line++)
+    {
+        if (*line == '\\' && (line[1] == ' ' || line[1] == '\\'))
+        {
+            line++;
+        }
+        if (used + 1 < size)
+        {
+            word[used++] = *line;
+        }
+    }
+    word[used] = 0;
+    return line;
+}
+
+// "name=value" (bool: "name" or "noname"), as :set shows it, appended to a message
+static void options_show(Buffer *message, const Option *option)
+{
+    char value[300];
+    options_value_text((s32)(option - options), value, sizeof value);
+    if (message->len)
+    {
+        buffer_append_text(message, "  ");
+    }
+    if (option->kind == OPTION_BOOL)
+    {
+        buffer_printf(message, "%s%s", strcmp(value, "true") ? "no" : "", option->name);
+    }
+    else
+    {
+        buffer_printf(message, "%s=%s", option->name, value);
+    }
+}
+
+// :set's list: enter types `:set NAME=VALUE` to change it
+static void options_on_chosen(void *context, s32 index, const char *query, const char *key)
+{
+    if (index < 0 || (u64)index >= array_count(options))
+    {
+        return;
+    }
+    char value[300], line[700];
+    options_value_text(index, value, sizeof value);
+    u64 used = (u64)snprintf(line, sizeof line, "set %s=", options[index].name);
+    for (const char *c = value; *c && used + 3 < sizeof line; c++)
+    {
+        if (*c == ' ' || *c == '\\')
+        {
+            line[used++] = '\\';
+        }
+        line[used++] = *c;
+    }
+    line[used] = 0;
+    command_line(line);
+}
+
+static s32 command_set(Args *a)
+{
+    const char *line = a->rest ? a->rest : "";
+    char word[600];
+    if (!options_next_word(line, word, sizeof word))
+    { // every option and its value, to choose one to change (Neovim's :options)
+        Buffer list = {0};
+        for (u64 i = 0; i < array_count(options); i++)
+        {
+            char value[300];
+            options_value_text((s32)i, value, sizeof value);
+            draw_text_cell(&list, options[i].name, 22);
+            buffer_printf(&list, "  %s\n", value);
+        }
+        PickerOptions o = {.prompt = "option ", .hint = "enter: change it"};
+        s32 result = ui_pick_text((char *)list.p, list.len, &o, options_on_chosen, NULL, 0);
+        buffer_free(&list);
+        return result;
+    }
+    Buffer message = {0};
+    s32 result = 0;
+    while (result == 0 && (line = options_next_word(line, word, sizeof word)) != NULL)
+    {
+        char *equals = strchr(word, '=');
+        u64 length = strlen(word);
+        bool ask = !equals && length > 1 && word[length - 1] == '?';
+        if (equals)
+        {
+            *equals = 0;
+        }
+        if (ask)
+        {
+            word[length - 1] = 0;
+        }
+        const Option *option = options_find(word);
+        bool off = false;
+        if (!option && !equals && !ask && !strncmp(word, "no", 2))
+        {
+            option = options_find(word + 2);
+            off = option != NULL;
+            if (off && option->kind != OPTION_BOOL && !option->false_is_min && option->kind != OPTION_THEME)
+            {
+                fail("%s can't be off: :set %s=VALUE", option->name, option->name);
+                result = -1;
+                break;
+            }
+        }
+        if (!option)
+        {
+            fail("no option %s (:set lists them)", word);
+            result = -1;
+        }
+        else if (equals)
+        {
+            result = options_set_text(option, equals + 1);
+        }
+        else if (off)
+        {
+            result = options_set_text(option, NULL);
+        }
+        else if (!ask && option->kind == OPTION_BOOL)
+        {
+            result = options_set_text(option, "true");
+        }
+        else
+        {
+            options_show(&message, option);
+        }
+    }
+    if (message.len)
+    {
+        notify(false, "%.*s", (s32)message.len, (char *)message.p);
+    }
+    buffer_free(&message);
+    return result;
+}
+
+// the options and their values, for :set's completion
+static void options_complete(void)
+{
+    for (u64 i = 0; i < array_count(options); i++)
+    {
+        char value[300];
+        options_value_text((s32)i, value, sizeof value);
+        picker_complete_add(options[i].name, value);
+    }
 }

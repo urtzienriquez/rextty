@@ -2,6 +2,8 @@
 #ifndef REXTTY_COMMANDS_LUA_H
 #define REXTTY_COMMANDS_LUA_H
 
+// the Lua state (NULL before it starts)
+static lua_State *config_state(void);
 // 0: idle, 1: running Lua, 2: running init.lua
 static s32 config_busy(void);
 static s32 config_pcall(s32 nargs, s32 nresults);

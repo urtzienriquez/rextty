@@ -5,6 +5,11 @@ static lua_State *config_lua;
 static Arena *config_arena; // as long as the Lua state: what the config made (its commands)
 static char config_dir[1024];
 
+static lua_State *config_state(void)
+{
+    return config_lua;
+}
+
 #define AUTOCMDS "rextty.autocmds" // registry: id -> {event = name, fn = function, desc = text}
 #define THEMES "rextty.themes"     // registry: name -> a table of colours (rextty.theme.set)
 

@@ -667,6 +667,14 @@ static void normal_yank_range(Point a, Point b, s32 mode)
         return;
     }
     frontend_set_clipboard(text, n);
+    if (app.opt.yank_highlight_ms > 0)
+    {
+        bool swap = mode != V_BLOCK && normal_point_compare(a, b) > 0;
+        normal_state.yank_start = swap ? b : a, normal_state.yank_end = swap ? a : b;
+        normal_state.yank_mode = mode;
+        normal_state.yank_until = time_now_ms() + app.opt.yank_highlight_ms;
+        normal_pane->dirty = normal_pane->redraw = true; // (all of it: libghostty marks no row changed)
+    }
     s32 lines = 1;
     for (u64 i = 0; i < n; i++)
     {

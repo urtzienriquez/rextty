@@ -75,8 +75,8 @@
 #include "modes/normal_run.h"
 #include "modes/normal_keys.h"
 #include "modes/normal_draw.h"
-#include "commands/options.h"
 #include "commands/commands.h"
+#include "commands/options.h"
 #include "client/themes.h" // (after commands.h: its commands take Args)
 #include "client/links.h"
 #include "client/clipboard.h"

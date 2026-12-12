@@ -1,14 +1,80 @@
 // Drawing NORMAL mode over a pane: the cursor, the selection, the search's matches and the status.
 
+// one cell of the pane's text (its row in the text, not on screen) on this background, over the program's (and in
+// the bar's background colour, for text on a bright one)
+static void normal_paint_cell(Pane *p, s32 top, s32 x, s32 y, u32 bg, bool dark_text)
+{
+    s32 sx = p->x + x, sy = p->y + (y - top);
+    if (x >= p->w || sx < 0 || sy < 0 || sx >= app.scr.cols || sy >= app.scr.rows)
+    {
+        return;
+    }
+    ScreenCell *c = &app.scr.cur[(u64)sy * (u64)app.scr.cols + (u64)sx];
+    c->bg = bg;
+    if (dark_text)
+    {
+        c->fg = app.opt.c_tab_bg;
+    }
+    c->attrs &= (u16) ~(GHOSTTY_STYLE_FLAG_INVERSE | SCELL_SELECTED);
+}
+
+// the text yanked last, lit as the search's current match is (Neovim lights it as IncSearch)
+static void normal_draw_yank(Pane *p, s32 top, s32 bottom)
+{
+    Point a = normal_state.yank_start, b = normal_state.yank_end;
+    s32 left = MIN(a.x, b.x), right = MAX(a.x, b.x);
+    for (s32 y = MAX(MIN(a.y, b.y), top); y <= MIN(MAX(a.y, b.y), bottom - 1); y++)
+    {
+        s32 x0 = 0, x1 = normal_width - 1;
+        if (normal_state.yank_mode == V_BLOCK)
+        {
+            x0 = left, x1 = right;
+        }
+        else if (normal_state.yank_mode == V_CHAR)
+        {
+            x0 = y == a.y ? a.x : 0, x1 = y == b.y ? b.x : normal_width - 1;
+        }
+        for (s32 x = x0; x <= x1; x++)
+        {
+            normal_paint_cell(p, top, x, y, app.opt.c_search_current, true);
+        }
+    }
+}
+
+// the yank's light goes out
+static void normal_tick(f64 now, f64 *wake)
+{
+    if (!normal_state.yank_until)
+    {
+        return;
+    }
+    if (now < normal_state.yank_until)
+    {
+        *wake = MIN(*wake, normal_state.yank_until);
+        return;
+    }
+    normal_state.yank_until = 0;
+    Pane *p = app_pane_by_gen(normal_state.gen);
+    if (p)
+    {
+        p->dirty = p->redraw = true;
+    }
+}
+
 static void normal_after_draw(Pane *p)
 {
-    if (!normal_state.on || p->gen != normal_state.gen || !normal_state.match_count || !normal_begin())
+    bool lit = normal_state.yank_until > 0;
+    if (!normal_state.on || p->gen != normal_state.gen || (!normal_state.match_count && !lit) || !normal_begin())
     {
         return;
     }
     const Options *o = &app.opt;
     s32 vis = (s32)MIN(view_len, (u64)p->h);
     s32 top = (s32)view_off, bottom = top + vis; // [top, bottom)
+    if (lit)
+    {
+        normal_draw_yank(p, top, bottom);
+    }
     // the first match that ends on or after the top row
     s32 lo = 0, hi = normal_state.match_count;
     while (lo < hi)
@@ -32,18 +98,7 @@ static void normal_after_draw(Pane *p)
                 x1 = y == normal_state.match_end[i].y ? normal_state.match_end[i].x : normal_width - 1;
             for (s32 x = x0; x <= x1 && x < p->w; x++)
             {
-                s32 sx = p->x + x, sy = p->y + (y - top);
-                if (sx < 0 || sy < 0 || sx >= app.scr.cols || sy >= app.scr.rows)
-                {
-                    continue;
-                }
-                ScreenCell *c = &app.scr.cur[(u64)sy * (u64)app.scr.cols + (u64)sx];
-                c->bg = current ? o->c_search_current : o->c_search;
-                if (current)
-                {
-                    c->fg = o->c_tab_bg;
-                }
-                c->attrs &= (u16) ~(GHOSTTY_STYLE_FLAG_INVERSE | SCELL_SELECTED);
+                normal_paint_cell(p, top, x, y, current ? o->c_search_current : o->c_search, current);
             }
         }
     }

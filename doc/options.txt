@@ -7,10 +7,21 @@ Options are read and set through `rextty.opt`, as Neovim's `vim.opt`: >
     rextty.opt.bar = "bottom"
     print(rextty.opt.leader)
 <
-Set them in init.lua, or now with `:lua rextty.opt.bar = "top"`. A wrong value
-is an error that names what is allowed. `false` turns off what can be off
-(|'bar'|, |'clue_delay_ms'|, |'pane_dim_unfocused'|, |'undo_seconds'|,
-|'theme'|, |'remote_control'|). `:reload` and `--clean` start again from the
+Set them in init.lua, or now with |:set|. A wrong value is an error that
+names what is allowed. `false` turns off what can be off (|'bar'|,
+|'clue_delay_ms'|, |'pane_dim_unfocused'|, |'undo_seconds'|,
+|'yank_highlight_ms'|, |'theme'|, |'remote_control'|).
+
+:set                    Every option and its value; enter types `:set`       *:set*
+                        to change it (Neovim's `:options`).
+:set {name}?            Show its value: `:set bar?`.
+:set {name}={value}     Set it: `:set bar=top`, `:set clue_delay_ms=false`.
+                        A backslash keeps a space:
+                        `:set font_family=Iosevka\ Term`.
+:set {name}             Turn on one that is true or false (`:set mouse`);
+                        any other: show it.
+:set no{name}           Turn it off: `:set nomouse`, `:set nobar`.
+                        Several at once: `:set nomouse bar=top`. `:reload` and `--clean` start again from the
 defaults given here.
 
 Names are the object first, then what they set, with the unit where there
@@ -36,6 +47,11 @@ KEYS AND MODES
 
 'yank_enters_terminal'  boolean (default false)             *'yank_enters_terminal'*
         A yank in NORMAL mode goes back to TERMINAL mode (|y|).
+
+'yank_highlight_ms'     0 to 10000, or false (default 150)   *'yank_highlight_ms'*
+        How long the text a yank copied stays lit, in the colour of the
+        search's current match, as Neovim's `vim.hl.on_yank()`. false: not
+        lit.
 
 'mouse'                 boolean (default true)                            *'mouse'*
         Click to focus, the wheel to scroll, drag borders (|mouse.txt|).

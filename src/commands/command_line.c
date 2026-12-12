@@ -213,8 +213,8 @@ static s32 command_action(Args *a)
 static s32 command_commands(Args *a);
 
 // Every command: its name, its function, the words its first argument takes (for completion:
-// words, or @session @pane @saved @tab @action @theme @help @lesson for the names of those), and its help, "ARGS what
-// it does". Names are the object and the verb fused, as in Neovim (CLAUDE.md, The API).
+// words, or @session @pane @saved @tab @action @option @theme @help @lesson for the names of those), and its help,
+// "ARGS what it does". Names are the object and the verb fused, as in Neovim (CLAUDE.md, The API).
 typedef struct
 {
     const char *name;
@@ -240,6 +240,7 @@ static const Command commands[] = {
     {"historyback",     command_historyback,     NULL,                                 "go back to the pane you were in (in any session)"},
     {"historyforward",  command_historyforward,  NULL,                                 "return to where historyback left"},
     {"mode",            command_mode,            "normal terminal",                    "normal|terminal NORMAL: rextty's keys and the pane's text; TERMINAL: keys go to the program"},
+    {"set",             command_set,             "@option",                            "[NAME? NAME=VALUE NAME noNAME] show or set options, as Neovim's (none: list them)"},
     {"normal",          command_normal,          NULL,                                 "KEYS run keys as typed in NORMAL mode (<leader>ff, 3k), then back to the mode it was in"},
     {"search",          command_search,          "backward forward",                   "[backward] search the pane's text (NORMAL mode)"},
     // lists to choose from
@@ -494,6 +495,10 @@ static u64 command_complete(void *context, const char *line, u64 cur)
         else if (!strcmp(w, "@lesson"))
         {
             tutor_complete();
+        }
+        else if (!strcmp(w, "@option"))
+        {
+            options_complete();
         }
         else if (!strcmp(w, "@theme"))
         {

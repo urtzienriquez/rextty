@@ -151,6 +151,7 @@ static s32 app_tick(void)
         wake = MIN(wake, app.reconnect_at);
     }
     clue_tick(now, &wake);
+    normal_tick(now, &wake);
     f64 async_at = async_tick(now); // (Lua's timers and programs)
     if (async_at)
     {

@@ -37,6 +37,10 @@ static struct
     bool search_typing;
     Point saved; // where / started
     u64 saved_off;
+    // the text yanked last, lit until yank_until (0: not lit), as Neovim's vim.hl.on_yank
+    Point yank_start, yank_end;
+    s32 yank_mode;
+    f64 yank_until;
 } normal_state = {.wait_char = -1, .cur_match = -1};
 
 // the pane and its terminal, for this key or frame

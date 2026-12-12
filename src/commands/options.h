@@ -34,6 +34,7 @@ typedef struct
     u32 c_search, c_search_current;       // copy mode: what a search found, and the one you're on
     bool scroll_enters_normal;            // scrolling back with the wheel goes to NORMAL mode (and back at the bottom)
     bool yank_enters_terminal;            // y goes back to TERMINAL mode
+    s32 yank_highlight_ms;                // how long a yank's text is lit (0: not)
     s32 start_mode;                       // MODE_NORMAL (the default) or MODE_TERMINAL
     s32 clue_delay_ms;                    // ms before the clue box shows the next keys (<0: never)
     u32 c_mode_text;                      // the mode's name in the bar (bold, whatever the mode)
@@ -60,5 +61,11 @@ static const char *options_name(s32 index);
 // rextty.opt's __index and __newindex
 static s32 options_get(lua_State *lua);
 static s32 options_set(lua_State *lua);
+// an option's value as :set shows it and takes it
+static void options_value_text(s32 index, char *text, u64 size);
+// :set: show options, or set them, as Neovim's
+static s32 command_set(Args *a);
+// the options and their values, for :set's completion
+static void options_complete(void);
 
 #endif

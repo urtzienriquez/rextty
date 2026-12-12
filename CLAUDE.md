@@ -284,14 +284,15 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
 Named object first, then what they set, with the unit where there is one:
 `tab_base_index`, `pane_resize_step`, `pane_borders`, `pane_dim_unfocused`,
 `undo_seconds`, `clue_delay_ms`, `minibuffer_lines`, `scroll_enters_normal`,
-`yank_enters_terminal`, `bar`, `bar_right`, `tab_title`, `notify_desktop`, `remote_control`, `shell`,
+`yank_enters_terminal`, `yank_highlight_ms`, `bar`, `bar_right`, `tab_title`, `notify_desktop`, `remote_control`, `shell`,
 `shell_integration`, `start_mode`, `leader`, `mouse`, `title`, `confirm_kill`, `theme`,
 `font_family`, `font_size`, `font_features`.
 An option is one row of the table `options` in `commands/options.c` (name, kind, field,
 range or words, whether `false` turns it off, what it changes); reading, setting, errors and
-completion go through that table. Defaults are in `options_default()` only; README and
+completion go through that table, and `:set` (Neovim's: `name?`, `name=value`, `name`, `noname`)
+too. Defaults are in `options_default()` only; README and
 `examples/init.lua` list them all. `false` turns off what can be off (`bar`,
-`clue_delay_ms`, `pane_dim_unfocused`, `undo_seconds`, `theme`, `remote_control`).
+`clue_delay_ms`, `pane_dim_unfocused`, `undo_seconds`, `yank_highlight_ms`, `theme`, `remote_control`).
 
 ### Command line (`rextty ...`)
 
