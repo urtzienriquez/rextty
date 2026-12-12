@@ -100,7 +100,47 @@ static void app_key(Key k, const u8 *raw, u64 len)
         app.swallow_release = k;
         return;
     }
+    if (!len && app.focused[0])
+    { // (a fed key with no bytes of its own, an arrow or F1: Rex encodes it for the program's keyboard modes)
+        key_flush_forward();
+        char notation[32];
+        key_name(k, notation, sizeof notation);
+        pane_input_send_text(app.session_id, app.focused, notation, strlen(notation), (PaneSendOptions){.keys = true});
+        return;
+    }
     buffer_append(&key_forward_input, raw, len);
+}
+
+static s32 key_feed_depth; // keys fed by fed keys (a binding that feeds its own keys): Neovim's 'maxmapdepth'
+
+// keys as if typed, in Neovim's notation ("<leader>ff", "3k", "<C-w>"), in the mode rextty is in
+static s32 key_feed(const char *text, u64 n)
+{
+    if (key_feed_depth >= 20)
+    {
+        fail("keys fed by keys %d deep: does a binding feed its own keys?", key_feed_depth);
+        return -1;
+    }
+    key_feed_depth++;
+    for (u64 i = 0; i < n;)
+    {
+        Key key;
+        u64 length = pane_input_key_at(text + i, n - i, &key);
+        if (!length)
+        {
+            s32 size;
+            s32 cp = utf8_decode((const u8 *)text + i, n - i, &size);
+            key = cp < 0x80 ? key_from_byte((u8)cp) : key_make(cp < 0 ? 0xfffd : cp, 0);
+            length = (u64)size;
+        }
+        u8 raw[16];
+        u64 raw_length = key_legacy(key, raw, sizeof raw);
+        app_key(key, raw, raw_length);
+        i += length;
+    }
+    key_flush_forward();
+    key_feed_depth--;
+    return 0;
 }
 
 static void app_release(Key k, const u8 *raw, u64 len)

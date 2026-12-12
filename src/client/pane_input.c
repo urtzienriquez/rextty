@@ -188,6 +188,20 @@ static bool pane_input_parse_key(const char *notation, u64 length, Key *key)
     return strlen(inner) > 1 && key_spelling_parse(inner, key); // (one character: Neovim's notation said no)
 }
 
+// the length of the key in notation at text (<CR>, <ctrl+c>, <leader>), with the key; 0 if none starts there
+static u64 pane_input_key_at(const char *text, u64 n, Key *key)
+{
+    const char *close = text[0] == '<' ? memchr(text, '>', n) : NULL;
+    char notation[64];
+    if (!close || (u64)(close - text) + 2 > sizeof notation)
+    {
+        return 0;
+    }
+    u64 length = (u64)(close - text) + 1;
+    memcpy(notation, text, length), notation[length] = 0;
+    return pane_input_parse_key(notation, length, key) ? length : 0;
+}
+
 // text with keys in Neovim's notation ("make<CR>", "<C-c>", "<lt>" for <; Rex's "<ctrl+c>" and "<leader>" too): the
 // text between them as text (or a paste), each key as Rex's key; a <...> that names no key is text, as in Neovim
 static void pane_input_add_notation(PaneInputQueue *queue, const char *kind, const char *text, u64 n)
@@ -195,16 +209,9 @@ static void pane_input_add_notation(PaneInputQueue *queue, const char *kind, con
     u64 run = 0; // (where the text not sent yet starts)
     for (u64 i = 0; i < n; i++)
     {
-        const char *close = text[i] == '<' ? memchr(text + i, '>', n - i) : NULL;
-        char notation[64];
         Key key;
-        if (!close || (u64)(close - text - i) + 2 > sizeof notation)
-        {
-            continue;
-        }
-        u64 length = (u64)(close - text - i) + 1;
-        memcpy(notation, text + i, length), notation[length] = 0;
-        if (!pane_input_parse_key(notation, length, &key))
+        u64 length = pane_input_key_at(text + i, n - i, &key);
+        if (!length)
         {
             continue;
         }

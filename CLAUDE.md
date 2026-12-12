@@ -200,7 +200,7 @@ tells you the others.
 A command is its object and verb fused, lowercase, as in Neovim (`:tabnew`, `:tabclose`):
 `:sessionnew`, `:sessionclose`, `:tabrename`, `:panesplit`, `:panefocus`, `:floatnew`. A
 command that only acts on rextty itself is one word (`:detach`, `:redraw`, `:reload`,
-`:undo`, `:echo`, `:open`, `:lua`, `:action`, `:help`, `:tutor`). A command that lists things to choose from is the
+`:undo`, `:normal`, `:echo`, `:open`, `:lua`, `:action`, `:help`, `:tutor`). A command that lists things to choose from is the
 plural noun (`:keys`, `:commands`, `:sessions`, `:resumes`, `:floats`, `:panes`, `:ports`), or the noun where
 it has no plural (`:activity`). A command with an object and no verb takes the thing's name
 (`:session NAME`). Every command has a one-line help, `ARGS what it does`, shown by
@@ -233,7 +233,8 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
 ### Lua (`rextty.*`)
 
 - `rextty.cmd("tabnew work")` runs a command line; `rextty.cmd.tabnew("work")` the same
-  (as `vim.cmd`). There are no other wrappers of commands.
+  (as `vim.cmd`). There are no other wrappers of commands. `rextty.feedkeys(keys)` types keys
+  as if pressed (`nvim_feedkeys`), and `:normal KEYS` in NORMAL mode, as Neovim's.
 - Registries have the same three functions, `set`, `del`, `list`:
   `rextty.keymap.set(mode, lhs, rhs, opts)`, `rextty.command.set(name, fn, opts)`,
   `rextty.autocmd.set(event, fn, opts)` (returns an id for `del`), `rextty.theme.set(name, colors)`

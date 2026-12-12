@@ -40,6 +40,13 @@ rextty.cmd.{name}([args...])
         `rextty.cmd.panesplit("down")`. There are no other wrappers: every
         command is reached this way.
 
+rextty.feedkeys({keys})                                    *rextty.feedkeys()*
+        Keys as if typed, in the notation of |key-notation|, in the mode
+        rextty is in, as Neovim's `nvim_feedkeys`: in NORMAL mode they are
+        rextty's, in TERMINAL mode what no binding takes goes to the
+        program. `rextty.feedkeys("<leader>ff")`. For NORMAL mode from
+        anywhere: |:normal|.
+
 rextty.opt.{name}                                       (|rextty.opt|)
         Read and set options.
 

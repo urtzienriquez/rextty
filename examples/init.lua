@@ -143,6 +143,7 @@ end, { desc = "say when the tests fail" })
 -- The API ---------------------------------------------------------------------
 -- r.cmd("panesplit down")                 run any command line (nil, err on failure)
 -- r.cmd.panesplit("down")                 the same, as vim.cmd does
+-- r.feedkeys("<leader>ff")                keys as if typed, in the mode rextty is in (:normal KEYS: in NORMAL mode)
 -- r.keymap.set/del/list/group             key bindings ({ keys, command or callback or action, mode, source, desc, active })
 -- r.command.set/del/list                  your commands ({ name, desc })
 -- r.autocmd.set(event, fn, opts) -> id, r.autocmd.del(id), r.autocmd.list()

@@ -13,6 +13,8 @@ static bool key_focused_runs_vim(void);
 // a key press, and its bytes for the pane
 static void app_key(Key k, const u8 *raw, u64 len);
 static void app_release(Key k, const u8 *raw, u64 len);
+// keys as if typed, in Neovim's notation ("<leader>ff", "3k"), in the mode rextty is in (Neovim's feedkeys)
+static s32 key_feed(const char *text, u64 n);
 // bytes for the focused pane (not keys)
 static void app_forward(const u8 *raw, u64 len);
 // a report to the focused program (focus, a modifier alone): it doesn't scroll the pane to the bottom

@@ -50,6 +50,12 @@ Arguments:
                         <leader><.
 :historyforward         Return to where `:historyback` left. <leader>>.  *:historyforward*
 :mode normal|terminal   Change the mode (|:mode|).
+:normal {keys}          Run keys as typed in NORMAL mode, in the notation of     *:normal*
+                        |key-notation|, then go back to the mode you were in,
+                        as Neovim's `:normal`: `:normal <leader>ff` does what
+                        those keys do, `:normal 3k` moves the cursor. Your own
+                        bindings count. What the keys leave unfinished ends as
+                        by <Esc>. In Lua: |rextty.feedkeys()|.
 :search [backward]      Search the pane's text in NORMAL mode (|/|).             *:search*
 :tutor [lesson]         The tutor (|tutor|).
 

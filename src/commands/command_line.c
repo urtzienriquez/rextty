@@ -23,6 +23,32 @@ static s32 command_mode(Args *a)
     return 0;
 }
 
+// :normal KEYS: the keys as typed in NORMAL mode, then back to the mode it was in, as Neovim's :normal; what they
+// leave unfinished (a count, half a sequence) is ended as by <Esc>
+static s32 command_normal(Args *a)
+{
+    if (!a->rest || !*a->rest)
+    {
+        fail("normal: the keys to run, as <leader>ff or 3k");
+        return -1;
+    }
+    s32 was = app.mode;
+    if (was != MODE_NORMAL)
+    {
+        mode_set(MODE_NORMAL); // (already there: not again, which would be an Esc)
+    }
+    s32 result = key_feed(a->rest, strlen(a->rest));
+    if (keymap_waiting() || normal_busy())
+    {
+        key_feed("<Esc>", 5);
+    }
+    if (was != MODE_NORMAL && app.mode == MODE_NORMAL)
+    {
+        mode_set(was);
+    }
+    return result;
+}
+
 // NORMAL mode's search through the pane's text (backward: ?, from the newest line up)
 static s32 command_search(Args *a)
 {
@@ -214,6 +240,7 @@ static const Command commands[] = {
     {"historyback",     command_historyback,     NULL,                                 "go back to the pane you were in (in any session)"},
     {"historyforward",  command_historyforward,  NULL,                                 "return to where historyback left"},
     {"mode",            command_mode,            "normal terminal",                    "normal|terminal NORMAL: rextty's keys and the pane's text; TERMINAL: keys go to the program"},
+    {"normal",          command_normal,          NULL,                                 "KEYS run keys as typed in NORMAL mode (<leader>ff, 3k), then back to the mode it was in"},
     {"search",          command_search,          "backward forward",                   "[backward] search the pane's text (NORMAL mode)"},
     // lists to choose from
     {"keys",            command_keys,            NULL,                                 "the key bindings, and where each comes from"},

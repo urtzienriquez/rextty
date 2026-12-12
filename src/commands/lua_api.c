@@ -901,6 +901,21 @@ static s32 lua_api_pane_send(lua_State *l)
     return 0;
 }
 
+// rextty.feedkeys(keys): keys as if typed, in Neovim's notation, in the mode rextty is in (nvim_feedkeys)
+static s32 lua_api_feedkeys(lua_State *l)
+{
+    u64 size;
+    const char *keys = luaL_checklstring(l, 1, &size);
+    clear_error();
+    if (key_feed(keys, size))
+    {
+        char message[256];
+        take_error(message, sizeof message);
+        return luaL_error(l, "feedkeys: %s", message);
+    }
+    return 0;
+}
+
 static s32 lua_api_notify(lua_State *l)
 {
     const char *msg = luaL_checkstring(l, 1);
@@ -1705,8 +1720,11 @@ static void lua_api_subtable(const char *name, const luaL_Reg *fns)
 static void lua_api_open(void)
 {
     lua_newtable(config_lua); // rextty
-    static const luaL_Reg top[] = {
-        {"cmd", lua_api_cmd}, {"notify", lua_api_notify}, {"system", lua_api_system}, {NULL, NULL}};
+    static const luaL_Reg top[] = {{"cmd", lua_api_cmd},
+                                   {"feedkeys", lua_api_feedkeys},
+                                   {"notify", lua_api_notify},
+                                   {"system", lua_api_system},
+                                   {NULL, NULL}};
     lua_api_set_functions(top);
     static const luaL_Reg keymap[] = {{"set", lua_api_keymap_set},
                                       {"del", lua_api_keymap_del},

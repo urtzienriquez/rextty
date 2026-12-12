@@ -490,7 +490,7 @@ One vocabulary runs through the commands, Lua and the options: the objects
 
 | | |
 |---|---|
-| rextty | `:detach`, `:serverstop[!]`, `:redraw`, `:reload`, `:lua CODE`, `:echo TEXT`, `:open URL`, `:help [TOPIC]`, `:tutor [LESSON]`, `:action NAME ARGS`, `:undo`, `:historyback`, `:historyforward`, `:mode normal\|terminal`, `:search [backward]` |
+| rextty | `:detach`, `:serverstop[!]`, `:redraw`, `:reload`, `:lua CODE`, `:echo TEXT`, `:open URL`, `:help [TOPIC]`, `:tutor [LESSON]`, `:action NAME ARGS`, `:undo`, `:historyback`, `:historyforward`, `:mode normal\|terminal`, `:normal KEYS`, `:search [backward]` |
 | lists | `:keys`, `:commands`, `:sessions`, `:normalcommands`, `:activity`, `:resumes`, `:themes`, `:floats`, `:panes`, `:ports` |
 | sessions | `:session NAME`, `:sessionnew`, `:sessionnext`, `:sessionprevious`, `:sessionrename`, `:sessionclose[!]`, `:sessionsave`, `:sessionrestore`, `:sessiondelete[!]` |
 | tabs | `:tabnew`, `:tabnext [N]`, `:tabprevious`, `:tabrename`, `:tabmove backward\|forward`, `:tabtosession [next\|previous\|NAME]`, `:tabclose`, `:tabonly`, `:tabmute`, `:tabunread` |
@@ -546,6 +546,7 @@ r.autocmd.set("session_changed", function() r.notify(r.session.current().name) e
 | Lua | |
 |---|---|
 | `rextty.cmd(line)`, `rextty.cmd.NAME(...)` | run a command |
+| `rextty.feedkeys(keys)` | keys as if typed (`"<leader>ff"`), as `nvim_feedkeys`; `:normal KEYS` runs them in NORMAL mode |
 | `rextty.keymap.set/del/list/group` | key bindings |
 | `rextty.command.set/del/list` | your own commands |
 | `rextty.autocmd.set/del/list` | events: `attached`, `session_changed`, `tab_changed`, `pane_changed`, `panetype`, `theme_changed`, `mode_changed`, `pane_opened`, `pane_closed`, `command_finished`, `pane_exited`, `bell`; the callback gets a table (`args.pane`, `args.exit_code`...) |
