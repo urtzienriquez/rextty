@@ -213,7 +213,8 @@ static s32 command_action(Args *a)
 static s32 command_commands(Args *a);
 
 // Every command: its name, its function, the words its first argument takes (for completion:
-// words, or @session @pane @saved @tab @action @option @theme @help @lesson for the names of those), and its help,
+// words, or @session @pane @saved @tab @action @option @theme @help @lesson for the names of those; :set completes
+// its own, in command_complete), and its help,
 // "ARGS what it does". Names are the object and the verb fused, as in Neovim (CLAUDE.md, The API).
 typedef struct
 {
@@ -409,10 +410,6 @@ static u64 command_complete(void *context, const char *line, u64 cur)
         }
         return start;
     }
-    if (word != 1)
-    {
-        return start;
-    }
     char name[64];
     u64 a = 0;
     while (line[a] == ' ')
@@ -431,6 +428,23 @@ static u64 command_complete(void *context, const char *line, u64 cur)
         name[n - 1] = 0;
     }
     const Command *command = command_find(name);
+    if (command && command->run == command_set && word >= 1)
+    { // every word: an option's name, or after its `=` its values
+        const char *equals = memchr(line + start, '=', cur - start);
+        if (equals)
+        {
+            char option[64];
+            snprintf(option, sizeof option, "%.*s", (s32)(equals - line - (s64)start), line + start);
+            options_complete_values(c->arena, option);
+            return (u64)(equals - line) + 1;
+        }
+        options_complete(!strncmp(line + start, "no", MIN(cur - start, 2)));
+        return start;
+    }
+    if (word != 1)
+    {
+        return start;
+    }
     const char *spec = command ? command->words : NULL;
     for (const char *p = spec; p && *p;)
     {
@@ -495,10 +509,6 @@ static u64 command_complete(void *context, const char *line, u64 cur)
         else if (!strcmp(w, "@lesson"))
         {
             tutor_complete();
-        }
-        else if (!strcmp(w, "@option"))
-        {
-            options_complete();
         }
         else if (!strcmp(w, "@theme"))
         {

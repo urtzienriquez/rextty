@@ -657,13 +657,84 @@ static s32 command_set(Args *a)
     return result;
 }
 
-// the options and their values, for :set's completion
-static void options_complete(void)
+// the options and their values, for :set's completion; with_off: noNAME too, for those that can be off
+static void options_complete(bool with_off)
 {
     for (u64 i = 0; i < array_count(options); i++)
     {
         char value[300];
         options_value_text((s32)i, value, sizeof value);
         picker_complete_add(options[i].name, value);
+        const Option *option = &options[i];
+        if (with_off && (option->kind == OPTION_BOOL || option->false_is_min || option->kind == OPTION_THEME))
+        {
+            char off[80];
+            snprintf(off, sizeof off, "no%s", option->name);
+            picker_complete_add(off, "off");
+        }
+    }
+}
+
+// the values an option takes, for :set NAME=; its own first (in the arena: the theme names)
+static void options_complete_values(Arena *arena, const char *name)
+{
+    const Option *option = options_find(name);
+    if (!option)
+    {
+        return;
+    }
+    char value[300], escaped[600];
+    options_value_text((s32)(option - options), value, sizeof value);
+    u64 used = 0;
+    for (const char *c = value; *c && used + 3 < sizeof escaped; c++)
+    { // (as :set takes it: a backslash keeps a space)
+        if (*c == ' ' || *c == '\\')
+        {
+            escaped[used++] = '\\';
+        }
+        escaped[used++] = *c;
+    }
+    escaped[used] = 0;
+    switch (option->kind)
+    {
+        case OPTION_BOOL: {
+            picker_complete_add("true", strcmp(value, "true") ? NULL : "(now)");
+            picker_complete_add("false", strcmp(value, "false") ? NULL : "(now)");
+            return;
+        }
+        case OPTION_WORDS: {
+            char word[32];
+            for (s32 i = 0; options_word(option->words, i, word, sizeof word); i++)
+            {
+                picker_complete_add(word, strcmp(word, value) ? NULL : "(now)");
+            }
+            break;
+        }
+        case OPTION_THEME: {
+            char **names;
+            s32 count = theme_names(arena, &names);
+            for (s32 i = 0; i < count; i++)
+            {
+                picker_complete_add(names[i], strcmp(names[i], value) ? "theme" : "theme (now)");
+            }
+            break;
+        }
+        case OPTION_INTEGER:
+        case OPTION_NUMBER:
+        case OPTION_KEY:
+        case OPTION_TEXT: {
+            if (strcmp(value, "false") != 0)
+            {
+                picker_complete_add(escaped, "(now)");
+            }
+            break;
+        }
+        case OPTION_FUNCTION: {
+            return; // (Lua only)
+        }
+    }
+    if (option->false_is_min || option->kind == OPTION_THEME)
+    {
+        picker_complete_add("false", strcmp(value, "false") ? "off" : "off (now)");
     }
 }

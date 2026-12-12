@@ -65,7 +65,9 @@ static s32 options_set(lua_State *lua);
 static void options_value_text(s32 index, char *text, u64 size);
 // :set: show options, or set them, as Neovim's
 static s32 command_set(Args *a);
-// the options and their values, for :set's completion
-static void options_complete(void);
+// the options and their values, for :set's completion; with_off: noNAME too, for those that can be off
+static void options_complete(bool with_off);
+// the values an option takes, for :set NAME=
+static void options_complete_values(Arena *arena, const char *name);
 
 #endif
