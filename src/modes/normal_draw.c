@@ -34,6 +34,10 @@ static void normal_draw_yank(Pane *p, s32 top, s32 bottom)
         {
             x0 = y == a.y ? a.x : 0, x1 = y == b.y ? b.x : normal_width - 1;
         }
+        if (normal_state.yank_mode != V_BLOCK)
+        { // (the text only, not the spaces after it: what the yank copies)
+            x1 = MIN(x1, normal_row_end(y));
+        }
         for (s32 x = x0; x <= x1; x++)
         {
             normal_paint_cell(p, top, x, y, app.opt.c_search_current, true);
