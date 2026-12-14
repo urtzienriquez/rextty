@@ -40,6 +40,7 @@ static struct
     // the text yanked last, lit until yank_until (0: not lit), as Neovim's vim.hl.on_yank
     Point yank_start, yank_end;
     s32 yank_mode;
+    bool yank_to_end; // a block that went to each line's end ($)
     f64 yank_until;
     u64 yank_gen; // the pane it was in
 } normal_state = {.wait_char = -1, .cur_match = -1};
@@ -425,12 +426,35 @@ static void normal_view_row(Pane *p, s32 top, Point cursor)
     p->dirty = true;
 }
 
+// the visual block goes to each line's own end: $ in it, and j or k after (Neovim's curswant at MAXCOL)
+static bool normal_block_to_end(void)
+{
+    return normal_state.vmode == V_BLOCK && normal_state.want_x == INT_MAX;
+}
+
+// the last column of a row's text, -1 when it has none
+static s32 normal_row_end(s32 y)
+{
+    return normal_empty_row(y) ? -1 : normal_line_end(y);
+}
+
 static bool normal_make_selection(Point a, Point b, s32 mode, GhosttySelection *sel)
 {
     if (mode != V_BLOCK && normal_point_compare(a, b) > 0)
     {
         Point t = a;
         a = b, b = t;
+    }
+    if (mode == V_BLOCK && normal_block_to_end())
+    { // (a rectangle to the longest line's end: what is past a shorter line's end is spaces, which the yank
+      // trims and the drawing leaves unlit, normal_draw_block_ends)
+        // (a is the anchor: the cursor's side is the end of the line, so the block starts at the anchor's column)
+        s32 left = a.x, right = left, first = MIN(a.y, b.y), last = MAX(a.y, b.y);
+        for (s32 y = first; y <= last; y++)
+        {
+            right = MAX(right, normal_row_end(y));
+        }
+        a = (Point){left, first}, b = (Point){right, last};
     }
     if (mode == V_LINE)
     {

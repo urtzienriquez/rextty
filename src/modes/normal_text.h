@@ -17,6 +17,8 @@ static void normal_scroll_to(u64 row);
 static void normal_clamp(Point *p);
 static void normal_show_cursor(void);
 static void normal_cursor_into_view(void);
+static bool normal_block_to_end(void);
+static s32 normal_row_end(s32 y);
 static bool normal_make_selection(Point a, Point b, s32 mode, GhosttySelection *sel);
 static void normal_update_selection(void);
 // malloc'd

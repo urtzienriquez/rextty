@@ -283,7 +283,8 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
                                                                                            : normal_state.cur;
                 if (normal_state.vmode == V_BLOCK)
                 {
-                    a = (Point){MIN(normal_state.anchor.x, normal_state.cur.x),
+                    a = (Point){normal_block_to_end() ? normal_state.anchor.x
+                                                      : MIN(normal_state.anchor.x, normal_state.cur.x),
                                 MIN(normal_state.anchor.y, normal_state.cur.y)};
                 }
                 normal_yank_range(normal_state.anchor, normal_state.cur, normal_state.vmode);

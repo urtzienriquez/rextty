@@ -125,6 +125,8 @@ prompt. Colours: `search`, `search_current`.
 v                select characters                          `visual`         *v*
 V                select lines                               `visual-line`    *V*
 <C-v>            select a block                             `visual-block` *<C-v>*
+                 `$` in it: each line to its own end, as
+                 in Neovim (`j` and `k` keep it)
 o  O             (selecting) the cursor to the other end    `other-end`  *v_o* *v_O*
 y                yank the selection, or `y` and a motion    `yank`           *y*
                  or object: `yw`, `y$`, `yi(`, `y3j`

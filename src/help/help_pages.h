@@ -564,6 +564,8 @@ static const HelpPage help_pages[] = {
     "v                select characters                          `visual`         *v*\n"
     "V                select lines                               `visual-line`    *V*\n"
     "<C-v>            select a block                             `visual-block` *<C-v>*\n"
+    "                 `$` in it: each line to its own end, as\n"
+    "                 in Neovim (`j` and `k` keep it)\n"
     "o  O             (selecting) the cursor to the other end    `other-end`  *v_o* *v_O*\n"
     "y                yank the selection, or `y` and a motion    `yank`           *y*\n"
     "                 or object: `yw`, `y$`, `yi(`, `y3j`\n"

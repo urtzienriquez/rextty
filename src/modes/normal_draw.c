@@ -22,13 +22,13 @@ static void normal_paint_cell(Pane *p, s32 top, s32 x, s32 y, u32 bg, bool dark_
 static void normal_draw_yank(Pane *p, s32 top, s32 bottom)
 {
     Point a = normal_state.yank_start, b = normal_state.yank_end;
-    s32 left = MIN(a.x, b.x), right = MAX(a.x, b.x);
+    s32 left = normal_state.yank_to_end ? a.x : MIN(a.x, b.x), right = MAX(a.x, b.x); // (a: the anchor)
     for (s32 y = MAX(MIN(a.y, b.y), top); y <= MIN(MAX(a.y, b.y), bottom - 1); y++)
     {
         s32 x0 = 0, x1 = normal_width - 1;
         if (normal_state.yank_mode == V_BLOCK)
         {
-            x0 = left, x1 = right;
+            x0 = left, x1 = normal_state.yank_to_end ? normal_row_end(y) : right;
         }
         else if (normal_state.yank_mode == V_CHAR)
         {
@@ -37,6 +37,25 @@ static void normal_draw_yank(Pane *p, s32 top, s32 bottom)
         for (s32 x = x0; x <= x1; x++)
         {
             normal_paint_cell(p, top, x, y, app.opt.c_search_current, true);
+        }
+    }
+}
+
+// a visual block to each line's end: the selection is a rectangle to the longest line's end, and a shorter line's
+// cells past its own end aren't lit, as Neovim shows it
+static void normal_draw_block_ends(Pane *p, s32 top, s32 bottom)
+{
+    Point a = normal_state.anchor, b = normal_state.cur;
+    s32 left = a.x; // (the cursor's side is the end of each line)
+    for (s32 y = MAX(MIN(a.y, b.y), top); y <= MIN(MAX(a.y, b.y), bottom - 1); y++)
+    {
+        for (s32 x = MAX(normal_row_end(y) + 1, left); x < p->w; x++)
+        {
+            s32 sx = p->x + x, sy = p->y + (y - top);
+            if (sx >= 0 && sy >= 0 && sx < app.scr.cols && sy < app.scr.rows)
+            {
+                app.scr.cur[(u64)sy * (u64)app.scr.cols + (u64)sx].attrs &= (u16)~SCELL_SELECTED;
+            }
         }
     }
 }
@@ -64,13 +83,19 @@ static void normal_tick(f64 now, f64 *wake)
 static void normal_after_draw(Pane *p)
 {
     bool lit = normal_state.yank_until > 0 && normal_state.yank_gen == p->gen; // (NORMAL may have moved since)
-    if (!normal_state.on || p->gen != normal_state.gen || (!normal_state.match_count && !lit) || !normal_begin())
+    bool block_ends = normal_block_to_end();
+    if (!normal_state.on || p->gen != normal_state.gen || (!normal_state.match_count && !lit && !block_ends) ||
+        !normal_begin())
     {
         return;
     }
     const Options *o = &app.opt;
     s32 vis = (s32)MIN(view_len, (u64)p->h);
     s32 top = (s32)view_off, bottom = top + vis; // [top, bottom)
+    if (block_ends)
+    {
+        normal_draw_block_ends(p, top, bottom);
+    }
     if (lit)
     {
         normal_draw_yank(p, top, bottom);
