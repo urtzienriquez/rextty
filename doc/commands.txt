@@ -10,6 +10,11 @@ Arguments:
   {dir}       `left`, `down`, `up` or `right`
   next  previous   also `+` and `-`
   {N}         a number; a tab's counts from |'tab_base_index'|
+                                                               *:count*
+A tab command takes a count before its name too, as Neovim's: `:3tabnext` is
+`:tabnext 3`, `:$tabmove` is `:tabmove $`. A count typed before a key whose
+command takes one goes to it: `3gt` runs `:3tabnext`. (Rex's actions and Lua
+functions don't take a count.) Another command with a count is an error.
   [name]      a name you may leave out: rextty asks for it in the minibuffer,
               with completion, or uses the current one
   !           skips the command's question (|:bang|)
@@ -129,20 +134,30 @@ See |sessions.txt|.
 ==============================================================================
 4. Tabs                                                        *commands-tabs*
 
-See |layout.txt|.
+See |layout.txt|. A tab is named as in Neovim: N (its number), `+N` and `-N`
+(N tabs after or before this one; `+` and `-`: one), `$` the last, `#` the one
+shown before.
 
-:tabnew [name]          Open a tab, with a shell in the focused pane's            *:tabnew*
-                        directory. <C-w>t.
-:tabnext [N]            The next tab (after the last: the first), or tab N.     *:tabnext*
-                        `gt`, <C-M-l>, <leader>1 … 9.
-:tabprevious            The tab before (before the first: the last). `gT`,  *:tabprevious*
-                        <C-M-h>.
+:tabs                   The tabs, to go to one: `%` the one shown, `#` the one     *:tabs*
+                        before it.
+:tabnew [name]          Open a tab after this one, with a shell in the focused    *:tabnew*
+                        pane's directory. `:0tabnew` first, `:$tabnew` last,
+                        `:Ntabnew` after tab N. <leader>tn.
+:tabnext [N]            The next tab (after the last: the first), or that tab   *:tabnext*
+                        (`:tabnext 3`, `:3tabnext`, `:tabnext #`). `gt`, `{N}gt`,
+                        <C-M-l>, <leader>1 … 9, `g<Tab>`.
+:tabprevious [N]        N tabs back (before the first: the last). `gT`,      *:tabprevious*
+                        `{N}gT`, <C-M-h>.
+:tabfirst  :tablast     The first tab, the last.                     *:tabfirst* *:tablast*
 :tabrename [name]       Rename this tab. <leader>tr.                           *:tabrename*
-:tabmove backward|forward  Move the tab.                                        *:tabmove*
+:tabmove [N]            Move the tab after tab N (`0`: first), `+N` or `-N`      *:tabmove*
+                        places, or (`$`, or nothing) last. `backward` and
+                        `forward`: a place.
 :tabtosession [next|previous|name]  Move the tab to another session;      *:tabtosession*
                         none: choose one. <leader>ts.
-:tabclose               Close this tab and its panes.                           *:tabclose*
-:tabonly                Close every other tab.                                   *:tabonly*
+:tabclose [N]           Close this tab and its panes, or tab N; the tab on     *:tabclose*
+                        the right comes (on the left from the last), as Neovim's.
+:tabonly [N]            Close every other tab (but tab N).                       *:tabonly*
 :tabmute                Mute this tab: no bells, marks or notifications;         *:tabmute*
                         again unmutes (|activity|).
 :tabunread              Mark this tab with `•` until you come back to it.      *:tabunread*
@@ -177,12 +192,15 @@ asks for the id. >
                         files: `:panesplit down htop`. The pane closes when it
                         ends.
 :panefocus {dir}|next|previous  Focus another pane. <C-w>h/j/k/l.          *:panefocus*
+                        `first`: the top left one, `last`: the bottom right
+                        one (<C-w>t, <C-w>b).
 :panenavigate {dir}     As `:panefocus`, but in a Neovim pane Neovim's       *:panenavigate*
                         own windows first. <M-h/j/k/l>.
 :paneresize {dir} [N]   Move the pane's border N cells (|'pane_resize_step'|).  *:paneresize*
                         <M-S-h/j/k/l>.
 :paneswap {dir}         Swap the pane with its neighbour. <C-w>H/J/K/L.        *:paneswap*
-:panetotab              Move the pane to another tab: choose one.             *:panetotab*
+:panetotab [new]        Move the pane to another tab: choose one. `new`: to a  *:panetotab*
+                        new tab after this one, as Neovim's <C-w>T.
                         <leader>pt.
 :panezoom               Zoom the pane to fill the tab; again: back. <C-w>z.    *:panezoom*
 :panerename [name]      Name the pane: on its float, its tab and the         *:panerename*

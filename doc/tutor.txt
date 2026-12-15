@@ -86,11 +86,12 @@ LESSON 5: TABS                                                     *tutor-5*
 
 A tab is a layout of panes. |tab|
 
-{x:tabnew} 1. <C-w>t opens a tab.
+{x:tabnew} 1. <leader>tn opens a tab.
 
 {x:tabrename} 2. <leader>tr renames it. Call it `scratch`.
 
-{x:tabnext} 3. `gt` goes to the next tab, `gT` to the one before.
+{x:tabnext} 3. `gt` goes to the next tab, `gT` to the one before, `1gt` to the
+first.
 
 {x:tabclose} 4. `:tabclose` closes the tab you made (go to it first).
 

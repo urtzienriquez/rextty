@@ -18,6 +18,24 @@ static const char *command_text_after(Args *a, s32 words)
     return text + strspn(text, " \t");
 }
 
+static const char *command_arg_or_count(Args *a, s32 i, char *buffer, u64 size)
+{
+    if (command_arg(a, i))
+    {
+        return command_arg(a, i);
+    }
+    if (!a->has_count)
+    {
+        return NULL;
+    }
+    if (a->count == COMMAND_COUNT_LAST)
+    {
+        return "$";
+    }
+    snprintf(buffer, size, "%d", a->count);
+    return buffer;
+}
+
 static s32 command_detach(Args *a)
 {
     snprintf(app.exit_msg, sizeof app.exit_msg, "detached from %s", app.session_label);
@@ -247,15 +265,85 @@ static s32 command_sessionrename(Args *a)
     return 0;
 }
 
+// the index of the tab shown (-1: none)
+static s32 tab_current_index(void)
+{
+    for (s32 i = 0; i < app.tab_count; i++)
+    {
+        if (!strcmp(app.tabs[i].id, app.active_tab))
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// a tab as Neovim's tab commands name one: N (counting from 'tab_base_index', as the bar), +N or -N from this one
+// (+ and -: one), $ the last, # the one shown before; its index, or -1 (and fail)
+static s32 tab_index_named(const char *word)
+{
+    s32 current = tab_current_index(), index;
+    char *end;
+    if (!strcmp(word, "$"))
+    {
+        index = app.tab_count - 1;
+    }
+    else if (!strcmp(word, "#"))
+    {
+        for (index = app.tab_count - 1; index >= 0 && strcmp(app.tabs[index].id, app.previous_tab); index--)
+        {
+        }
+        if (index < 0)
+        {
+            fail("no tab shown before this one");
+            return -1;
+        }
+    }
+    else if (*word == '+' || *word == '-')
+    {
+        s64 steps = word[1] ? strtol(word + 1, &end, 10) : 1;
+        if ((word[1] && *end) || steps < 0)
+        {
+            fail("no tab %s", word);
+            return -1;
+        }
+        index = (s32)MAX(MIN(current + (*word == '+' ? steps : -steps), INT32_MAX), -1);
+    }
+    else
+    {
+        s64 number = strtol(word, &end, 10);
+        if (end == word || *end)
+        {
+            fail("no tab %s (N, +N, -N, $ or #)", word);
+            return -1;
+        }
+        index = (s32)MAX(MIN(number - app.opt.tab_base_index, INT32_MAX), -1);
+    }
+    if (index < 0 || index >= app.tab_count)
+    {
+        fail("no tab %s", word);
+        return -1;
+    }
+    return index;
+}
+
+// a new tab goes after tab N ($: last, one before the first: first), as Neovim's :Ntabnew; else after this one
 static s32 command_tabnew(Args *a)
 {
+    s32 after = tab_current_index();
+    if (a->has_count)
+    {
+        after = a->count == COMMAND_COUNT_LAST ? app.tab_count - 1 : a->count - app.opt.tab_base_index;
+    }
+    after = MAX(after, -1);
     Buffer b = {0};
     buffer_append_text(&b, "\"focus\":true");
     if (a->rest && *a->rest)
     {
         json_kv(&b, "window_label", a->rest);
     }
-    shell_new("session.new_window", (char *)b.p, NULL);
+    // (Rex adds it at the end: shell_new moves it before the tab after it)
+    shell_new("session.new_window", (char *)b.p, NULL, after + 1 < app.tab_count ? app.tabs[after + 1].id : NULL);
     buffer_free(&b);
     return 0;
 }
@@ -269,45 +357,69 @@ static void tab_focus_id(const char *id)
     buffer_free(&b);
 }
 
-// the next or previous tab, round from the last to the first (as Vim's gt and gT)
-static void tab_focus_step(s32 d)
+// steps tabs on or back, round from the last to the first (as Vim's gt and N gT)
+static void tab_focus_step(s32 steps)
 {
-    s32 n = app.tab_count, i = 0;
-    while (i < n && strcmp(app.tabs[i].id, app.active_tab))
+    s32 n = app.tab_count, i = tab_current_index();
+    if (n > 1 && i >= 0)
     {
-        i++;
+        tab_focus_id(app.tabs[((i + steps) % n + n) % n].id);
     }
-    if (n > 1 && i < n)
+    else if (n > 1)
     {
-        tab_focus_id(app.tabs[(i + d + n) % n].id);
-    }
-    else
-    {
-        session_call(d > 0 ? "session.focus_next_window" : "session.focus_previous_window", NULL);
+        session_call(steps > 0 ? "session.focus_next_window" : "session.focus_previous_window", NULL);
     }
 }
 
+// :tabnext: the next tab; :tabnext N (or :Ntabnext, Ngt), +N, -N, $, #: that tab
 static s32 command_tabnext(Args *a)
 {
-    if (!command_arg(a, 1))
+    char count[16];
+    const char *word = command_arg_or_count(a, 1, count, sizeof count);
+    if (!word)
     {
         tab_focus_step(1);
         return 0;
     }
-    char *end;
-    s64 i = strtol(command_arg(a, 1), &end, 10) - app.opt.tab_base_index;
-    if (*end || i < 0 || i >= app.tab_count)
+    s32 i = tab_index_named(word);
+    if (i < 0)
     {
-        fail("tabnext: no tab %s", command_arg(a, 1));
         return -1;
     }
     tab_focus_id(app.tabs[i].id);
     return 0;
 }
 
+// :tabprevious [N] (or :Ntabprevious, N gT): N tabs back
 static s32 command_tabprevious(Args *a)
 {
-    tab_focus_step(-1);
+    char count[16], *end;
+    const char *word = command_arg_or_count(a, 1, count, sizeof count);
+    s64 steps = word ? strtol(word, &end, 10) : 1;
+    if (word && (end == word || *end || steps < 1))
+    {
+        fail("tabprevious: N, a number of tabs");
+        return -1;
+    }
+    tab_focus_step(-(s32)(MIN(steps, 99999) % MAX(app.tab_count, 1)));
+    return 0;
+}
+
+static s32 command_tabfirst(Args *a)
+{
+    if (app.tab_count)
+    {
+        tab_focus_id(app.tabs[0].id);
+    }
+    return 0;
+}
+
+static s32 command_tablast(Args *a)
+{
+    if (app.tab_count)
+    {
+        tab_focus_id(app.tabs[app.tab_count - 1].id);
+    }
     return 0;
 }
 
@@ -361,17 +473,42 @@ static void command_close_tab(const char *id)
     buffer_free(&b);
 }
 
+// :tabclose [N|+N|-N|$|#] (or :Ntabclose): this tab, or that one. Closing the one shown goes to the tab on its
+// right (the last's: on its left), as Neovim's (its 'tabclose' empty)
 static s32 command_tabclose(Args *a)
 {
-    command_close_tab(app.active_tab);
+    char count[16];
+    const char *word = command_arg_or_count(a, 1, count, sizeof count);
+    s32 current = tab_current_index(), i = word ? tab_index_named(word) : current;
+    if (i < 0)
+    {
+        return word ? -1 : 0;
+    }
+    if (i == current && app.tab_count > 1)
+    {
+        tab_focus_id(app.tabs[i + 1 < app.tab_count ? i + 1 : i - 1].id);
+    }
+    command_close_tab(app.tabs[i].id);
     return 0;
 }
 
+// :tabonly [N|+N|-N|$|#] (or :Ntabonly): close every tab but this one, or that one
 static s32 command_tabonly(Args *a)
 {
+    char count[16];
+    const char *word = command_arg_or_count(a, 1, count, sizeof count);
+    s32 keep = word ? tab_index_named(word) : tab_current_index();
+    if (keep < 0)
+    {
+        return word ? -1 : 0;
+    }
+    if (keep != tab_current_index())
+    {
+        tab_focus_id(app.tabs[keep].id);
+    }
     for (s32 i = 0; i < app.tab_count; i++)
     {
-        if (strcmp(app.tabs[i].id, app.active_tab) != 0)
+        if (i != keep)
         {
             command_close_tab(app.tabs[i].id);
         }
@@ -419,7 +556,7 @@ static s32 command_panesplit(Args *a)
     {
         buffer_append_text(&b, "\"window_id\":"), json_quote_str(&b, app.active_tab);
     }
-    shell_new("session.new_split", (char *)b.p, command_text_after(a, 1));
+    shell_new("session.new_split", (char *)b.p, command_text_after(a, 1), NULL);
     buffer_free(&b);
     return 0;
 }
@@ -435,14 +572,49 @@ static s32 command_direction_arg(Args *a)
             return i;
         }
     }
-    fail("%s: left, down, up or right%s", a->argv[0], !strcmp(a->argv[0], "panefocus") ? ", next or previous" : "");
+    fail("%s: left, down, up or right%s", a->argv[0],
+         !strcmp(a->argv[0], "panefocus") ? ", next, previous, first or last" : "");
     return -1;
+}
+
+// the tab's first pane, top left (Neovim's <C-w>t), or its last, bottom right (<C-w>b); NULL: none
+static const char *pane_at_corner(bool last)
+{
+    const Pane *found = NULL;
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        const Pane *pane = app.panes[i];
+        if (pane->z || pane->w <= 0 || pane->h <= 0)
+        {
+            continue; // (a float, or out of sight)
+        }
+        if (!found)
+        {
+            found = pane;
+            continue;
+        }
+        s32 order = pane->y != found->y ? pane->y - found->y : pane->x - found->x; // (rows first, then columns)
+        if (last ? order > 0 : order < 0)
+        {
+            found = pane;
+        }
+    }
+    return found ? found->block_id : NULL;
 }
 
 static s32 command_panefocus(Args *a)
 {
     static const char *const dirs[] = {"left", "down", "up", "right"};
     const char *which = command_arg(a, 1);
+    if (which && (!strcmp(which, "first") || !strcmp(which, "last")))
+    {
+        const char *id = pane_at_corner(which[0] == 'l');
+        if (id)
+        {
+            pane_focus_block(id);
+        }
+        return 0;
+    }
     if (which && (!strcmp(which, "next") || !strcmp(which, "+")))
     {
         session_call("session.focus_next_pane", "\"wrap\":true"); // (after the last: the first, as Neovim's <C-w>w)

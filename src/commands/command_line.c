@@ -234,6 +234,21 @@ typedef struct
     const char *help;
 } Command;
 
+// the commands that take a count before the name (:3tabnext, and a key's: 3gt), as Neovim's that take a range
+static const char *const command_counted[] = {"tabnew", "tabnext", "tabprevious", "tabmove", "tabclose", "tabonly"};
+
+static bool command_takes_count(const char *name)
+{
+    for (u64 i = 0; i < array_count(command_counted); i++)
+    {
+        if (!strcmp(command_counted[i], name))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 // clang-format off
 static const Command commands[] = {
     // rextty itself
@@ -280,24 +295,27 @@ static const Command commands[] = {
     {"sessionrestore",  command_sessionrestore,  "@saved",                             "[NAME] bring back a saved session (none: choose one)"},
     {"sessiondelete",   command_sessiondelete,   "@saved",                             "NAME delete a saved session (! skips the question)"},
     // tabs
-    {"tabnew",          command_tabnew,          NULL,                                 "[LABEL] open a tab"},
-    {"tabnext",         command_tabnext,         "@tab",                               "[N] go to the next tab (after the last: the first), or to tab N"},
-    {"tabprevious",     command_tabprevious,     NULL,                                 "go to the previous tab (before the first: the last)"},
+    {"tabs",            command_tabs,            NULL,                                 "the tabs, to go to one (as Neovim's :tabs)"},
+    {"tabnew",          command_tabnew,          NULL,                                 "[LABEL] open a tab after this one (:0tabnew first, :$tabnew last, :Ntabnew after tab N)"},
+    {"tabnext",         command_tabnext,         "@tab $ #",                           "[N|+N|-N|$|#] go to the next tab (after the last: the first), or to that tab (:Ntabnext)"},
+    {"tabprevious",     command_tabprevious,     NULL,                                 "[N] go N tabs back (before the first: the last)"},
+    {"tabfirst",        command_tabfirst,        NULL,                                 "go to the first tab"},
+    {"tablast",         command_tablast,         NULL,                                 "go to the last tab"},
     {"tabrename",       command_tabrename,       NULL,                                 "[NAME] rename this tab"},
     {"tabmute",         command_tabmute,         NULL,                                 "mute this tab: no bells, marks or notifications (again: unmute)"},
     {"tabunread",       command_tabunread,       NULL,                                 "mark this tab unread: • until it is shown again"},
     {"panerename",      command_panerename,      NULL,                                 "[NAME] name this pane (empty: give back its own name)"},
-    {"tabmove",         command_tabmove,         "backward forward",                   "backward|forward move the tab"},
+    {"tabmove",         command_tabmove,         "backward forward $",                 "[N|+N|-N|$|backward|forward] move the tab after tab N (0: first), N places, or last"},
     {"tabtosession",    command_tabtosession,    "@session next previous",             "[next|previous|NAME] move the tab to another session"},
-    {"tabclose",        command_tabclose,        NULL,                                 "close this tab and its panes"},
-    {"tabonly",         command_tabonly,         NULL,                                 "close every other tab"},
+    {"tabclose",        command_tabclose,        "@tab $ #",                           "[N|+N|-N|$|#] close this tab and its panes, or that tab"},
+    {"tabonly",         command_tabonly,         "@tab $ #",                           "[N|+N|-N|$|#] close every other tab (but that one)"},
     // panes
     {"panesplit",       command_panesplit,       "right left down up auto",            "[right|left|down|up|auto] [PROGRAM] split the pane: a shell, or the program"},
-    {"panefocus",       command_panefocus,       "left down up right next previous",   "left|down|up|right|next|previous focus another pane"},
+    {"panefocus",       command_panefocus,       "left down up right next previous first last", "left|down|up|right|next|previous|first|last focus another pane"},
     {"panenavigate",    command_panenavigate,    "left down up right",                 "left|down|up|right like panefocus, but Neovim's own windows first"},
     {"paneresize",      command_paneresize,      "left down up right",                 "left|down|up|right [N] move the pane's border"},
     {"paneswap",        command_paneswap,        "left down up right",                 "left|down|up|right swap the pane with its neighbour"},
-    {"panetotab",       command_panetotab,       NULL,                                 "move the pane to another tab"},
+    {"panetotab",       command_panetotab,       "new",                                "[new] move the pane to another tab, or to a new one"},
     {"panezoom",        command_panezoom,        NULL,                                 "zoom the pane (again to undo)"},
     {"panebalance",     command_panebalance,     NULL,                                 "share the space evenly between the panes"},
     {"panefloat",       command_panefloat,       NULL,                                 "float the pane, or put a float back in the layout"},
@@ -419,6 +437,8 @@ static u64 command_complete(void *context, const char *line, u64 cur)
     }
     if (word == 0)
     {
+        start += strspn(line + start, "$0123456789"); // (a count before the name: :3tabnext)
+        start = MIN(start, cur);
         for (u64 i = 0; i < array_count(commands); i++)
         {
             picker_complete_add(commands[i].name, commands[i].help);
@@ -436,6 +456,7 @@ static u64 command_complete(void *context, const char *line, u64 cur)
     {
         a++;
     }
+    a += strspn(line + a, "$0123456789");
     u64 n = strcspn(line + a, " ");
     if (n >= sizeof name)
     {
@@ -724,6 +745,21 @@ static s32 command_run(const char *line)
     {
         return 0;
     }
+    bool has_count = *line == '$' || (*line >= '0' && *line <= '9');
+    s32 count = 0;
+    if (*line == '$')
+    {
+        count = COMMAND_COUNT_LAST, line++;
+    }
+    for (; *line >= '0' && *line <= '9'; line++)
+    {
+        count = MIN(count * 10 + (*line - '0'), 99999); // (as NORMAL mode's counts)
+    }
+    if (has_count && !*line)
+    {
+        fail("a count goes before a command (:3tabnext)");
+        return -1;
+    }
     // the text after the command name, verbatim (for NAME / TEXT / CODE)
     const char *rest = line;
     while (*rest && *rest != ' ')
@@ -739,6 +775,7 @@ static s32 command_run(const char *line)
     Args a = {0};
     command_tokenize(copy, &a);
     a.rest = *rest ? rest : NULL;
+    a.has_count = has_count, a.count = count;
     s32 r = -1;
     if (!a.argc)
     {
@@ -761,12 +798,22 @@ static s32 command_run(const char *line)
         {
             continue;
         }
+        if (has_count)
+        {
+            fail("%s: takes no count", a.argv[0]);
+            scratch_end(scratch);
+            return -1;
+        }
         r = config_user_command(app.user_commands[i].lua_ref, a.argc, a.argv, a.bang);
         scratch_end(scratch);
         return r;
     }
     const Command *command = command_find(a.argv[0]);
-    if (command)
+    if (command && has_count && !command_takes_count(command->name))
+    { // (Neovim's E481)
+        fail("%s: takes no count", command->name);
+    }
+    else if (command)
     {
         r = command->run(&a);
         if (!r)

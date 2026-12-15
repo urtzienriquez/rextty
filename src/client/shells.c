@@ -211,9 +211,26 @@ static void shell_block(Buffer *b, const char *cwd, const char *program)
     buffer_append_text(b, "}}");
 }
 
+// a new tab is made: before the tab it was meant to go before (context: its id; Rex puts a new one last)
+static void shell_on_new_tab(void *context, const Json *payload, const Json *error)
+{
+    const char *id = error ? NULL : json_get_str(payload, "window_id", NULL);
+    if (!id)
+    {
+        return;
+    }
+    Buffer b = {0};
+    buffer_append_text(&b, "\"window_id\":");
+    json_quote_str(&b, id);
+    json_kv(&b, "before_window_id", context);
+    session_call("session.move_window", (char *)b.p);
+    buffer_free(&b);
+}
+
 // a new shell (tab or split) starts in the focused pane's directory: the
 // one its shell reported (OSC 7), else its foreground program's, from Rex
-static void shell_send_new(const char *method, const char *extra, const char *cwd, const char *program)
+static void shell_send_new(const char *method, const char *extra, const char *cwd, const char *program,
+                           const char *before_tab)
 {
     Buffer b = {0};
     buffer_append_text(&b, extra);
@@ -224,7 +241,14 @@ static void shell_send_new(const char *method, const char *extra, const char *cw
     buffer_append_text(&b, "\"layout\":{\"block\":");
     shell_block(&b, cwd, program);
     buffer_append_byte(&b, '}');
-    session_call(method, (char *)b.p);
+    if (before_tab && *before_tab)
+    {
+        session_call_with(method, (char *)b.p, shell_on_new_tab, before_tab, strlen(before_tab) + 1);
+    }
+    else
+    {
+        session_call(method, (char *)b.p);
+    }
     buffer_free(&b);
 }
 
@@ -234,6 +258,7 @@ typedef struct
     char session_id[96]; // (asked in this session: its anchor means nothing in another)
     char extra[800];
     char program[1024];
+    char before_tab[96];
 } NewShell;
 
 static void shell_on_process_cwd(void *context, const Json *payload, const Json *error)
@@ -242,26 +267,27 @@ static void shell_on_process_cwd(void *context, const Json *payload, const Json 
     const char *cwd = error ? NULL : json_get_str(json_get(payload, "foreground"), "cwd", NULL);
     if (!strcmp(n->session_id, app.session_id))
     {
-        shell_send_new(n->method, n->extra, cwd, n->program);
+        shell_send_new(n->method, n->extra, cwd, n->program, n->before_tab);
     }
 }
 
-static void shell_new(const char *method, const char *extra, const char *program)
+static void shell_new(const char *method, const char *extra, const char *program, const char *before_tab)
 {
     char cwd[4096];
     pane_cwd(pane_focused(), cwd, sizeof cwd);
     if (cwd[0] || !app.focused[0])
     {
-        shell_send_new(method, extra, cwd, program);
+        shell_send_new(method, extra, cwd, program, before_tab);
         return;
     }
     NewShell n = {0};
     if (strlen(extra) >= sizeof n.extra || (program && strlen(program) >= sizeof n.program))
     {
-        shell_send_new(method, extra, NULL, program); // (too long to wait with: in the server's directory)
+        shell_send_new(method, extra, NULL, program, before_tab); // (too long to wait with: in the server's directory)
         return;
     }
     copy_text(n.program, sizeof n.program, program ? program : "");
+    copy_text(n.before_tab, sizeof n.before_tab, before_tab ? before_tab : "");
     copy_text(n.method, sizeof n.method, method);
     copy_text(n.session_id, sizeof n.session_id, app.session_id);
     copy_text(n.extra, sizeof n.extra, extra);

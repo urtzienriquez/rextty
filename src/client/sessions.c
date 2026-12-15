@@ -97,7 +97,7 @@ static void session_drop_state(void)
     {
         copy_text(app.previous_focused, sizeof app.previous_focused, app.focused);
     }
-    app.active_tab[0] = app.focused[0] = 0;
+    app.active_tab[0] = app.focused[0] = app.previous_tab[0] = 0;
     app.had_windows = app.made_window = false;
     app.view_pending = app.view_again = false;
     app.drag_pane_gen = 0;
@@ -202,6 +202,12 @@ static void session_gone(void)
 
 static void session_call(const char *method, const char *extra)
 {
+    session_call_with(method, extra, NULL, NULL, 0);
+}
+
+static void session_call_with(const char *method, const char *extra, RexReply reply, const void *context,
+                              u64 context_size)
+{
     Buffer b = {0};
     buffer_append_text(&b, "{\"session_id\":");
     json_quote_str(&b, app.session_id);
@@ -211,6 +217,6 @@ static void session_call(const char *method, const char *extra)
         buffer_append_text(&b, extra);
     }
     buffer_append_byte(&b, '}');
-    rex_call(&app.rex, method, (char *)b.p, NULL, NULL);
+    rex_call_with(&app.rex, method, (char *)b.p, reply, NULL, context, context_size);
     buffer_free(&b);
 }

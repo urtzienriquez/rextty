@@ -10,6 +10,7 @@ static void choice_add(const char *id, const char *line);
 static s32 choice_open(const char *prompt, SelectDone done, const char *refresh);
 static s32 command_panetotab(Args *a);
 static s32 command_tabmove(Args *a);
+static s32 command_tabs(Args *a);
 static s32 command_tabtosession(Args *a);
 static s32 command_panefloat(Args *a);
 static s32 command_floatnew(Args *a);

@@ -116,6 +116,19 @@ static bool normal_busy(void)
            (normal_state.count || normal_state.op || normal_state.sequence_count || normal_state.wait_char >= 0);
 }
 
+static s32 normal_count_alone(void)
+{
+    return normal_state.on && !normal_state.op && !normal_state.sequence_count && normal_state.wait_char < 0
+               ? normal_state.count
+               : 0;
+}
+
+static void normal_count_drop(void)
+{
+    normal_state.count = 0;
+    app.bar_dirty = true;
+}
+
 static void normal_escape(void)
 {
     if (normal_begin())

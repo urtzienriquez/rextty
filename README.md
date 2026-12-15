@@ -235,7 +235,8 @@ and what they do, like mini.clue. `+name` marks a group of more keys.
 | `esc` | leave the selection, then the search's highlights |
 | `:`, `ctrl+l` | the command line; redraw |
 | `K`, `gx` | the help for the word under the cursor; open the link under it |
-| `gt gT` | next and previous tab (round from the last to the first) |
+| `gt gT`, `ctrl+pagedown ctrl+pageup` | next and previous tab (round from the last to the first); `3gt` tab 3, `2gT` two back |
+| `g tab` | the tab you were on before |
 | `+ - =` | zoom in, out, back to 100% (the window: its font, a point at a time; in a terminal the zoom is the terminal's own) |
 | `ZD` | detach: leave, the session keeps running |
 | `ZZ` | close the session and its programs (asks first) |
@@ -243,7 +244,9 @@ and what they do, like mini.clue. `+name` marks a group of more keys.
 | `ctrl+w h/j/k/l`, arrows, `w p` | focus a pane; the next, the previous |
 | `ctrl+w H/J/K/L` | move the pane (swap with the neighbour) |
 | `ctrl+w v / s` | split right / down |
-| `ctrl+w t` | a new tab |
+| `ctrl+w t / b` | the first pane (top left) / the last |
+| `ctrl+w T` | move the pane to a new tab |
+| `ctrl+w gt / gT / g tab` | as `gt`, `gT`, `g tab` |
 | `ctrl+w q / o` | close the pane / the others |
 | `ctrl+w z / =` | zoom the pane (again: back) / balance the panes |
 
@@ -295,6 +298,7 @@ tabs use Neovim's keys (above). Keys are written in Rex's spelling: `shift+5` is
 | `s]` / `s[` | `:sessionnext` / `:sessionprevious` | |
 | `ss` / `fs` | `:sessionsave` / `:sessionrestore` | save the session; restore a saved one |
 | **`t`** | **tab** | |
+| `tn` | `:tabnew` | a new tab, after this one |
 | `tr` | `:tabrename` | |
 | `ts` | `:tabtosession` | move the tab to another session |
 | **`p`** | **pane** | |
@@ -508,7 +512,7 @@ One vocabulary runs through the commands, Lua and the options: the objects
 | rextty | `:detach`, `:server [SERVER]`, `:serverstop[!]`, `:redraw`, `:reload`, `:lua CODE`, `:echo [TEXT]`, `:open URL`, `:help [TOPIC]`, `:tutor [LESSON]`, `:action NAME ARGS`, `:undo`, `:historyback`, `:historyforward`, `:mode normal\|terminal`, `:normal KEYS`, `:search [backward\|next\|previous]` |
 | lists | `:keys`, `:commands`, `:sessions`, `:servers`, `:clients`, `:normalcommands`, `:activity`, `:resumes`, `:themes`, `:floats`, `:panes`, `:ports` |
 | sessions | `:session NAME`, `:sessionnew`, `:sessionnext`, `:sessionprevious`, `:sessionrename`, `:sessionclose[!]`, `:sessionsave`, `:sessionrestore`, `:sessiondelete[!]` |
-| tabs | `:tabnew`, `:tabnext [N]`, `:tabprevious`, `:tabrename`, `:tabmove backward\|forward`, `:tabtosession [next\|previous\|NAME]`, `:tabclose`, `:tabonly`, `:tabmute`, `:tabunread` |
+| tabs | `:tabs`, `:tabnew`, `:tabnext [N\|+N\|-N\|$\|#]`, `:tabprevious [N]`, `:tabfirst`, `:tablast`, `:tabrename`, `:tabmove [N\|+N\|-N\|$]`, `:tabtosession [next\|previous\|NAME]`, `:tabclose [N]`, `:tabonly [N]`, `:tabmute`, `:tabunread`; a count before the name as in Neovim (`:3tabnext`, `:0tabnew`) |
 | panes | `:panesplit [right\|left\|down\|up\|auto] [PROGRAM]`, `:panefocus DIR\|next\|previous`, `:panenavigate DIR`, `:paneresize DIR [N]`, `:paneswap DIR`, `:panetotab`, `:panezoom`, `:panerename [NAME]`, `:panebalance`, `:panefloat`, `:pane NAME\|ID`, `:panesend [TEXT]` (`make<CR>`, `<C-c>`, `<leader>`; none: the next key as it is), `:panescroll N\|pageup\|pagedown\|top\|bottom\|prompt next\|prompt previous`, `:paneclear [PANE]`, `:panereset [PANE]`, `:paneclose`, `:paneonly` |
 | floats | `:floatnew [PROGRAM]`, `:floatmove DIR [N]`, `:floatresize DIR [N]`, `:floatraise`, `:floatlower`, `:floatclose`, `:floatminimize [all]`, `:floats` |
 | the theme | `:theme [NAME]` (none: which is shown) |

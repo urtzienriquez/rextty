@@ -15,13 +15,19 @@ The marks are Nerd Font symbols: Ghostty has them built in, and the window's
 default font has them. With no bar, the bottom-right corner shows the same
 marks for the tab you're on. |'tab_title'| names tabs your way.
 
-gt                  The next tab; after the last, the first.               *gt*
-gT                  The tab before; before the first, the last.            *gT*
+gt                  The next tab; after the last, the first. {N}gt: tab N, *gt*
+                    as Neovim's (`3gt`).
+gT                  The tab before; before the first, the last. {N}gT: N   *gT*
+                    tabs back.
+g<Tab>              The tab you were on before (|:tabnext| `#`).       *g<Tab>*
+<C-PageDown>        As `gt` and `gT`.                             *<C-PageDown>*
+<C-PageUp>                                                          *<C-PageUp>*
 <leader>1 … 9       Tab 1 to 9.
+<leader>tn          A new tab, after this one (|:tabnew|).
 <C-M-l>  <C-M-h>    The next tab, the one before, in both modes.
 
-`:tabnew`, `:tabclose`, `:tabonly`, `:tabrename`, `:tabmove`, `:tabtosession`:
-|commands-tabs|.
+`:tabs` lists them; `:tabnew`, `:tabclose`, `:tabonly`, `:tabmove`,
+`:tabfirst`, `:tablast`… : |commands-tabs|.
 
 ==============================================================================
 PANES                                                                *pane*
@@ -42,7 +48,11 @@ held too (<C-w><C-v>):
                               neighbour (|:paneswap|)         *<C-w>J* *<C-w>K*
                                                                     *<C-w>L*
 <C-w>v  <C-w>s      split right, split down (|:panesplit|)    *<C-w>v* *<C-w>s*
-<C-w>t              a new tab (|:tabnew|)                             *<C-w>t*
+<C-w>t  <C-w>b      the first pane (top left), the last          *<C-w>t*
+                    (bottom right)                                    *<C-w>b*
+<C-w>T              move the pane to a new tab (|:panetotab| `new`)   *<C-w>T*
+<C-w>gt  <C-w>gT    as `gt`, `gT` and `g<Tab>`                       *<C-w>gt*
+<C-w>g<Tab>                                                 *<C-w>gT* *<C-w>g<Tab>*
 <C-w>q              close the pane (|:paneclose|)                     *<C-w>q*
 <C-w>o              close the other panes (|:paneonly|)               *<C-w>o*
 <C-w>z              zoom the pane; again: back (|:panezoom|)          *<C-w>z*

@@ -10,7 +10,8 @@ static void shell_launch(Buffer *b, char *argv0, u64 n);
 static void shell_options(Buffer *b, bool comma);
 // program: a command line to run in place of the shell (NULL: the shell)
 static void shell_block(Buffer *b, const char *cwd, const char *program);
-// a new tab, split or float (method) with a shell (or program), in the focused pane's directory
-static void shell_new(const char *method, const char *extra, const char *program);
+// a new tab, split or float (method) with a shell (or program), in the focused pane's directory; a new tab goes
+// before the tab before_tab (NULL: last)
+static void shell_new(const char *method, const char *extra, const char *program, const char *before_tab);
 
 #endif

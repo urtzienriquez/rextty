@@ -143,8 +143,69 @@ static void pane_on_pick_tab(void *context, s32 idx, const char *query)
     choice_free();
 }
 
+typedef struct
+{
+    char block_id[96];   // the pane
+    char before_tab[96]; // the tab the new one goes before ("": last)
+} PaneToNewTab;
+
+// a pane taken into a new tab: Rex makes a tab only with new panes, so it has one that waits (cat), the pane goes
+// beside it, and that one closes
+static void pane_on_new_tab(void *context, const Json *payload, const Json *error)
+{
+    const PaneToNewTab *move = context;
+    const Json *blocks = error ? NULL : json_get(payload, "block_ids");
+    const char *waiting = blocks && blocks->child && blocks->child->type == J_STR ? blocks->child->s : NULL;
+    const char *tab = error ? NULL : json_get_str(payload, "window_id", NULL);
+    if (!waiting || !tab)
+    {
+        return;
+    }
+    Buffer b = {0};
+    buffer_append_text(&b, "\"block_id\":");
+    json_quote_str(&b, move->block_id);
+    json_kv(&b, "anchor_block_id", waiting);
+    buffer_append_text(&b, ",\"direction\":\"horizontal\",\"side\":\"after\"");
+    session_call("session.move_block", (char *)b.p);
+    b.len = 0;
+    buffer_append_text(&b, "\"block_id\":");
+    json_quote_str(&b, waiting);
+    session_call("block.close", (char *)b.p);
+    if (move->before_tab[0])
+    {
+        b.len = 0;
+        buffer_append_text(&b, "\"window_id\":");
+        json_quote_str(&b, tab);
+        json_kv(&b, "before_window_id", move->before_tab);
+        session_call("session.move_window", (char *)b.p);
+    }
+    buffer_free(&b);
+    pane_focus_block(move->block_id);
+}
+
+// :panetotab: choose a tab to move the pane to; :panetotab new: to a new tab, after this one (Neovim's <C-w>T)
 static s32 command_panetotab(Args *a)
 {
+    if (command_arg(a, 1) && !strcmp(command_arg(a, 1), "new"))
+    {
+        if (!app.focused[0] || app.pane_count < 2)
+        {
+            fail("panetotab: the pane is alone in its tab");
+            return -1;
+        }
+        PaneToNewTab move = {0};
+        copy_text(move.block_id, sizeof move.block_id, app.focused);
+        s32 current = tab_current_index();
+        if (current + 1 < app.tab_count)
+        {
+            copy_text(move.before_tab, sizeof move.before_tab, app.tabs[current + 1].id);
+        }
+        session_call_with("session.new_window",
+                          "\"focus\":true,\"layout\":{\"block\":{\"flavor\":\"" SHELL_FLAVOR
+                          "\",\"options\":{\"shell\":\"none\",\"login\":false,\"command\":[\"cat\"]}}}",
+                          pane_on_new_tab, &move, sizeof move);
+        return 0;
+    }
     choice_begin();
     for (s32 i = 0; i < app.tab_count; i++)
     {
@@ -165,39 +226,94 @@ static s32 command_panetotab(Args *a)
     return choice_open("move the pane to tab ", pane_on_pick_tab, NULL);
 }
 
+// :tabmove N (or :Ntabmove): after tab N (one before the first: first); +N, -N: N places on or back;
+// $ or nothing: last, as Neovim's; backward and forward: one place
 static s32 command_tabmove(Args *a)
 {
-    const char *d = a->argc > 1 ? a->argv[1] : "";
-    bool back = !strcmp(d, "backward") || !strcmp(d, "left") || !strcmp(d, "-");
-    bool fwd = !strcmp(d, "forward") || !strcmp(d, "right") || !strcmp(d, "+");
-    if (!back && !fwd)
+    s32 current = tab_current_index(), last = app.tab_count - 1, to;
+    if (current < 0)
     {
-        fail("tabmove: backward or forward");
-        return -1;
+        return 0;
     }
-    s32 i = 0;
-    while (i < app.tab_count && strcmp(app.tabs[i].id, app.active_tab) != 0)
+    char count[16], *end;
+    const char *word = command_arg_or_count(a, 1, count, sizeof count);
+    if (!word || !strcmp(word, "$"))
     {
-        i++;
+        to = last;
     }
-    if (i == app.tab_count || (back && i == 0) || (fwd && i == app.tab_count - 1))
+    else if (!strcmp(word, "backward") || !strcmp(word, "forward"))
+    {
+        to = MAX(MIN(current + (word[0] == 'f' ? 1 : -1), last), 0);
+    }
+    else if (*word == '+' || *word == '-')
+    {
+        s64 steps = word[1] ? strtol(word + 1, &end, 10) : 1;
+        if ((word[1] && *end) || steps < 0)
+        {
+            fail("tabmove: N, +N, -N, $, backward or forward");
+            return -1;
+        }
+        steps = MIN(steps, app.tab_count);
+        to = (s32)MAX(MIN(current + (*word == '+' ? steps : -steps), last), 0);
+    }
+    else
+    {
+        s64 after = strtol(word, &end, 10) - app.opt.tab_base_index; // (the index of the tab it goes after)
+        if (end == word || *end || after > last)
+        {
+            fail("tabmove: N, +N, -N, $, backward or forward");
+            return -1;
+        }
+        after = MAX(after, -1);
+        to = (s32)(after < current ? after + 1 : after); // (the tabs after it move back a place when it leaves)
+    }
+    if (to == current)
     {
         return 0;
     }
     Buffer b = {0};
     buffer_append_text(&b, "\"window_id\":");
     json_quote_str(&b, app.active_tab);
-    if (back)
+    if (to < current)
     {
-        json_kv(&b, "before_window_id", app.tabs[i - 1].id);
+        json_kv(&b, "before_window_id", app.tabs[to].id);
     }
-    else if (i + 2 < app.tab_count)
+    else if (to < last)
     {
-        json_kv(&b, "before_window_id", app.tabs[i + 2].id);
+        json_kv(&b, "before_window_id", app.tabs[to + 1].id);
     }
     session_call("session.move_window", (char *)b.p);
     buffer_free(&b);
     return 0;
+}
+
+static void tabs_on_pick(void *context, s32 index, const char *query)
+{
+    if (index >= 0 && index < choice.count)
+    {
+        tab_focus_id(choice.ids[index]);
+    }
+    choice_free();
+}
+
+// the session's tabs, to go to one, as Neovim's :tabs lists them. A row: "2 %  name  🔕 •" (% the tab shown, # the
+// one before it, then muted and unread)
+static s32 command_tabs(Args *a)
+{
+    choice_begin();
+    for (s32 i = 0; i < app.tab_count; i++)
+    {
+        const Tab *tab = &app.tabs[i];
+        char name[160], line[260];
+        snprintf(line, sizeof line, "%d %c  %s%s%s", i + app.opt.tab_base_index,
+                 !strcmp(tab->id, app.active_tab)     ? '%'
+                 : !strcmp(tab->id, app.previous_tab) ? '#'
+                                                      : ' ',
+                 tab_name(tab, name, sizeof name), activity_tab_is_muted(tab->id) ? "  " DRAW_ICON_MUTED : "",
+                 activity_tab_is_unread(tab->id) ? "  •" : "");
+        choice_add(tab->id, line);
+    }
+    return choice_open("go to tab ", tabs_on_pick, "tabs");
 }
 
 static void pane_transfer_to(const char *session_id)
@@ -317,7 +433,7 @@ static s32 command_panefloat(Args *a)
 
 static s32 command_floatnew(Args *a)
 {
-    shell_new("session.new_layer", "\"bounds\":[0.1,0.08,0.8,0.84],\"focus\":true", a->rest);
+    shell_new("session.new_layer", "\"bounds\":[0.1,0.08,0.8,0.84],\"focus\":true", a->rest, NULL);
     return 0;
 }
 

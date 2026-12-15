@@ -20,5 +20,8 @@ static s32 session_switch(const char *id);
 // ours was destroyed: go to another, or quit
 static void session_gone(void);
 static void session_call(const char *method, const char *extra);
+// the same, with a callback for the reply (context: copied, as rex_call_with)
+static void session_call_with(const char *method, const char *extra, RexReply reply, const void *context,
+                              u64 context_size);
 
 #endif

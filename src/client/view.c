@@ -563,6 +563,10 @@ static void view_apply(Json *view)
     copy_text(prev_focus, sizeof prev_focus, app.focused);
     copy_text(app.session_label, sizeof app.session_label, json_get_str(view, "label", ""));
     copy_text(app.active_tab, sizeof app.active_tab, json_get_str(view, "active_window_id", ""));
+    if (prev_win[0] && strcmp(prev_win, app.active_tab))
+    {
+        copy_text(app.previous_tab, sizeof app.previous_tab, prev_win);
+    }
     const Json *tabs = json_get(view, "windows");
     app.tab_count = json_len(tabs);
     app.tabs = arena_push_array(view->arena, Tab, app.tab_count); // (they go with the view)
@@ -585,6 +589,7 @@ static void view_apply(Json *view)
         copy_text(app.active_tab, sizeof app.active_tab, app.tabs[0].id);
         copy_text(app.focused, sizeof app.focused, app.tabs[0].focused);
     }
+    picker_refresh("tabs"); // (an open :tabs follows the tabs)
     if (!app.tab_count)
     {
         if (app.had_windows)

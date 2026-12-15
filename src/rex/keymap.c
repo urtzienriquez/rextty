@@ -66,6 +66,7 @@ static struct
     Key replay[KEYMAP_MAX_KEYS + 1];
     s32 replay_count;
     const char *pending_mode;
+    s32 typed_count; // the count typed before the keys (3gt), during keymap_key; 0: none
     struct
     {
         char name[64];
@@ -114,6 +115,7 @@ static const struct
     {N, "L s r", "sessionrename", "rename the session"},
     {N, "L s ]", "sessionnext", "next session"},
     {N, "L s [", "sessionprevious", "previous session"},
+    {N, "L t n", "tabnew", "new tab"},
     {N, "L t r", "tabrename", "rename the tab"},
     {N, "L t s", "tabtosession", "move the tab to a session"},
     {N, "L p f", "floatnew", "new floating pane"},
@@ -124,8 +126,11 @@ static const struct
     {N, "shift+=", "fontincrease", "zoom in"},
     {N, "-", "fontdecrease", "zoom out"},
     {N, "=", "fontreset", "zoom: 100%"},
-    {N, "g t", "tabnext", "next tab"},
-    {N, "g shift+t", "tabprevious", "previous tab"},
+    {N, "g t", "tabnext", "next tab (N: tab N)"},
+    {N, "g shift+t", "tabprevious", "previous tab (N: N tabs back)"},
+    {N, "g tab", "tabnext #", "the tab shown before"},
+    {N, "ctrl+pagedown", "tabnext", "next tab (N: tab N)"},
+    {N, "ctrl+pageup", "tabprevious", "previous tab (N: N tabs back)"},
     {N, "g shift+/", "help", "help"},
     {N, "ctrl+w h", "panefocus left", "focus left"},
     {N, "ctrl+w ctrl+h", "panefocus left", "focus left"},
@@ -151,8 +156,14 @@ static const struct
     {N, "ctrl+w ctrl+v", "panesplit right", "split right"},
     {N, "ctrl+w s", "panesplit down", "split down"},
     {N, "ctrl+w ctrl+s", "panesplit down", "split down"},
-    {N, "ctrl+w t", "tabnew", "new tab"},
-    {N, "ctrl+w ctrl+t", "tabnew", "new tab"},
+    {N, "ctrl+w t", "panefocus first", "first pane"},
+    {N, "ctrl+w ctrl+t", "panefocus first", "first pane"},
+    {N, "ctrl+w b", "panefocus last", "last pane"},
+    {N, "ctrl+w ctrl+b", "panefocus last", "last pane"},
+    {N, "ctrl+w shift+t", "panetotab new", "move the pane to a new tab"},
+    {N, "ctrl+w g t", "tabnext", "next tab (N: tab N)"},
+    {N, "ctrl+w g shift+t", "tabprevious", "previous tab (N: N tabs back)"},
+    {N, "ctrl+w g tab", "tabnext #", "the tab shown before"},
     {N, "ctrl+w q", "paneclose", "close the pane"},
     {N, "ctrl+w ctrl+q", "paneclose", "close the pane"},
     {N, "ctrl+w o", "paneonly", "close the other panes"},
@@ -908,6 +919,17 @@ static void keymap_perform(const Binding *b, Key last)
     ArenaTemp scratch = scratch_begin(NULL);
     char *action = arena_copy_text(scratch.arena, b->action);
     char *args = arena_copy_text(scratch.arena, b->args);
+    if (keymap_state.typed_count && !strcmp(action, "rextty.cmd"))
+    { // the count goes before the command, as a Neovim mapping gets it as a range: 3gt runs :3tabnext
+        Json *j = json_parse(args, strlen(args));
+        Buffer line = {.arena = scratch.arena}, counted = {.arena = scratch.arena};
+        buffer_printf(&line, "%d%s", keymap_state.typed_count, json_get_str(j, "command", ""));
+        buffer_append_text(&counted, "{\"command\":");
+        json_quote_str(&counted, (char *)line.p);
+        buffer_append_byte(&counted, '}');
+        args = (char *)counted.p;
+        json_free(j);
+    }
     action_run(action, args, "key");
     scratch_end(scratch);
 }
@@ -1059,6 +1081,14 @@ static bool keymap_key(Key k)
     }
     return keymap_start(mode_name(), k, raw) ||
            keymap_start(NULL, k, raw); // rextty's mode (NORMAL, TERMINAL), then every mode
+}
+
+static bool keymap_key_counted(Key k, s32 count)
+{
+    keymap_state.typed_count = count;
+    bool took = keymap_key(k);
+    keymap_state.typed_count = 0;
+    return took;
 }
 
 static s32 keymap_take_replay(Key *out, s32 max)

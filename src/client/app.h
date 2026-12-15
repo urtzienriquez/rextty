@@ -18,6 +18,7 @@ typedef struct
     Tab *tabs; // (in the view's arena)
     s32 tab_count;
     char active_tab[96];
+    char previous_tab[96]; // the tab shown before it, in this session (:tabnext #, g<Tab>)
     char focused[96];
     char previous_focused[96]; // the pane focused before it, in any session (:panes marks it #)
     Pane **panes;

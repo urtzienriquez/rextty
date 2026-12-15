@@ -4,6 +4,9 @@
 
 // a count, an operator, a sequence or f/t waiting
 static bool normal_busy(void);
+// the count typed, with nothing after it yet (0: none): a key of the keymap's takes it (3gt), else the text side
+static s32 normal_count_alone(void);
+static void normal_count_drop(void);
 // the operator, the selection, the highlights away
 static void normal_escape(void);
 // the clue box: the keys after what's typed so far, in the mode copy is in

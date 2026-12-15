@@ -45,15 +45,17 @@ static void mode_key(Key k)
 {
     normal_sync();
     paneplugin_update(); // (the help's pane is known as the help once its text is there)
-    if (normal_busy() || (!keymap_waiting() && normal_pane_key_starts(k)))
-    { // a count, y, f or a sequence of the text side's, or a key of the pane's own: its key
+    s32 count = normal_count_alone();
+    if ((normal_busy() && !count) || (!keymap_waiting() && normal_pane_key_starts(k)))
+    { // y, f or a sequence of the text side's, or a key of the pane's own: its key
         if (!normal_key(k))
         {
             keymap_key(k), keymap_take_replay(NULL, 0);
         }
         return;
     }
-    bool took = keymap_key(k);
+    // (after a count too, the keymap first: 3gt is its, with the count; 3gg the text side's, which keeps it)
+    bool took = keymap_key_counted(k, count);
     Key replay[8];
     s32 n = keymap_take_replay(replay, (s32)array_count(replay));
     if (n)
@@ -67,6 +69,10 @@ static void mode_key(Key k)
     if (!took)
     {
         normal_key(k);
+    }
+    else if (count && !keymap_waiting())
+    { // (the keymap ran it, with the count)
+        normal_count_drop();
     }
 }
 
@@ -436,7 +442,7 @@ static void clue_build(void)
     if (keymap_side)
     {
         keymap_each_continuation(clue_add, (void *)&KM_SIDE);
-        if (app.mode == MODE_NORMAL && !normal_busy())
+        if (app.mode == MODE_NORMAL && (!normal_busy() || normal_count_alone()))
         {
             normal_each_binding(clue_box.mode, clue_add, (void *)&COPY_SIDE);
         }

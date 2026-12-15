@@ -63,7 +63,7 @@ In NORMAL mode:
   :                  the command line                           (|:|)
   <C-l>              redraw                                     (|<C-l>|)
   +  -  =            zoom                                       (|+|)
-  gt  gT             the next tab, the one before               (|gt|)
+  gt  gT  g<Tab>     the next tab, the one before, the last one (|gt|)
   g?                 this help                                  (|:help|)   *g?*
   <C-w>…             panes, splits and tabs                     (|CTRL-W|)
   ZD  ZZ  ZQ         detach, close the session, stop the server (|ZD|)
@@ -99,9 +99,10 @@ How a key is resolved, the first that has it:
   2. in TERMINAL mode: the keys of `t` and `""`; any other key goes to the
      program;
   3. in NORMAL mode: Rex's keymap (rextty's keys, Rex's init.lua, yours of
-     `n` and `""`), then NORMAL's text keys (`n`, `v`, `o`); while a count
-     or one of NORMAL's sequences is being typed (`2`, `y`, `f`), NORMAL's
-     keys first.
+     `n` and `""`), then NORMAL's text keys (`n`, `v`, `o`); while one of
+     NORMAL's sequences is being typed (`y`, `f`), NORMAL's keys first.
+     After a count (`3`) Rex's keymap still comes first, and its key's
+     command gets the count (`3gt`: |:count|).
 A key that starts a longer sequence waits for the next (|clue-box|).
 
 `:keys` (<leader>fk) lists what is in force, and the file that set each;

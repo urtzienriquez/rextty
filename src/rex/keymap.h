@@ -28,6 +28,8 @@ static void keymap_mode_exit(void);
 static void keymap_mode_exit_all(void);
 // a key press: true if the keymap took it
 static bool keymap_key(Key k);
+// the same, after a count (NORMAL mode's: 3gt); a binding that runs a command line runs it with the count before it
+static bool keymap_key_counted(Key k, s32 count);
 // the keys of a sequence that matched nothing (NORMAL mode replays them)
 static s32 keymap_take_replay(Key *out, s32 max);
 // the clue box: the keys typed so far, and the bindings that continue them

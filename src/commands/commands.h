@@ -10,11 +10,17 @@ typedef struct
     char *argv[MAX_ARGS];
     bool bang;        // the name ended with '!'
     const char *rest; // the text after the name (for commands that take a line)
+    // Neovim's count before the name (:3tabnext, :$tabmove; a key's: 3gt), for a command whose row says it takes one
+    bool has_count;
+    s32 count; // (COMMAND_COUNT_LAST: $)
 } Args;
+#define COMMAND_COUNT_LAST INT32_MAX
 typedef s32 (*CmdFn)(Args *a);
 
 static const char *command_arg(Args *a, s32 i);
 static const char *command_text_after(Args *a, s32 words);
+// the word at i, else the count typed before the name as a word ("3", "$"), else NULL
+static const char *command_arg_or_count(Args *a, s32 i, char *buffer, u64 size);
 static s32 command_detach(Args *a);
 static s32 command_sessionclose(Args *a);
 static s32 command_serverstop(Args *a);
@@ -24,9 +30,16 @@ static s32 command_sessions(Args *a);
 static s32 command_sessionnext(Args *a);
 static s32 command_sessionprevious(Args *a);
 static s32 command_sessionrename(Args *a);
+// the index of the tab shown (-1: none)
+static s32 tab_current_index(void);
+// a tab named N, +N, -N, $ or # (Neovim's tab commands): its index, or -1 (and fail)
+static s32 tab_index_named(const char *word);
 static s32 command_tabnew(Args *a);
+static void tab_focus_id(const char *id);
 static s32 command_tabnext(Args *a);
 static s32 command_tabprevious(Args *a);
+static s32 command_tabfirst(Args *a);
+static s32 command_tablast(Args *a);
 static s32 command_tabrename(Args *a);
 static s32 command_tabclose(Args *a);
 static s32 command_tabonly(Args *a);
