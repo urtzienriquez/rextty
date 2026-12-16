@@ -506,6 +506,8 @@ One vocabulary runs through the commands, Lua and the options: the objects
 `save`, `restore`. A command is its object and its verb fused, as in Neovim (`:tabnew`,
 `:tabclose`); a command that lists things to choose from is the plural (`:keys`).
 `:commands` (leader space) lists them all, with their keys and arguments.
+A command runs from any beginning of its name no other has (`:tabc`, `:floatc`), and the ones
+Neovim has take Neovim's short forms (`:tabn`, `:se`, `:h`, `:u`); an ambiguous one (`:tab`) runs nothing.
 
 | | |
 |---|---|

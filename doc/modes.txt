@@ -49,8 +49,8 @@ i  a  I  A          From NORMAL mode: TERMINAL mode. All four do the same: the
                     then <C-n> takes the inner one to NORMAL mode, and
                     <C-\><C-v><M-h> gives it <M-h>.
 
-                                                                    *:mode*
-:mode normal|terminal
+                                                             *:mod* *:mode*
+:mod[e] normal|terminal
                     Change the mode.
 
 Going between the two by themselves:

@@ -10,14 +10,23 @@ Arguments:
   {dir}       `left`, `down`, `up` or `right`
   next  previous   also `+` and `-`
   {N}         a number; a tab's counts from |'tab_base_index'|
+  [name]      a name you may leave out: rextty asks for it in the minibuffer,
+              with completion, or uses the current one
+  !           skips the command's question (|:bang|)
+
                                                                *:count*
 A tab command takes a count before its name too, as Neovim's: `:3tabnext` is
 `:tabnext 3`, `:$tabmove` is `:tabmove $`. A count typed before a key whose
 command takes one goes to it: `3gt` runs `:3tabnext`. (Rex's actions and Lua
 functions don't take a count.) Another command with a count is an error.
-  [name]      a name you may leave out: rextty asks for it in the minibuffer,
-              with completion, or uses the current one
-  !           skips the command's question (|:bang|)
+
+                                                        *:abbreviation*
+A command runs from any beginning of its name that no other command has:
+`:tabc` is `:tabclose`, `:floatc` `:floatclose`. The commands Neovim has too
+take Neovim's short forms, shown as `:tabn[ext]`: from `:tabn` on it is
+`:tabnext`, though `:tabnew` begins so too. A beginning that several names
+have runs nothing and says which they are (`:tab`). Your own commands
+(|rextty.command.set()|) count too, and their full names come first.
 
 1. rextty          |commands-rextty|
 2. Lists           |commands-lists|
@@ -37,28 +46,28 @@ functions don't take a count.) Another command with a count is an error.
                         which this is.
 :serverstop[!]          Stop the Rex server and every program in it, after   *:serverstop*
                         a question (|'confirm_kill'|). `ZQ`.                        *ZQ*
-:redraw                 Draw the screen again. <C-l>.                            *:redraw*
+:redr[aw]               Draw the screen again. <C-l>.                    *:redr* *:redraw*
 :reload                 Run init.lua again, and have Rex read its own            *:reload*
                         (|rex-init|). <leader>r.
 :lua {code}             Run Lua, as in init.lua: `:lua rextty.opt.bar = "top"`.     *:lua*
                         `print()` shows a message.
-:echo [text]            Show a message; none: clear the one shown.                 *:echo*
+:ec[ho] [text]          Show a message; none: clear the one shown.          *:ec* *:echo*
 :open {url}             Open a link or a file in the desktop's app for it:         *:open*
                         http, https, mailto, file, or a file's path. A program
                         or a `.desktop` file is never opened (|links|).
-:help [topic]           This help (|:help|).
+:h[elp] [topic]         This help (|:help|).
 :action {name} [args]   Perform one of Rex's actions (|rex-actions|), with *:action*
                         {key}={value} arguments: `:action dev`, `:action
                         com.superlogical.terminal.reset`. It completes every
                         action's name, Rex's block methods too.
-:undo                   Bring back what you closed last (a pane, tab or            *:undo*
+:u[ndo]                 Bring back what you closed last (a pane, tab or       *:u* *:undo*
                         session), its programs still running, within
                         |'undo_seconds'|. <leader>u.
 :historyback            Go back to the pane you were in, in any session.    *:historyback*
                         <leader><.
 :historyforward         Return to where `:historyback` left. <leader>>.  *:historyforward*
-:mode normal|terminal   Change the mode (|:mode|).
-:normal {keys}          Run keys as typed in NORMAL mode, in the notation of     *:normal*
+:mod[e] normal|terminal Change the mode (|:mode|).
+:norm[al] {keys}        Run keys as typed in NORMAL mode, in the notation of *:norm* *:normal*
                         |key-notation|, then go back to the mode you were in,
                         as Neovim's `:normal`: `:normal <leader>ff` does what
                         those keys do, `:normal 3k` moves the cursor. Your own
@@ -143,21 +152,23 @@ shown before.
 :tabnew [name]          Open a tab after this one, with a shell in the focused    *:tabnew*
                         pane's directory. `:0tabnew` first, `:$tabnew` last,
                         `:Ntabnew` after tab N. <leader>tn.
-:tabnext [N]            The next tab (after the last: the first), or that tab   *:tabnext*
+:tabn[ext] [N]          The next tab (after the last: the first), or that  *:tabn* *:tabnext*
                         (`:tabnext 3`, `:3tabnext`, `:tabnext #`). `gt`, `{N}gt`,
                         <C-M-l>, <leader>1 … 9, `g<Tab>`.
-:tabprevious [N]        N tabs back (before the first: the last). `gT`,      *:tabprevious*
-                        `{N}gT`, <C-M-h>.
-:tabfirst  :tablast     The first tab, the last.                     *:tabfirst* *:tablast*
+:tabp[revious] [N]      N tabs back (before the first: the last).  *:tabp* *:tabprevious*
+                        `gT`, `{N}gT`, <C-M-h>.
+:tabfir[st]  :tabl[ast] The first tab, the last.                *:tabfir* *:tabfirst*
+                                                                *:tabl* *:tablast*
 :tabrename [name]       Rename this tab. <leader>tr.                           *:tabrename*
-:tabmove [N]            Move the tab after tab N (`0`: first), `+N` or `-N`      *:tabmove*
-                        places, or (`$`, or nothing) last. `backward` and
-                        `forward`: a place.
+:tabm[ove] [N]          Move the tab after tab N (`0`: first), `+N` or  *:tabm* *:tabmove*
+                        `-N` places, or (`$`, or nothing) last. `backward`
+                        and `forward`: a place.
 :tabtosession [next|previous|name]  Move the tab to another session;      *:tabtosession*
                         none: choose one. <leader>ts.
-:tabclose [N]           Close this tab and its panes, or tab N; the tab on     *:tabclose*
-                        the right comes (on the left from the last), as Neovim's.
-:tabonly [N]            Close every other tab (but tab N).                       *:tabonly*
+:tabc[lose] [N]         Close this tab and its panes, or tab N; the  *:tabc* *:tabclose*
+                        tab on the right comes (on the left from the last),
+                        as Neovim's.
+:tabo[nly] [N]          Close every other tab (but tab N).          *:tabo* *:tabonly*
 :tabmute                Mute this tab: no bells, marks or notifications;         *:tabmute*
                         again unmutes (|activity|).
 :tabunread              Mark this tab with `•` until you come back to it.      *:tabunread*

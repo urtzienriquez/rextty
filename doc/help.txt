@@ -66,8 +66,8 @@ A block of examples follows a line that ends in ">", indented: >
 The help opens in a floating pane of its own, labelled "rextty-help" (|float|);
 it is never saved with the session (|:sessionsave|). `:help` again reuses it.
 
-                                                                    *:help*
-:help [topic]       Show the help for {topic}: a tag, else a tag that differs
+                                                               *:h* *:help*
+:h[elp] [topic]       Show the help for {topic}: a tag, else a tag that differs
                     only in case, else the topic as a command (`:topic`), an
                     option (`'topic'`) or a function (`topic()`), else the
                     shortest tag that holds the topic. With none: this page.

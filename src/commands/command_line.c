@@ -354,6 +354,78 @@ static const Command *command_find(const char *name)
     return NULL;
 }
 
+// Neovim's short forms, for the commands it has by the same name: from the shortest on, a beginning of the name is
+// that command even where others begin the same way (:tabn is :tabnext, though :tabnew begins so too)
+static const struct
+{
+    const char *shortest, *name;
+} command_short[] = {
+    {"tabn", "tabnext"},  {"tabp", "tabprevious"}, {"tabfir", "tabfirst"}, {"tabl", "tablast"}, {"tabm", "tabmove"},
+    {"tabc", "tabclose"}, {"tabo", "tabonly"},     {"ec", "echo"},         {"se", "set"},       {"norm", "normal"},
+    {"redr", "redraw"},   {"mod", "mode"},         {"h", "help"},          {"u", "undo"},
+};
+
+// a name and the n letters typed: does it begin so?
+static bool command_begins(const char *name, const char *typed, u64 n)
+{
+    return !strncmp(name, typed, n);
+}
+
+static s32 command_resolve(const char *typed, char *name, u64 size)
+{
+    copy_text(name, size, typed);
+    u64 n = strlen(typed);
+    if (!n || command_find(typed))
+    {
+        return 0;
+    }
+    for (s32 i = 0; i < app.user_command_count; i++)
+    {
+        if (!strcmp(app.user_commands[i].name, typed))
+        {
+            return 0;
+        }
+    }
+    for (u64 i = 0; i < array_count(command_short); i++)
+    {
+        if (n >= strlen(command_short[i].shortest) && command_begins(command_short[i].name, typed, n))
+        {
+            copy_text(name, size, command_short[i].name);
+            return 0;
+        }
+    }
+    char found[64] = "", list[200] = "";
+    s32 count = 0;
+    u64 used = 0;
+    for (s32 i = 0; i < (s32)array_count(commands) + app.user_command_count; i++)
+    {
+        const char *candidate =
+            i < (s32)array_count(commands) ? commands[i].name : app.user_commands[i - (s32)array_count(commands)].name;
+        if (!command_begins(candidate, typed, n))
+        {
+            continue;
+        }
+        if (++count == 1)
+        {
+            copy_text(found, sizeof found, candidate);
+        }
+        if (count <= 6 && used < sizeof list)
+        {
+            used += (u64)snprintf(list + used, sizeof list - used, "%s%s", count > 1 ? ", " : "", candidate);
+        }
+    }
+    if (count > 1)
+    {
+        fail("%s: ambiguous: %s%s", typed, list, count > 6 ? ", ..." : "");
+        return -1;
+    }
+    if (count == 1)
+    {
+        copy_text(name, size, found);
+    }
+    return 0;
+}
+
 // a command chosen from :commands: the command line, with its name
 static void command_on_chosen(void *context, s32 index, const char *query, const char *key)
 {
@@ -468,7 +540,12 @@ static u64 command_complete(void *context, const char *line, u64 cur)
     {
         name[n - 1] = 0;
     }
-    const Command *command = command_find(name);
+    char full[64];
+    if (command_resolve(name, full, sizeof full))
+    {
+        clear_error(); // (an ambiguous one completes nothing)
+    }
+    const Command *command = command_find(full);
     if (command && command->run == command_set && word >= 1)
     { // every word: an option's name, or after its `=` its values
         const char *equals = memchr(line + start, '=', cur - start);
@@ -782,15 +859,25 @@ static s32 command_run(const char *line)
         scratch_end(scratch);
         return 0;
     }
-    if (strncmp(a.argv[0], "history", 7))
-    { // (anything else ends a walk through the focus history: back, then forward, goes where back left)
-        navigation_history_reset();
-    }
     u64 nl = strlen(a.argv[0]);
     if (nl > 1 && a.argv[0][nl - 1] == '!')
     {
         a.argv[0][nl - 1] = 0;
         a.bang = true;
+    }
+    if (!a.argv[0][strspn(a.argv[0], "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")])
+    { // a beginning of a name, :tabc (not an action's dotted name, nor Lua)
+        char full[64];
+        if (command_resolve(a.argv[0], full, sizeof full))
+        {
+            scratch_end(scratch);
+            return -1;
+        }
+        a.argv[0] = arena_copy_text(scratch.arena, full);
+    }
+    if (strncmp(a.argv[0], "history", 7))
+    { // (anything else ends a walk through the focus history: back, then forward, goes where back left)
+        navigation_history_reset();
     }
     for (s32 i = 0; i < app.user_command_count; i++)
     { // user commands first (they may override)

@@ -12,7 +12,7 @@ names what is allowed. `false` turns off what can be off (|'bar'|,
 |'clue_delay_ms'|, |'pane_dim_unfocused'|, |'undo_seconds'|,
 |'yank_highlight_ms'|, |'theme'|, |'remote_control'|).
 
-:set                    Every option and its value; enter types `:set`       *:set*
+:se[t]                  Every option and its value; enter types `:set` *:se* *:set*
                         to change it (Neovim's `:options`).
 :set {name}?            Show its value: `:set bar?`.
 :set {name}={value}     Set it: `:set bar=top`, `:set clue_delay_ms=false`.

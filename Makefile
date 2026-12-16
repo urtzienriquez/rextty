@@ -34,7 +34,7 @@ GUI_LIBS    = $(shell pkg-config --libs $(GUI_PKGS))
 
 HELP_PAGES := src/help/help_pages.h
 SOURCES := $(sort $(shell find src -name '*.[ch]') $(HELP_PAGES))
-TESTS   := json keys rexkey keyenc fuzzy pane themes saved keymap help tutor scripting address
+TESTS   := json keys rexkey keyenc fuzzy pane themes saved keymap help tutor scripting address commands
 
 all: build/rextty
 debug: build/rextty-debug
