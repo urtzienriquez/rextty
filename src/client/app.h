@@ -18,6 +18,8 @@ typedef struct
     Tab *tabs; // (in the view's arena)
     s32 tab_count;
     char active_tab[96];
+    bool switch_shown; // (a view or a snapshot came since: the next frame shows it)
+    f64 switch_at;     // when a focus or tab change was asked of Rex (0: none waits): view_switch_note logs its stages
     char previous_tab[96]; // the tab shown before it, in this session (:tabnext #, g<Tab>)
     char focused[96];
     char previous_focused[96]; // the pane focused before it, in any session (:panes marks it #)

@@ -208,6 +208,11 @@ static void session_call(const char *method, const char *extra)
 static void session_call_with(const char *method, const char *extra, RexReply reply, const void *context,
                               u64 context_size)
 {
+    if (!strncmp(method, "session.focus_", 14))
+    {
+        app.switch_at = time_now_ms();
+        view_switch_note(method + 8);
+    }
     Buffer b = {0};
     buffer_append_text(&b, "{\"session_id\":");
     json_quote_str(&b, app.session_id);

@@ -59,6 +59,7 @@ typedef struct Pane
     bool dimmed;         // drawn dimmed (not the focused pane) last time
     bool seen;           // still in the view (cleared while re-reading it)
     s32 z;               // 0 in the layout, 1+ in a floating layer (front: higher)
+    bool in_other_tab;   // in a tab not shown: kept, at no size, so going back to it needs no new stream
     // its images (see images.h), re-read when the render state's list changes
     GhosttyRenderStateImageIterator img_it;
     struct PaneImage *imgs; // (in the pane's arena: emptied, never given back, so it doesn't grow again)

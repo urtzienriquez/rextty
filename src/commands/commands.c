@@ -705,7 +705,7 @@ static s32 command_paneonly(Args *a)
 {
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        if (strcmp(app.panes[i]->block_id, app.focused) != 0)
+        if (strcmp(app.panes[i]->block_id, app.focused) != 0 && !app.panes[i]->in_other_tab)
         {
             command_close_block(app.panes[i]->block_id);
         }

@@ -175,9 +175,9 @@ static inline bool app_needs_compose(void)
     }
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        if (app.panes[i]->dirty)
+        if (app.panes[i]->dirty && !app.panes[i]->in_other_tab)
         {
-            return true;
+            return true; // (another tab's output draws nothing)
         }
     }
     return false;

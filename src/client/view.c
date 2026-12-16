@@ -26,7 +26,8 @@ static void view_add_divider(Divider d)
     *arena_array_push(app_arena(), app.divs, app.divider_count, app.divider_capacity) = d;
 }
 
-static s32 view_placing_z; // the layer being laid out (0: the tiled layout)
+static s32 view_placing_z;          // the layer being laid out (0: the tiled layout)
+static bool view_placing_other_tab; // the tabs not shown, laid out at no size
 
 static void view_place_block(const char *id, s32 x, s32 y, s32 w, s32 h)
 {
@@ -44,6 +45,7 @@ static void view_place_block(const char *id, s32 x, s32 y, s32 w, s32 h)
     }
     p->seen = true;
     p->z = view_placing_z;
+    p->in_other_tab = view_placing_other_tab;
     p->x = x;
     p->y = y;
     if (p->w && p->w != MAX(w, 0))
@@ -394,6 +396,19 @@ static void view_relayout(void)
         }
         view_placing_z = 0;
     }
+    // the other tabs' panes stay too, at no size: going back to a tab shows terminals already there, with no new
+    // stream and no snapshot of their scrollback to wait for (a long one takes a moment)
+    const Json *tabs = json_get(app.view, "windows");
+    view_placing_other_tab = true;
+    for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
+    {
+        const Json *layers = w != win ? json_get(w, "layers") : NULL;
+        for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+        {
+            view_layout_hidden(json_get(l, "layout"), 0);
+        }
+    }
+    view_placing_other_tab = false;
     s32 k = 0; // drop the panes that left the view
     for (s32 i = 0; i < app.pane_count; i++)
     {
@@ -634,6 +649,30 @@ static void view_apply(Json *view)
 
 static void view_on_reply(void *context, const Json *payload, const Json *error);
 
+// how long a focus or tab change takes, stage by stage, in the log ("switch: view +40ms"); notes stop 3s after
+static void view_switch_note(const char *stage)
+{
+    if (!app.switch_at)
+    {
+        return;
+    }
+    f64 elapsed = time_now_ms() - app.switch_at;
+    if (elapsed > 3000)
+    {
+        app.switch_at = 0;
+        return;
+    }
+    LOG("switch: %s +%.0fms", stage, elapsed);
+    if (!strcmp(stage, "view") || !strcmp(stage, "snapshot"))
+    {
+        app.switch_shown = true; // (the next frame shows it)
+    }
+    else if (!strcmp(stage, "drawn"))
+    {
+        app.switch_shown = false;
+    }
+}
+
 static void view_request(void)
 {
     if (app.view_pending)
@@ -665,6 +704,7 @@ static void view_on_reply(void *context, const Json *payload, const Json *error)
     }
     else if (payload && payload->type == J_OBJ && !strcmp(json_get_str(payload, "session_id", ""), app.session_id))
     {
+        view_switch_note("view");
         view_apply(json_clone(payload));
     }
     if (app.view_again)

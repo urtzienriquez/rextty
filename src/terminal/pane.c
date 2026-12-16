@@ -634,6 +634,7 @@ static void pane_on_stream_bytes(Pane *p, const u8 *d, u64 n)
         return;
     }
     LOG("pane %s: snapshot %" PRIu64 " bytes", p->block_id, end);
+    view_switch_note("snapshot");
     p->state = PANE_LIVE;
     p->fails = 0;
     Buffer rest = p->pre;

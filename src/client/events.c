@@ -227,6 +227,7 @@ static void event_on_rex(void *context, const Json *ev)
     }
     if (!strcmp(et, "session_view_changed") || !strcmp(et, "session_label_changed"))
     { // (the view has the session's name: the bar shows it)
+        view_switch_note("event");
         view_request();
     }
     else if (!strcmp(et, "client_connected") || !strcmp(et, "client_disconnected"))

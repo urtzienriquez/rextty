@@ -49,6 +49,8 @@ static void view_relayout(void);
 static void title_set_program(const char *block_id, const Json *foreground);
 static void title_on_process(void *context, const Json *payload, const Json *error);
 static void view_apply(Json *view);
+// a stage of a focus or tab change, logged with the time since it was asked (app.switch_at)
+static void view_switch_note(const char *stage);
 static void view_request(void);
 
 #endif

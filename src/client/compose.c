@@ -39,7 +39,7 @@ static bool app_title(char *out, u64 n)
 // on screen and rextty knows the colors the frontend shows (else it'd guess them wrong)
 static f64 pane_dim(const Pane *p)
 {
-    if (app.opt.pane_dim_unfocused <= 0 || !app_theme_known() || app.pane_count < 2 || app.zoomed)
+    if (app.opt.pane_dim_unfocused <= 0 || !app_theme_known() || pane_count_in_tab() < 2 || app.zoomed)
     {
         return 0;
     }
@@ -169,5 +169,9 @@ static bool app_compose(bool *held_out)
     draw_overlay_shown = overlay;
     toast_shown = toast;
     app.layout_dirty = app.bar_dirty = false;
+    if (app.switch_shown)
+    {
+        view_switch_note("drawn");
+    }
     return true;
 }

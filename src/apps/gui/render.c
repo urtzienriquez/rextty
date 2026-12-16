@@ -223,6 +223,11 @@ static gboolean gui_on_render(GtkGLArea *area, GdkGLContext *ctx, gpointer user_
         .image_count = frame_image_count,
     };
     gl_draw(&f);
+    if (app.switch_at && time_now_ms() - app.switch_at < 3000)
+    { // (a pane or tab change: each frame's cost, before the GPU)
+        LOG("switch: frame +%.0fms, %.1f ms to make, %d glyphs", time_now_ms() - app.switch_at, time_now_ms() - t0,
+            gui.frame_count);
+    }
     static bool stats_checked, stats;
     static s32 frames;
     static f64 total, worst;

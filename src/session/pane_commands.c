@@ -188,7 +188,7 @@ static s32 command_panetotab(Args *a)
 {
     if (command_arg(a, 1) && !strcmp(command_arg(a, 1), "new"))
     {
-        if (!app.focused[0] || app.pane_count < 2)
+        if (!app.focused[0] || pane_count_in_tab() < 2)
         {
             fail("panetotab: the pane is alone in its tab");
             return -1;

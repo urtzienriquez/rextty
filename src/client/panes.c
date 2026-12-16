@@ -25,6 +25,16 @@ static Pane *pane_by_gen(u64 gen)
     return NULL;
 }
 
+static s32 pane_count_in_tab(void)
+{
+    s32 count = 0;
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        count += !app.panes[i]->in_other_tab;
+    }
+    return count;
+}
+
 static Pane *pane_focused(void)
 {
     return app.focused[0] ? pane_by_id(app.focused) : NULL;
@@ -66,6 +76,7 @@ static void pane_on_ticket(void *context, const Json *payload, const Json *error
         return; // (gone meanwhile)
     }
     p->ticket_pending = false;
+    view_switch_note("ticket");
     const char *ticket = json_get_str(payload, "ticket", NULL);
     if (!ticket)
     {
@@ -291,9 +302,9 @@ static void pane_own_blocks(void)
     for (s32 i = 0; i < app.pane_count; i++)
     {
         Pane *p = app.panes[i];
-        if (p->owned || p->lost)
+        if (p->owned || p->lost || p->in_other_tab)
         {
-            continue;
+            continue; // (another tab's: taken when it is shown, so a client showing it keeps its size)
         }
         p->owned = true;
         if (n++)

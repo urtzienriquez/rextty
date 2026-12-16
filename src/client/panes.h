@@ -5,6 +5,8 @@
 // app.c
 static Pane *pane_by_id(const char *block_id);
 static Pane *pane_by_gen(u64 gen);
+// the panes of the tab shown (app.panes has the other tabs' too, at no size)
+static s32 pane_count_in_tab(void);
 static Pane *pane_focused(void);
 static Pane *pane_at(s32 x, s32 y);
 static s32 pane_float_at(s32 x, s32 y);
