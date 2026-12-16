@@ -43,10 +43,22 @@ static void tui_on_stdin(const u8 *data, u64 n)
                 buffer_append(&app.pending_in, d + i, len - i);
                 break;
             }
+            u64 text_end = end ? (u64)(end - d) : stop;
             if (app_modal())
             {
-                u64 text_end = end ? (u64)(end - d) : stop;
                 app_paste_line((const char *)d + i, text_end - i);
+            }
+            else if (app.opt.paste_protection && !tui_pane_wants_brackets())
+            { // (whole: whether it has lines is known at its end)
+                buffer_append(&app.paste, d + i, text_end - i);
+                if (end)
+                {
+                    if (app.paste.len)
+                    {
+                        app_paste((const char *)app.paste.p, app.paste.len);
+                    }
+                    buffer_free(&app.paste);
+                }
             }
             else
             {
@@ -182,6 +194,10 @@ static void host_sync_modes(void)
     if (app_modal() || app.mode == MODE_NORMAL)
     {
         m.kitty_flags = 1 | 4, m.bracketed_paste = true;
+    }
+    else if (app.opt.paste_protection)
+    {
+        m.bracketed_paste = true; // (rextty asks about a paste's lines: it must know a paste from typing)
     }
     else if (!(m.kitty_flags & 1))
     {

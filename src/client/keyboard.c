@@ -226,6 +226,72 @@ static void app_paste_line(const char *text, u64 size)
     scratch_end(scratch);
 }
 
+// a paste into pane p, encoded as its program asked (bracketed or not)
+static void app_paste_send(Pane *p, const char *text, u64 size, bool after_typed)
+{
+    bool bracketed = pane_mode_on(p->term, GHOSTTY_MODE_BRACKETED_PASTE);
+    u64 need = 0, wrote = 0;
+    ArenaTemp scratch = scratch_begin(NULL);
+    char *copy = arena_push(scratch.arena, size + 1); // (the encoder changes what it reads)
+    memcpy(copy, text, size);
+    ghostty_paste_encode(copy, size, bracketed, NULL, 0, &need);
+    u8 *out = arena_push(scratch.arena, need + 1);
+    if (ghostty_paste_encode(copy, size, bracketed, out, need, &wrote) == GHOSTTY_SUCCESS)
+    {
+        if (after_typed)
+        {
+            app_forward(out, wrote);
+        }
+        else
+        {
+            key_flush_typed();
+            pane_input_send_to(p, out, wrote);
+        }
+    }
+    scratch_end(scratch);
+}
+
+static void app_on_paste_confirm(void *context, const char *answer)
+{
+    Pane *p = pane_by_gen(*(u64 *)context);
+    if (answer && (answer[0] == 'y' || answer[0] == 'Y') && p && p->term)
+    {
+        app_paste_send(p, (const char *)app.paste_waiting.p, app.paste_waiting.len, false);
+    }
+    buffer_free(&app.paste_waiting);
+}
+
+static void app_paste(const char *text, u64 size)
+{
+    Pane *p = pane_focused();
+    if (!p || !p->term)
+    {
+        return;
+    }
+    s32 lines = 1;
+    for (u64 i = 0; i < size; i++)
+    {
+        lines += text[i] == '\n' || (text[i] == '\r' && (i + 1 == size || text[i + 1] != '\n'));
+    }
+    if (text[size - 1] == '\n' || text[size - 1] == '\r')
+    {
+        lines--; // (a line break at the end ends the last line)
+    }
+    bool runs_each = size && (lines > 1 || text[size - 1] == '\n' || text[size - 1] == '\r');
+    if (!app.opt.paste_protection || !runs_each || pane_mode_on(p->term, GHOSTTY_MODE_BRACKETED_PASTE))
+    {
+        app_paste_send(p, text, size, true);
+        return;
+    }
+    // A shell runs a pasted line at its line break: it could run what the text only shows (Ghostty's
+    // clipboard-paste-protection). A program that asked for bracketed paste gets it as text, so it isn't asked.
+    buffer_free(&app.paste_waiting);
+    buffer_append(&app.paste_waiting, text, size);
+    char question[128];
+    snprintf(question, sizeof question, "paste %d line%s, run as typed? (y/n) ", lines, lines == 1 ? "" : "s");
+    prompt_open(question, NULL, true, app_on_paste_confirm, &p->gen, sizeof p->gen);
+}
+
 static bool app_modal(void)
 {
     return app.pick.on;

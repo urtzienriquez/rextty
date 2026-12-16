@@ -135,6 +135,7 @@ static void mouse_resize_divider(s32 i, s32 a)
     json_kv(&b, "after_block_id", d->after);
     session_call("session.resize_pane", (char *)b.p);
     buffer_free(&b);
+    draw_sizes_show();
 }
 
 static s32 mouse_divider_at(Pane *p, bool vertical)
@@ -185,6 +186,72 @@ static void pane_focus_block(const char *id)
     buffer_free(&b);
 }
 
+// Clicking on the line at a shell's prompt moves the cursor there (Ghostty's cursor-click-to-move): the shell gets
+// left or right arrows, one per character between the cursor and the cell (x, y in the pane). Only on the line being
+// typed (the rows it wraps onto too), the pane at its bottom, and the program not reading the mouse.
+static void mouse_click_moves_cursor(Pane *p, s32 x, s32 y)
+{
+    GhosttyTerminalScrollbar bar = {0};
+    u16 cursor_x = 0, cursor_y = 0;
+    if (!p->term || !p->at_prompt || pane_wants_mouse(p) || !mouse_on_primary(p) ||
+        ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar) != GHOSTTY_SUCCESS ||
+        bar.offset + bar.len != bar.total)
+    {
+        return;
+    }
+    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_CURSOR_X, &cursor_x);
+    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cursor_y);
+    s32 from_y = MIN(y, (s32)cursor_y), to_y = MAX(y, (s32)cursor_y);
+    for (s32 row = from_y; row < to_y; row++)
+    {
+        if (!pane_row_wraps(p->term, GHOSTTY_POINT_TAG_ACTIVE, row))
+        {
+            return; // (another line)
+        }
+    }
+    bool right = y > (s32)cursor_y || (y == (s32)cursor_y && x > (s32)cursor_x);
+    s32 ax = right ? cursor_x : x, ay = right ? cursor_y : y, bx = right ? x : cursor_x, by = right ? y : cursor_y;
+    u16 columns = 0;
+    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_COLS, &columns);
+    s32 count = 0;
+    for (s32 row = ay, column = ax; row < by || (row == by && column < bx); column++)
+    {
+        if (column >= columns)
+        {
+            column = -1, row++;
+            continue;
+        }
+        GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_ACTIVE,
+                              .value = {.coordinate = {.x = (u16)column, .y = (u32)row}}};
+        GhosttyGridRef ref = {0};
+        GhosttyCell cell;
+        u32 cp = 0;
+        GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+        if (ghostty_terminal_grid_ref(p->term, point, &ref) != GHOSTTY_SUCCESS ||
+            ghostty_grid_ref_cell(&ref, &cell) != GHOSTTY_SUCCESS)
+        {
+            continue;
+        }
+        ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &cp);
+        ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
+        if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD)
+        {
+            continue; // (a wide character's other half: one character, one arrow)
+        }
+        if (right && !cp)
+        {
+            break; // (past the end of what is typed)
+        }
+        count++;
+    }
+    bool app_keys = pane_mode_on(p->term, GHOSTTY_MODE_CURSOR_KEYS);
+    const char *arrow = right ? (app_keys ? "\x1bOC" : "\x1b[C") : (app_keys ? "\x1bOD" : "\x1b[D");
+    for (s32 i = 0; i < MIN(count, 2000); i++)
+    {
+        pane_input_send_to(p, arrow, 3);
+    }
+}
+
 // the divider between these two blocks (-1: none now)
 static s32 mouse_divider_find(const char *before, const char *after)
 {
@@ -225,6 +292,11 @@ static void mouse_handle(const Mouse *m)
         if (p && pane_wants_mouse(p))
         {
             mouse_to_pane(p, m);
+        }
+        else if (p && m->release && app.click_plain && m->x == app.click_x && m->y == app.click_y &&
+                 app.mode == MODE_TERMINAL && !strcmp(p->block_id, app.focused))
+        {
+            mouse_click_moves_cursor(p, m->x - p->x, m->y - p->y);
         }
         if (m->release)
         {
@@ -322,6 +394,7 @@ static void mouse_handle(const Mouse *m)
             app.layout_dirty = true;
         }
         app.drag_pane_gen = p->gen;
+        app.click_x = m->x, app.click_y = m->y, app.click_plain = m->button == 0;
     }
     if (pane_wants_mouse(p))
     {

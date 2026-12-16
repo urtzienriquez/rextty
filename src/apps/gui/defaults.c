@@ -23,5 +23,6 @@ static void gui_theme_changed(const Theme *theme)
     {
         memset(gui.row_ok, 0, (u64)gui.rows * sizeof *gui.row_ok);
     }
+    gui_menu_style();
     gui_queue_render();
 }

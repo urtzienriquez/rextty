@@ -304,12 +304,14 @@ static s32 command_tabs(Args *a)
     for (s32 i = 0; i < app.tab_count; i++)
     {
         const Tab *tab = &app.tabs[i];
-        char name[160], line[260];
-        snprintf(line, sizeof line, "%d %c  %s%s%s", i + app.opt.tab_base_index,
+        char name[160], line[300], progress[24];
+        activity_tab_progress(tab->id, progress, sizeof progress);
+        snprintf(line, sizeof line, "%d %c  %s%s%s%s%s", i + app.opt.tab_base_index,
                  !strcmp(tab->id, app.active_tab)     ? '%'
                  : !strcmp(tab->id, app.previous_tab) ? '#'
                                                       : ' ',
-                 tab_name(tab, name, sizeof name), activity_tab_is_muted(tab->id) ? "  " DRAW_ICON_MUTED : "",
+                 tab_name(tab, name, sizeof name), *progress ? "  " : "", progress,
+                 activity_tab_is_muted(tab->id) ? "  " DRAW_ICON_MUTED : "",
                  activity_tab_is_unread(tab->id) ? "  •" : "");
         choice_add(tab->id, line);
     }

@@ -38,6 +38,12 @@ static struct
     s32 last_cx, last_cy; // the cell of the last motion we passed on
     f64 scroll_acc;
     const char *pointer; // the pointer's shape now
+    // the right button's menu
+    GtkWidget *box;                     // the window's child: the frames, and the menu when it shows
+    GtkWidget *menu;                    // its popover (a new one each time: its size is the menu's)
+    GtkCssProvider *menu_css;           // its colours, the theme's
+    bool menu_click;                    // the right button went down for it (its release goes nowhere)
+    char menu_link[LINK_MAX_BYTES + 1]; // the link under the click ("": none)
     // selecting text in a pane (libghostty-vt's gestures, as in Ghostty)
     GhosttySelectionGesture sel;
     GhosttySelectionGestureEvent sel_press, sel_drag, sel_release, sel_tick;
@@ -58,6 +64,13 @@ static struct
     CellText *frame;
     s32 frame_count, frame_capacity;
     guint hold_timer;
+    // plain colours (scrollbars, progress bars): a pixel of each, and its colour (RGBA, as the frame's bytes)
+    u32 color_tex[8], color_of_tex[8];
+    s32 color_tex_count;
+    // the panes' scrollbars and the tabs' progress
+    guint scrollbar_timer; // a frame when one is to go
+    guint progress_timer;  // the next frame of a busy tab's bar
+    u64 scrollbar_drag;    // the pane whose bar is dragged (its gen; 0: none)
 } gui;
 
 // (a window leaves no terminal to give back)
@@ -149,6 +162,8 @@ static void gui_on_activate(GtkApplication *gapp, gpointer user_data)
     GtkDropTarget *drop = gtk_drop_target_new(GDK_TYPE_FILE_LIST, GDK_ACTION_COPY);
     g_signal_connect(drop, "drop", G_CALLBACK(gui_on_drop), NULL);
     gtk_widget_add_controller(gui.area, GTK_EVENT_CONTROLLER(drop));
+    gui_menu_actions();
+    gui_menu_style();
 
     // The frames go to a subsurface of their own, as Ghostty's do: the window's surface is committed only when the
     // window changes, not 144 times a second. qtile re-places a window in Python on every commit of its surface,
@@ -156,7 +171,10 @@ static void gui_on_activate(GtkApplication *gapp, gpointer user_data)
     // skips composing the frame into the window. The window is opaque, so the subsurface has black behind it.
     GtkWidget *offload = gtk_graphics_offload_new(gui.area);
     gtk_graphics_offload_set_black_background(GTK_GRAPHICS_OFFLOAD(offload), TRUE);
-    gtk_window_set_child(GTK_WINDOW(gui.win), offload);
+    gui.box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0); // (and the menu, as Ghostty's: a popover beside the frames)
+    gtk_widget_set_hexpand(offload, TRUE), gtk_widget_set_vexpand(offload, TRUE);
+    gtk_box_append(GTK_BOX(gui.box), offload);
+    gtk_window_set_child(GTK_WINDOW(gui.win), gui.box);
     gtk_window_present(GTK_WINDOW(gui.win));
     gtk_widget_grab_focus(gui.area);
 }

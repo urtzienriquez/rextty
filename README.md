@@ -102,8 +102,12 @@ the text's colour), or where the program asks with a variation selector (`⚠️
   Drag to select, double-click for a word, triple-click for a line (ctrl+triple
   for a command's output), alt+drag for a block. Selecting copies to the primary selection;
   middle-click pastes it. Programs that read the mouse get it; hold shift to select anyway.
+  Right-click for a menu (copy, paste, open a link, split, close). A link under the pointer
+  or NORMAL's cursor is underlined (a URL in the text while ctrl is held), and where a
+  program's link goes shows in a box at it (`K` on a link in NORMAL mode shows it too). Click in the line at a shell's prompt to move the cursor there.
 - **Clipboard:** ctrl+shift+c copies, ctrl+shift+v pastes (bracketed when the program asks).
-- **Scrolling:** the wheel scrolls back through history; typing returns to the bottom.
+- **Scrolling:** the wheel scrolls back through history; typing returns to the bottom. A
+  scrollbar shows while a pane is scrolled back.
 
 Set `REXTTY_STATS=1` with `REXTTY_LOG` to log how long frames take.
 
@@ -327,6 +331,9 @@ end
 
 When a pane in a session you aren't looking at finishes, errors or waits for you, a note
 appears at the bottom. The terminal title shows `● N` and you get a desktop notification.
+A program's progress (OSC 9;4) fills its tab from the left and a `42%` in the title, and a long command
+can notify when it ends (`notify_command_seconds`). Pasting lines into a program that would run
+them one by one asks first (`paste_protection`).
 
 The mouse works too:
 
@@ -537,6 +544,8 @@ r.opt.leader = ","                 -- NORMAL mode's leader (default: space)
 r.opt.start_mode = "terminal"      -- (default: "normal")
 r.opt.clue_delay_ms = 1000         -- before the clue box shows; false: never (default: 500)
 r.opt.pane_dim_unfocused = 0.25    -- fade the panes without the focus, text and background; 0: off (default: 0.18)
+r.opt.minimum_contrast = 4.5       -- text too faint for its background made readable (default: 1, as the program set it)
+r.opt.notify_command_seconds = 30  -- notify when a command that ran 30 s ends out of sight (default: false)
 r.opt.bar = "bottom"               -- or "top"; false: no bar (the default)
 r.opt.shell = "/usr/bin/fish"      -- for new shells (default: your login shell)
 r.opt.scroll_enters_normal = false -- the wheel just scrolls (default: it goes to NORMAL mode)

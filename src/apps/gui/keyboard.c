@@ -125,18 +125,9 @@ static void gui_paste_text(char *text, u64 len)
     {
         app_paste_line(text, len);
     }
-    else if (pane_focused() && pane_focused()->term)
+    else if (len)
     {
-        bool bracketed = pane_mode_on(pane_focused()->term, GHOSTTY_MODE_BRACKETED_PASTE);
-        u64 need = 0, wrote = 0;
-        ghostty_paste_encode(text, len, bracketed, NULL, 0, &need);
-        ArenaTemp scratch = scratch_begin(NULL);
-        u8 *out = arena_push(scratch.arena, need + 1);
-        if (ghostty_paste_encode(text, len, bracketed, out, need, &wrote) == GHOSTTY_SUCCESS)
-        {
-            app_forward(out, wrote);
-        }
-        scratch_end(scratch);
+        app_paste(text, len);
     }
 }
 
@@ -272,6 +263,14 @@ static gboolean gui_on_key(GtkEventControllerKey *c, guint keyval, guint keycode
         return FALSE;
     }
     GhosttyMods mods = gui_mods_of(state);
+    if (keyval == GDK_KEY_Control_L || keyval == GDK_KEY_Control_R)
+    {
+        gui_pointer_update(press); // (a link shows its underline, and the hand, while ctrl is held)
+    }
+    else if (press && app.opt.mouse_hide_while_typing && !gdk_key_event_is_modifier(ev))
+    {
+        gui_pointer_hide();
+    }
     bool ctrl_shift = (mods & (GHOSTTY_MODS_CTRL | GHOSTTY_MODS_SHIFT)) == (GHOSTTY_MODS_CTRL | GHOSTTY_MODS_SHIFT);
     if (press && ctrl_shift && (keyval == GDK_KEY_V || keyval == GDK_KEY_v))
     {

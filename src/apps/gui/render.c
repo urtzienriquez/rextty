@@ -93,7 +93,7 @@ static Cursor gui_find_cursor(void)
         return c;
     }
     c.x = p->x + x, c.y = p->y + y;
-    if (c.x >= app.scr.cols || c.y >= app.scr.rows)
+    if (c.x >= app.scr.cols || c.y >= app.scr.rows || screen_covers(&app.scr, c.x, c.y))
     {
         return c;
     }
@@ -111,6 +111,220 @@ static Cursor gui_find_cursor(void)
         c.color = colors.cursor;
     }
     return c;
+}
+
+// ---------------------------------------------------------------------------
+// A pane's scrollbar, as Ghostty's: while its view is scrolled back, and a moment after it moved
+
+#define GUI_SCROLLBAR_SHOW_MS 1000.0
+
+static bool gui_scrollbar_of(Pane *p, GuiScrollbar *bar)
+{
+    const Metrics *m = font_metrics();
+    *bar = (GuiScrollbar){0};
+    if (!app.opt.scrollbar || !p->term || p->in_other_tab || p->w < 2 || p->h < 2 ||
+        ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar->rows) != GHOSTTY_SUCCESS ||
+        bar->rows.total <= bar->rows.len)
+    {
+        return false;
+    }
+    f64 now = time_now_ms();
+    if (bar->rows.offset != p->view_offset_seen)
+    {
+        p->view_offset_seen = bar->rows.offset, p->view_moved_at = now;
+    }
+    bool at_bottom = bar->rows.offset + bar->rows.len >= bar->rows.total;
+    if (at_bottom && now >= p->view_moved_at + GUI_SCROLLBAR_SHOW_MS)
+    {
+        return false;
+    }
+    bar->w = MAX(m->cell_w * 2 / 5, 3);
+    bar->x = (p->x + p->w) * m->cell_w - bar->w - 1;
+    bar->track_y = p->y * m->cell_h, bar->track_h = p->h * m->cell_h;
+    f64 total = (f64)bar->rows.total;
+    bar->thumb_h = MAX((s32)(bar->track_h * (f64)bar->rows.len / total), m->cell_h);
+    bar->thumb_y = bar->track_y +
+                   (s32)((bar->track_h - bar->thumb_h) * (f64)bar->rows.offset / MAX(total - (f64)bar->rows.len, 1));
+    return true;
+}
+
+static gboolean gui_on_scrollbar_timer(gpointer user_data)
+{
+    gui.scrollbar_timer = 0;
+    gui_queue_render();
+    return G_SOURCE_REMOVE;
+}
+
+// a texture of one pixel of this colour (RGBA, as the frame's bytes), kept for the next frames (0: none)
+static u32 gui_color_texture(u32 rgba)
+{
+    for (s32 i = 0; i < gui.color_tex_count; i++)
+    {
+        if (gui.color_of_tex[i] == rgba)
+        {
+            return gui.color_tex[i];
+        }
+    }
+    if (gui.color_tex_count == (s32)array_count(gui.color_tex))
+    { // (full: the theme changed; the colours in use are made again)
+        for (s32 i = 0; i < gui.color_tex_count; i++)
+        {
+            gl_image_delete(gui.color_tex[i]);
+        }
+        gui.color_tex_count = 0;
+    }
+    u32 tex = gl_image_texture((const u8 *)&rgba, 1, 1);
+    if (tex)
+    {
+        gui.color_tex[gui.color_tex_count] = tex, gui.color_of_tex[gui.color_tex_count++] = rgba;
+    }
+    return tex;
+}
+
+// an RGB colour with an alpha, as the frame's bytes
+static u32 gui_rgba(GhosttyColorRgb c, u8 alpha)
+{
+    return (u32)c.r | (u32)c.g << 8 | (u32)c.b << 16 | (u32)alpha << 24;
+}
+
+// one of rextty's colours (COLOR_RGB) with an alpha, as the frame's bytes
+static u32 gui_option_rgba(u32 color, u8 alpha)
+{
+    return (color >> 16 & 0xFF) | (color & 0xFF00) | (color & 0xFF) << 16 | (u32)alpha << 24;
+}
+
+// a rectangle of one colour into the frame, over the text (x, y: pixels from the grid's top-left); NULL if none
+static GlImage *gui_rect_push(u32 rgba, s32 x, s32 y, s32 w, s32 h)
+{
+    u32 tex = gui_color_texture(rgba);
+    if (!tex || w <= 0 || h <= 0)
+    {
+        return NULL;
+    }
+    GlImage *image = arena_array_push(gui.arena, gui_frame_images, frame_image_count, frame_image_capacity);
+    *image = (GlImage){
+        .tex = tex,
+        .tex_w = 1,
+        .tex_h = 1,
+        .x = x,
+        .y = y,
+        .w = w,
+        .h = h,
+        .sw = 1,
+        .sh = 1,
+        .clip_x = x,
+        .clip_y = y,
+        .clip_w = w,
+        .clip_h = h,
+        .above_text = true,
+    };
+    return image;
+}
+
+// the shown panes' scrollbars into the frame, over the text
+static void gui_scrollbars_build(void)
+{
+    u32 color = gui_rgba(app.theme.foreground, 0x60); // (the text's colour, faint)
+    f64 next = 0;
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        Pane *p = app.panes[i];
+        GuiScrollbar bar;
+        if (!gui_scrollbar_of(p, &bar))
+        {
+            continue;
+        }
+        gui_rect_push(color, bar.x, bar.thumb_y, bar.w, bar.thumb_h);
+        if (bar.rows.offset + bar.rows.len >= bar.rows.total)
+        {
+            f64 at = p->view_moved_at + GUI_SCROLLBAR_SHOW_MS;
+            next = next ? MIN(next, at) : at;
+        }
+    }
+    if (next && !gui.scrollbar_timer)
+    { // (a frame then, to take it away)
+        gui.scrollbar_timer = g_timeout_add((guint)MAX(next - time_now_ms(), 0) + 1, gui_on_scrollbar_timer, NULL);
+    }
+}
+
+#define GUI_PROGRESS_PERIOD_MS 1600.0 // (a busy bar's segment goes across and back in this long)
+#define GUI_PROGRESS_FRAME_MS 33      // (its frames: smooth enough for something that slides slowly)
+
+static gboolean gui_on_progress_timer(gpointer user_data)
+{
+    gui.progress_timer = 0;
+    gui_queue_render();
+    return G_SOURCE_REMOVE;
+}
+
+// A tab's program's progress (|progress|), as the tab filling with its colour under the text (draw_tab_progress gives
+// a pill's round ends the same tint), from the left as far as the program is; busy without saying how far, a part of
+// the fill slides across and back.
+static void gui_progress_build(void)
+{
+    if (!app.opt.bar)
+    {
+        return;
+    }
+    const Metrics *m = font_metrics();
+    const Options *o = &app.opt;
+    s32 row = o->bar == 1 ? 0 : app.scr.rows - 1;
+    bool moving = false;
+    for (s32 i = 0; i < app.bar_tab_count; i++)
+    {
+        ProgressState state = app.tab_progress_state[i];
+        s32 percent = app.tab_progress[i];
+        if (state == PROGRESS_NONE || row < 0 || row >= app.scr.rows)
+        {
+            continue;
+        }
+        // the tab's flat part: inside a pill's round ends (they are tinted as cells), else all of it
+        s32 first = app.tab_x[i], last = app.tab_x[i] + app.tab_w[i] - 1;
+        const ScreenCell *cells = &app.scr.cur[(u64)row * (u64)app.scr.cols];
+        if (first < app.scr.cols && !strcmp(cells[first].text, DRAW_PILL_LEFT))
+        {
+            first++;
+        }
+        if (last >= 0 && last < app.scr.cols && !strcmp(cells[last].text, DRAW_PILL_RIGHT))
+        {
+            last--;
+        }
+        s32 x = first * m->cell_w, w = (last - first + 1) * m->cell_w, y = row * m->cell_h, h = m->cell_h;
+        if (w <= 0)
+        {
+            continue;
+        }
+        u32 color = state == PROGRESS_ERROR ? o->c_error : state == PROGRESS_PAUSE ? o->c_warn : o->c_match;
+        bool busy = state == PROGRESS_INDETERMINATE || (percent < 0 && state != PROGRESS_ERROR);
+        // the tab's own colour with the tint, mixed as the round ends' (blending here would light it differently)
+        u32 under = first < app.scr.cols ? cells[first].bg : COLOR_DEFAULT;
+        u32 mixed = color_mix(under, color, DRAW_PROGRESS_TINT);
+        u32 rgba =
+            (mixed >> 24) == 2 ? gui_option_rgba(mixed, 0xFF) : gui_option_rgba(color, (u8)(DRAW_PROGRESS_TINT * 255));
+        GlImage *fill = NULL;
+        if (busy)
+        {
+            f64 phase = fmod(time_now_ms() / GUI_PROGRESS_PERIOD_MS, 1.0);
+            f64 across = phase < 0.5 ? phase * 2 : 2 - phase * 2; // (there and back)
+            across = across * across * (3 - 2 * across);          // (easing at the ends)
+            s32 segment = MAX(w * 3 / 10, m->cell_w);
+            fill = gui_rect_push(rgba, x + (s32)((w - segment) * across), y, segment, h);
+            moving = true;
+        }
+        else
+        {
+            s32 filled = percent < 0 ? w : w * percent / 100;
+            fill = gui_rect_push(rgba, x, y, filled, h);
+        }
+        if (fill)
+        {
+            fill->above_text = false; // (under the tab's name: it stays as it reads)
+        }
+    }
+    if (moving && !gui.progress_timer)
+    {
+        gui.progress_timer = g_timeout_add(GUI_PROGRESS_FRAME_MS, gui_on_progress_timer, NULL);
+    }
 }
 
 static gboolean gui_on_hold_timer(gpointer user_data)
@@ -202,6 +416,8 @@ static gboolean gui_on_render(GtkGLArea *area, GdkGLContext *ctx, gpointer user_
     gui_grid_padding(&pad_left, &pad_top);
     GhosttyColorRgb ctext = app.theme.has_cursor_text ? app.theme.cursor_text : app.theme.background;
     gui_images_build(m->cell_w, m->cell_h);
+    gui_scrollbars_build();
+    gui_progress_build();
     Frame f = {
         .width = gui.width,
         .height = gui.height,

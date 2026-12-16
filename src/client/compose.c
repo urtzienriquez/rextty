@@ -17,14 +17,20 @@ static bool app_title(char *out, u64 n)
             name = tab_name(&app.tabs[i], buf, sizeof buf);
         }
     }
+    char progress[24], before[48] = "";
+    activity_tab_progress(app.active_tab, progress, sizeof progress);
+    if (*progress)
+    {
+        snprintf(before, sizeof before, "%s · ", progress); // (first: a window list cuts titles at the end)
+    }
     s32 k = activity_attention();
     if (k)
     {
-        snprintf(t, sizeof t, "● %d · %s · %s", k, app.session_label, name);
+        snprintf(t, sizeof t, "%s● %d · %s · %s", before, k, app.session_label, name);
     }
     else
     {
-        snprintf(t, sizeof t, "%s · %s", app.session_label, name);
+        snprintf(t, sizeof t, "%s%s · %s", before, app.session_label, name);
     }
     if (!strcmp(t, app.host_title))
     {
@@ -46,6 +52,12 @@ static f64 pane_dim(const Pane *p)
     return strcmp(p->block_id, app.focused) != 0 ? app.opt.pane_dim_unfocused : 0;
 }
 
+// the least contrast of text with its background (minimum_contrast), where rextty knows the colours shown
+static f64 pane_contrast(void)
+{
+    return app_theme_known() ? app.opt.minimum_contrast : 1;
+}
+
 // compose what changed into app.scr; true if anything did. *held: a pane is in
 // a synchronized update (compose again soon).
 static bool app_compose(bool *held_out)
@@ -58,6 +70,7 @@ static bool app_compose(bool *held_out)
             app.panes[i]->dirty = true;
         }
     }
+    link_check();
     char otext[300];
     bool oerr;
     bool overlay = draw_overlay_wanted(otext, sizeof otext, &oerr);
@@ -99,11 +112,12 @@ static bool app_compose(bool *held_out)
         {
             continue;
         }
-        if (screen_draw_pane(&app.scr, p, full || p->redraw, pane_dim(p)))
+        if (screen_draw_pane(&app.scr, p, full || p->redraw, pane_dim(p), pane_contrast()))
         {
             any = true;
             floats_dirty = true;
             normal_after_draw(p);
+            link_after_draw(p);
         }
         p->dirty = p->redraw = false;
     }
@@ -123,8 +137,9 @@ static bool app_compose(bool *held_out)
                 {
                     continue;
                 }
-                screen_draw_pane(&app.scr, p, true, pane_dim(p));
+                screen_draw_pane(&app.scr, p, true, pane_dim(p), pane_contrast());
                 normal_after_draw(p);
+                link_after_draw(p);
                 p->dirty = p->redraw = false;
             }
             draw_dividers(f + 1);
@@ -144,10 +159,13 @@ static bool app_compose(bool *held_out)
         return false;
     }
     app.cursor_x = app.cursor_y = -1;
+    app.scr.cover_w = app.scr.cover_h = 0;
     if (full || app.bar_dirty)
     {
         draw_bar();
     }
+    link_box_draw();
+    draw_sizes();
     if (overlay)
     {
         overlay_draw(otext, oerr);

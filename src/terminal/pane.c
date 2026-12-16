@@ -174,6 +174,10 @@ static void pane_note_prompt_marks(Pane *p, const u8 *data, u64 size, u64 seam)
             {
                 p->prompt_redraw_last = memmem(letter, options, "redraw=last", 11) != NULL;
             }
+            if (*letter == 'C' && !p->command_at)
+            {
+                p->command_at = time_now_ms(); // (a mark seen again across a seam: the first time stays)
+            }
             u64 start = (u64)(at - data), end = start + mark_size + options;
             if (*letter == 'D' && options < rest && (!seam || (start < seam && end >= seam)))
             {
@@ -185,6 +189,11 @@ static void pane_note_prompt_marks(Pane *p, const u8 *data, u64 size, u64 seam)
                     args.exit_code = MIN(args.exit_code * 10 + (letter[i] - '0'), 1 << 20);
                 }
                 config_emit_later("command_finished", &args);
+                if (p->command_at)
+                {
+                    activity_command_finished(p, time_now_ms() - p->command_at, args.has_exit_code, args.exit_code);
+                }
+                p->command_at = 0;
             }
         }
         at = memmem(letter, rest, mark, mark_size);
@@ -223,10 +232,10 @@ static void pane_vt_write(Pane *p, const u8 *data, u64 size)
     ghostty_terminal_vt_write(p->term, data, size);
 }
 
-// whether row y of the screen continues on the row under it
-static bool pane_row_wraps(GhosttyTerminal term, s32 y)
+// whether row y (counted as tag says) continues on the row under it
+static bool pane_row_wraps(GhosttyTerminal term, GhosttyPointTag tag, s32 y)
 {
-    GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_ACTIVE, .value = {.coordinate = {.x = 0, .y = (u32)MAX(y, 0)}}};
+    GhosttyPoint point = {.tag = tag, .value = {.coordinate = {.x = 0, .y = (u32)MAX(y, 0)}}};
     GhosttyGridRef ref = {0};
     GhosttyRow row;
     bool wraps = false;
@@ -285,7 +294,7 @@ static s32 pane_prompt_first_row(GhosttyTerminal term, s32 cursor_y)
             return -1;
         }
     }
-    while (first > 0 && pane_row_wraps(term, first - 1))
+    while (first > 0 && pane_row_wraps(term, GHOSTTY_POINT_TAG_ACTIVE, first - 1))
     {
         first--; // (a prompt line wider than the screen)
     }
@@ -329,7 +338,7 @@ static s32 pane_prompt_columns(Pane *p)
             }
             count++;
         }
-        if (!pane_row_wraps(p->term, y))
+        if (!pane_row_wraps(p->term, GHOSTTY_POINT_TAG_ACTIVE, y))
         {
             break;
         }
@@ -755,9 +764,78 @@ static bool pane_url_takes(u32 cp)
     return cp > ' ' && cp != 0x7f && !strchr("<>\"'`{}|\\^", cp < 0x80 ? (s32)cp : 'a');
 }
 
-// The link at a cell of a terminal (y counted as tag says): the cell's OSC 8 link, or else an http or https link in
-// the text around it, followed across wrapped rows. False if none.
 static bool pane_url_at(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32 y, char *buf, u64 size)
+{
+    return pane_link_find(term, tag, x, y, buf, size, NULL);
+}
+
+// the OSC 8 link of a cell (y counted as tag says) into buf: its length, 0 if none
+static u64 pane_cell_uri(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32 y, char *buf, u64 size)
+{
+    GhosttyPoint point = {.tag = tag, .value = {.coordinate = {.x = (u16)MAX(x, 0), .y = (u32)MAX(y, 0)}}};
+    GhosttyGridRef ref = {0};
+    u64 written = 0;
+    if (x < 0 || y < 0 || size < 2 || ghostty_terminal_grid_ref(term, point, &ref) != GHOSTTY_SUCCESS ||
+        ghostty_grid_ref_hyperlink_uri(&ref, (u8 *)buf, size - 1, &written) != GHOSTTY_SUCCESS)
+    {
+        return 0;
+    }
+    buf[written] = 0;
+    return written;
+}
+
+// an OSC 8 link's cells: from the cell at span's start, back and on while the cells have the same link (across
+// wrapped rows, at most 4 away)
+static void pane_osc8_span(GhosttyTerminal term, GhosttyPointTag tag, const char *uri, PaneLinkSpan *span)
+{
+    u16 columns = 0;
+    ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_COLS, &columns);
+    u64 size = strlen(uri) + 2;
+    ArenaTemp scratch = scratch_begin(NULL);
+    char *other = arena_push(scratch.arena, size);
+    s32 x = span->x0, y = span->y0, steps = 0;
+    for (; steps < 4 * columns; steps++)
+    { // back
+        s32 px = x - 1, py = y;
+        if (px < 0)
+        {
+            if (!pane_row_wraps(term, tag, y - 1))
+            {
+                break;
+            }
+            px = columns - 1, py = y - 1;
+        }
+        if (pane_cell_uri(term, tag, px, py, other, size) != strlen(uri) || strcmp(other, uri))
+        {
+            break;
+        }
+        x = px, y = py;
+    }
+    span->x0 = x, span->y0 = y;
+    x = span->x1, y = span->y1;
+    for (steps = 0; steps < 4 * columns; steps++)
+    { // on
+        s32 nx = x + 1, ny = y;
+        if (nx >= columns)
+        {
+            if (!pane_row_wraps(term, tag, y))
+            {
+                break;
+            }
+            nx = 0, ny = y + 1;
+        }
+        if (pane_cell_uri(term, tag, nx, ny, other, size) != strlen(uri) || strcmp(other, uri))
+        {
+            break;
+        }
+        x = nx, y = ny;
+    }
+    span->x1 = x, span->y1 = y;
+    scratch_end(scratch);
+}
+
+static bool pane_link_find(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32 y, char *buf, u64 size,
+                           PaneLinkSpan *span)
 {
     GhosttyPoint point = {.tag = tag, .value = {.coordinate = {.x = (u16)MAX(x, 0), .y = (u32)MAX(y, 0)}}};
     GhosttyGridRef ref = {0};
@@ -765,10 +843,13 @@ static bool pane_url_at(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32 y,
     {
         return false;
     }
-    u64 written = 0;
-    if (ghostty_grid_ref_hyperlink_uri(&ref, (u8 *)buf, size - 1, &written) == GHOSTTY_SUCCESS && written)
+    if (pane_cell_uri(term, tag, x, y, buf, size))
     {
-        buf[written] = 0;
+        if (span)
+        {
+            *span = (PaneLinkSpan){.is_osc8 = true, .x0 = x, .y0 = y, .x1 = x, .y1 = y};
+            pane_osc8_span(term, tag, buf, span);
+        }
         return true;
     }
     // the logical line: back to the row that doesn't continue one before it, then forward while rows wrap
@@ -795,6 +876,8 @@ static bool pane_url_at(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32 y,
     }
     ArenaTemp scratch = scratch_begin(NULL);
     u32 *cells = arena_push_array(scratch.arena, u32, PANE_URL_CELLS);
+    s32 *cell_x = arena_push_array(scratch.arena, s32, PANE_URL_CELLS); // (where each is: span)
+    s32 *cell_y = arena_push_array(scratch.arena, s32, PANE_URL_CELLS);
     s32 count = 0, at = -1;
     for (s32 row_y = first; count < PANE_URL_CELLS; row_y++)
     {
@@ -825,6 +908,7 @@ static bool pane_url_at(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32 y,
             {
                 at = count;
             }
+            cell_x[count] = column, cell_y[count] = row_y;
             cells[count++] = cp;
         }
         if (ghostty_grid_ref_row(&line, &row) == GHOSTTY_SUCCESS)
@@ -889,6 +973,25 @@ static bool pane_url_at(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32 y,
             {
                 memcpy(buf, url, url_length);
                 buf[url_length] = 0;
+            }
+            if (found && span)
+            { // (the cells its first and last byte came from)
+                u64 from = (u64)(url - text), to = from + url_length, bytes = 0;
+                char unused[4];
+                *span = (PaneLinkSpan){0};
+                for (s32 i = start; i < end; i++)
+                {
+                    u64 next = bytes + (u64)utf8_encode(cells[i], unused);
+                    if (bytes <= from && from < next)
+                    {
+                        span->x0 = cell_x[i], span->y0 = cell_y[i];
+                    }
+                    if (bytes < to && to <= next)
+                    {
+                        span->x1 = cell_x[i], span->y1 = cell_y[i];
+                    }
+                    bytes = next;
+                }
             }
         }
     }

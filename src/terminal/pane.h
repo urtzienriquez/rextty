@@ -14,6 +14,13 @@ typedef enum
     PANE_CLOSED,     // stream gone
 } PaneState;
 
+// where a link is in a terminal (pane_link_find)
+typedef struct
+{
+    bool is_osc8;       // a link a program made (OSC 8), not text that reads as one
+    s32 x0, y0, x1, y1; // its first and last cell (y as the tag counts)
+} PaneLinkSpan;
+
 typedef struct Pane
 {
     Arena *arena; // the pane's own: the Pane itself and its image list
@@ -45,6 +52,10 @@ typedef struct Pane
     // the shell's last prompt mark (OSC 133): at its prompt (A, B, P; not C, D), and whether it redraws only the
     // prompt's last line on a resize (A with redraw=last: bash). See pane_prompt_clear_line.
     bool at_prompt;
+    f64 command_at; // when the command running began (OSC 133 C; 0: none)
+    // (the window's scrollbar: where the view was, and when it last moved)
+    u64 view_offset_seen;
+    f64 view_moved_at;
     bool prompt_redraw_last;
     u8 mark_tail[24]; // the last output's end: a mark cut there ("\e]133;D;127") is seen with what follows
     u64 mark_tail_size;
@@ -72,10 +83,17 @@ static Pane *pane_new(const char *block_id);
 static void pane_free(Pane *p);
 // open the data stream with a ticket (base64url). 0, or -1 with err.
 static s32 pane_open(Pane *p, RexAddress *address, const char *ticket);
+// whether row y (counted as tag says) continues on the row under it
+static bool pane_row_wraps(GhosttyTerminal term, GhosttyPointTag tag, s32 y);
 static f64 pane_compress(Pane *p, f64 now);
 // the stream is readable: read and apply what arrived. -1 when it ended.
 static s32 pane_on_readable(Pane *p);
 // the link at a cell (its OSC 8 link, or an http(s) link in the text around it); false if none
+// The link at a cell of a terminal (y counted as tag says): the cell's OSC 8 link, or else an http or https link in
+// the text around it, followed across wrapped rows. False if none.
 static bool pane_url_at(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32 y, char *buf, u64 size);
+// the same, and (span not NULL) where the link is
+static bool pane_link_find(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32 y, char *buf, u64 size,
+                           PaneLinkSpan *span);
 
 #endif

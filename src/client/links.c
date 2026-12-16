@@ -161,3 +161,252 @@ static s32 command_open(Args *a)
     }
     return link_open(url);
 }
+
+// ---------------------------------------------------------------------------
+// Links shown: underlined, the one under the window's pointer (as Ghostty: a program's link, OSC 8, always, text
+// that reads as a link while ctrl is held; ctrl+click opens either) and the one under NORMAL mode's cursor (gx opens
+// it). A program's link can say anything, so where it goes shows in a box at it, as Neovim's hover: under the
+// pointer, or after K on the cursor's.
+
+typedef struct
+{
+    u64 gen;  // the pane it is in (0: no link)
+    s32 x, y; // the cell that is on it (the pointer's, the cursor's), in the pane's view
+    PaneLinkSpan span;
+    char url[LINK_MAX_BYTES + 1];
+} LinkShown;
+
+static struct
+{
+    LinkShown pointer, cursor;
+    bool ctrl;       // held, for the pointer's: text that reads as a link counts too
+    bool cursor_box; // K: the cursor's link in a box, until the cursor leaves it
+    // the box drawn last: when another is wanted, what it covered is drawn again
+    u64 box_gen;
+    PaneLinkSpan box_span;
+} links;
+
+static bool link_span_same(const PaneLinkSpan *a, const PaneLinkSpan *b)
+{
+    return a->is_osc8 == b->is_osc8 && a->x0 == b->x0 && a->y0 == b->y0 && a->x1 == b->x1 && a->y1 == b->y1;
+}
+
+// a pane shows a link anew: draw it whole
+static void link_redraw(u64 gen)
+{
+    Pane *pane = gen ? pane_by_gen(gen) : NULL;
+    if (pane)
+    {
+        pane->dirty = pane->redraw = true;
+    }
+}
+
+// the link at cell x, y of pane p's view into *shown (gen 0: none, or not one that counts: any_text, a URL in the
+// text counts too); true if it changed
+static bool link_find_into(LinkShown *shown, Pane *p, s32 x, s32 y, bool any_text)
+{
+    ArenaTemp scratch = scratch_begin(NULL);
+    char *url = arena_push(scratch.arena, LINK_MAX_BYTES + 1);
+    PaneLinkSpan span = {0};
+    bool found = p && p->term &&
+                 pane_link_find(p->term, GHOSTTY_POINT_TAG_VIEWPORT, x, y, url, LINK_MAX_BYTES + 1, &span) &&
+                 (span.is_osc8 || any_text);
+    u64 gen = found ? p->gen : 0;
+    bool changed = gen != shown->gen || (gen && (!link_span_same(&span, &shown->span) || strcmp(url, shown->url)));
+    if (changed)
+    {
+        link_redraw(shown->gen);
+        shown->gen = gen, shown->span = span;
+        copy_text(shown->url, sizeof shown->url, gen ? url : "");
+        link_redraw(gen);
+    }
+    if (p)
+    {
+        shown->x = x, shown->y = y;
+    }
+    scratch_end(scratch);
+    return changed;
+}
+
+static bool link_hover_at(s32 x, s32 y, bool ctrl)
+{
+    Pane *pane = x >= 0 && y >= 0 ? pane_at(x, y) : NULL;
+    links.ctrl = ctrl;
+    link_find_into(&links.pointer, pane, pane ? x - pane->x : 0, pane ? y - pane->y : 0, ctrl);
+    return links.pointer.gen != 0;
+}
+
+static bool link_box_at_cursor(void)
+{
+    u64 gen = 0;
+    s32 x = 0, y = 0;
+    Pane *p = normal_cursor_in_view(&gen, &x, &y) ? pane_by_gen(gen) : NULL;
+    link_find_into(&links.cursor, p, x, y, true);
+    if (!links.cursor.gen || !strncmp(links.cursor.url, HELP_LINK_SCHEME, strlen(HELP_LINK_SCHEME)))
+    {
+        return false; // (the help's own links: K looks up their word)
+    }
+    links.cursor_box = true;
+    app.bar_dirty = true; // (a frame, with the box)
+    return true;
+}
+
+// the link whose box shows: a program's link under the pointer, else the cursor's after K (NULL: none)
+static const LinkShown *link_boxed(void)
+{
+    if (links.pointer.gen && links.pointer.span.is_osc8)
+    {
+        return &links.pointer;
+    }
+    return links.cursor_box && links.cursor.gen ? &links.cursor : NULL;
+}
+
+static void link_check(void)
+{
+    // the pointer's: the text under it may have moved
+    Pane *p = links.pointer.gen ? pane_by_gen(links.pointer.gen) : NULL;
+    if (links.pointer.gen && !p)
+    {
+        links.pointer.gen = 0;
+    }
+    else if (p && p->dirty)
+    {
+        link_find_into(&links.pointer, p, links.pointer.x, links.pointer.y, links.ctrl);
+    }
+    // NORMAL's cursor: wherever it is now (a box from K goes when it leaves the link)
+    u64 gen = 0;
+    s32 x = 0, y = 0;
+    Pane *at = normal_cursor_in_view(&gen, &x, &y) ? pane_by_gen(gen) : NULL;
+    if (link_find_into(&links.cursor, at, x, y, true) || !links.cursor.gen)
+    {
+        links.cursor_box = false;
+    }
+    const LinkShown *boxed = link_boxed();
+    u64 box_gen = boxed ? boxed->gen : 0;
+    if (box_gen != links.box_gen || (box_gen && !link_span_same(&boxed->span, &links.box_span)))
+    {
+        app.layout_dirty = true; // (the box covers any pane: all of them again)
+        links.box_gen = box_gen;
+        links.box_span = boxed ? boxed->span : (PaneLinkSpan){0};
+    }
+}
+
+// underline a span of pane p's view
+static void link_underline(Pane *p, const PaneLinkSpan *span)
+{
+    for (s32 y = MAX(span->y0, 0); y <= span->y1 && y < p->h; y++)
+    {
+        s32 from = y == span->y0 ? span->x0 : 0, to = y == span->y1 ? span->x1 : p->w - 1;
+        for (s32 x = MAX(from, 0); x <= to && x < p->w; x++)
+        {
+            s32 sx = p->x + x, sy = p->y + y;
+            if (sx >= 0 && sy >= 0 && sx < app.scr.cols && sy < app.scr.rows)
+            {
+                ScreenCell *c = &app.scr.cur[(u64)sy * (u64)app.scr.cols + (u64)sx];
+                c->attrs = (u16)((c->attrs & ~GHOSTTY_STYLE_UNDERLINE_MASK) |
+                                 (GHOSTTY_SGR_UNDERLINE_SINGLE << GHOSTTY_STYLE_UNDERLINE_SHIFT));
+            }
+        }
+    }
+}
+
+static void link_after_draw(Pane *p)
+{
+    if (links.pointer.gen == p->gen)
+    {
+        link_underline(p, &links.pointer.span);
+    }
+    if (links.cursor.gen == p->gen)
+    {
+        link_underline(p, &links.cursor.span);
+    }
+}
+
+#define LINK_BOX_LINES 4  // (of the address; a longer one ends in …)
+#define LINK_BOX_WIDTH 72 // (columns of the address at most, as a hover's)
+
+// The address in lines of at most width columns (a link has no spaces to break at: it breaks anywhere); how many.
+static s32 link_box_lines(const char *url, s32 width, char lines[][LINK_BOX_WIDTH * 4 + 4])
+{
+    s32 count = 0;
+    const char *c = url;
+    while (*c && count < LINK_BOX_LINES)
+    {
+        s32 columns = 0;
+        u64 length = 0;
+        while (c[length] && columns < width)
+        {
+            length++;
+            while (((u8)c[length] & 0xC0) == 0x80)
+            {
+                length++; // (a character's other bytes)
+            }
+            columns++;
+        }
+        memcpy(lines[count], c, length);
+        lines[count][length] = 0;
+        c += length;
+        count++;
+    }
+    if (*c && count)
+    { // (cut: the last line's last character is …)
+        char *last = lines[count - 1];
+        u64 length = strlen(last);
+        while (length && ((u8)last[length - 1] & 0xC0) == 0x80)
+        {
+            length--;
+        }
+        if (length)
+        {
+            length--;
+        }
+        snprintf(last + length, LINK_BOX_WIDTH * 4 + 4 - length, "…");
+    }
+    return count;
+}
+
+static void link_box_draw(void)
+{
+    const LinkShown *shown = link_boxed();
+    Pane *p = shown ? pane_by_gen(shown->gen) : NULL;
+    Screen *s = &app.scr;
+    s32 width = MIN(LINK_BOX_WIDTH, s->cols - 4);
+    if (!p || width < 8)
+    {
+        return;
+    }
+    char lines[LINK_BOX_LINES][LINK_BOX_WIDTH * 4 + 4];
+    s32 count = link_box_lines(shown->url, width, lines);
+    s32 text_w = 0;
+    for (s32 i = 0; i < count; i++)
+    {
+        text_w = MAX(text_w, screen_text_columns(lines[i]));
+    }
+    // a frame around the address with a space on each side, under the link (over it at the bottom of the screen)
+    s32 w = text_w + 4, h = count + 2;
+    s32 x = MIN(MAX(p->x + shown->span.x0, 0), MAX(s->cols - w, 0));
+    s32 y = p->y + shown->span.y1 + 1;
+    if (y + h > s->rows)
+    {
+        y = MAX(p->y + shown->span.y0 - h, 0);
+    }
+    const Options *o = &app.opt;
+    u32 bg = o->c_bar_bg, border = o->c_border;
+    screen_fill(s, x, y, w, h, o->c_message, bg);
+    screen_put(s, x, y, "╭", border, bg);
+    screen_put(s, x + w - 1, y, "╮", border, bg);
+    screen_put(s, x, y + h - 1, "╰", border, bg);
+    screen_put(s, x + w - 1, y + h - 1, "╯", border, bg);
+    for (s32 i = 1; i < w - 1; i++)
+    {
+        screen_put(s, x + i, y, "─", border, bg);
+        screen_put(s, x + i, y + h - 1, "─", border, bg);
+    }
+    for (s32 i = 0; i < count; i++)
+    {
+        screen_put(s, x, y + 1 + i, "│", border, bg);
+        screen_put(s, x + w - 1, y + 1 + i, "│", border, bg);
+        screen_text(s, x + 2, y + 1 + i, text_w, lines[i], o->c_message, bg, 0);
+    }
+    s->cover_x = x, s->cover_y = y, s->cover_w = w, s->cover_h = h;
+}

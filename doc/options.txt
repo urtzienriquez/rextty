@@ -56,6 +56,15 @@ KEYS AND MODES
 'mouse'                 boolean (default true)                            *'mouse'*
         Click to focus, the wheel to scroll, drag borders (|mouse.txt|).
 
+'mouse_hide_while_typing' boolean (default true)    *'mouse_hide_while_typing'*
+        The window hides the pointer while you type; it shows when it moves.
+
+'paste_protection'      boolean (default true)                 *'paste_protection'*
+        Ask before pasting lines into a program that didn't ask for
+        bracketed paste: a shell like that runs each line as it comes. A
+        shell at its prompt (bash, zsh, fish) asks for it, so pasting there
+        isn't asked about.
+
 ==============================================================================
 THE SCREEN
 
@@ -86,6 +95,20 @@ THE SCREEN
 'pane_dim_unfocused'    0 to 1, or false (default 0.18)      *'pane_dim_unfocused'*
         How much the panes without the focus fade, text and background.
         0 or false: not at all.
+
+'minimum_contrast'      1 to 21, or false (default 1)          *'minimum_contrast'*
+        The least contrast of text with its background, as WCAG measures it
+        (4.5 is easy to read; 1 or false: as the program set it). Text
+        fainter than that is made lighter or darker, as little as reaches
+        it. Needs a |'theme'|: rextty must know the colours shown.
+
+'resize_overlay'        boolean (default true)                   *'resize_overlay'*
+        Each pane's size, in columns and rows, in its middle for a second
+        while the window or a border is resized.
+
+'scrollbar'             boolean (default true)                        *'scrollbar'*
+        The window shows a pane's scrollbar while it is scrolled back, and a
+        second after it scrolled. Drag it to scroll.
 
 'minibuffer_lines'      1 to 50 (default 10)                   *'minibuffer_lines'*
         The most choices the minibuffer shows at once (|minibuffer.txt|).
@@ -128,6 +151,12 @@ OTHER PROGRAMS
 'notify_desktop'        boolean (default true)                   *'notify_desktop'*
         A desktop notification when a pane out of sight needs you
         (|activity|).
+
+'notify_command_seconds' seconds, or false (default false)
+                                                    *'notify_command_seconds'*
+        A desktop notification when a command that took longer ends in a
+        pane out of sight (or the window is not in use). Needs
+        |shell-integration|.
 
 'remote_control'        "view", "all" or false (default "view") *'remote_control'*
         What other clients may ask of rextty with `rex -C rextty do`

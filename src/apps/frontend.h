@@ -20,6 +20,10 @@ static void frontend_font_changed(void);
 static bool frontend_has_colors(void);
 // the theme shown changed (NULL: none, the front end's own colours): draw with it
 static void frontend_theme_changed(const Theme *theme);
+// whether the front end draws a tab's progress itself (in pixels: the window), else it is drawn in cells
+static bool frontend_draws_progress(void);
+// whether the person is looking at rextty: its window has the focus (a terminal: always, it doesn't always say)
+static bool frontend_has_focus(void);
 // give the host terminal back as it was, before an error ends the program
 static void frontend_restore_terminal(void);
 

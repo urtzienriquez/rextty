@@ -6,6 +6,9 @@
 IN BOTH                                                             *mouse*
 
   click a pane         focus it
+  click in the line at a shell's prompt
+                       move the cursor there (arrow keys to the shell; needs
+                       |shell-integration|)
   drag a border        resize the panes on either side; the programs get each
                        size as you drag (|pane-size|)
   click a tab          show it (in the bar, |'bar'|)
@@ -16,7 +19,8 @@ IN BOTH                                                             *mouse*
                        alternate screen (a pager, an editor) gets arrow keys.
 
 A program that reads the mouse (Neovim, htop, a TUI) gets it in its pane,
-clicks, drags and the wheel.
+clicks, drags and the wheel. A program can also ask for a pointer of its own
+(OSC 22); the window shows it.
 
 ==============================================================================
 IN A TERMINAL                                                    *mouse-tui*
@@ -35,5 +39,14 @@ IN REXTTY-GUI                                               *mouse-gui*
   alt+drag             a block
   middle-click         paste the primary selection
   ctrl+click           open the link under the pointer (|links|); the pointer
-                       becomes a hand while ctrl is held
+                       becomes a hand while ctrl is held, and the link is
+                       underlined (|link-preview|)
+  right-click          a menu: copy, paste, open the link, split the pane,
+                       close it                                 *mouse-menu*
+  drag the scrollbar   scroll; a pane's bar shows while it is scrolled back
+                       (|'scrollbar'|), and the pointer is a hand on it
   shift+drag           select even in a program that reads the mouse
+                       (shift+right-click: its menu)
+
+While you type the pointer hides; it shows again when it moves
+(|'mouse_hide_while_typing'|).

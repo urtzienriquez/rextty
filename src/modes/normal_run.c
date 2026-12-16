@@ -372,6 +372,10 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
         case A_HELP: {
             char word[256];
             clear_error();
+            if (link_box_at_cursor())
+            {
+                break; // (a link: where it goes, as Neovim's hover)
+            }
             if (!normal_word_under_cursor(word, sizeof word))
             {
                 notify(false, "no word under the cursor");

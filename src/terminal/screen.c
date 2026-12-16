@@ -25,6 +25,11 @@ static void screen_free(Screen *s)
     *s = (Screen){0};
 }
 
+static bool screen_covers(const Screen *s, s32 x, s32 y)
+{
+    return x >= s->cover_x && x < s->cover_x + s->cover_w && y >= s->cover_y && y < s->cover_y + s->cover_h;
+}
+
 static ScreenCell *screen_at(Screen *s, s32 x, s32 y)
 {
     return &s->cur[(u64)y * (u64)s->cols + (u64)x];
@@ -165,7 +170,67 @@ static void screen_dim_cell(ScreenCell *c, const GhosttyRenderStateColors *k, f6
     c->bg = screen_fade(bg, screen_black, t);
 }
 
-static bool screen_draw_pane(Screen *s, Pane *p, bool full, f64 dim)
+// WCAG's relative luminance and contrast ratio (1 to 21), as Ghostty's minimum-contrast reads them
+static f64 screen_luminance(GhosttyColorRgb c)
+{
+    f64 channel[3] = {c.r / 255.0, c.g / 255.0, c.b / 255.0};
+    for (s32 i = 0; i < 3; i++)
+    {
+        channel[i] = channel[i] <= 0.04045 ? channel[i] / 12.92 : pow((channel[i] + 0.055) / 1.055, 2.4);
+    }
+    return 0.2126 * channel[0] + 0.7152 * channel[1] + 0.0722 * channel[2];
+}
+
+static f64 screen_contrast(f64 a, f64 b)
+{
+    return (MAX(a, b) + 0.05) / (MIN(a, b) + 0.05);
+}
+
+// Text that can hardly be read on its background (less than ratio) is moved toward white or black, whichever reads
+// better there, as little as reaches the ratio: its hue mostly stays (Ghostty's goes all the way to black or white).
+static void screen_contrast_cell(ScreenCell *c, const GhosttyRenderStateColors *k, f64 ratio)
+{
+    if (!c->len || (c->attrs & GHOSTTY_STYLE_FLAG_INVISIBLE))
+    {
+        return; // (a blank: no text to read)
+    }
+    bool inverse = c->attrs & GHOSTTY_STYLE_FLAG_INVERSE;
+    GhosttyColorRgb fg = screen_resolve(inverse ? c->bg : c->fg, inverse ? k->background : k->foreground, k);
+    GhosttyColorRgb bg = screen_resolve(inverse ? c->fg : c->bg, inverse ? k->foreground : k->background, k);
+    f64 bg_luminance = screen_luminance(bg);
+    if (screen_contrast(screen_luminance(fg), bg_luminance) >= ratio)
+    {
+        return;
+    }
+    static const GhosttyColorRgb white = {255, 255, 255};
+    GhosttyColorRgb toward = screen_contrast(1, bg_luminance) > screen_contrast(0, bg_luminance) ? white : screen_black;
+    f64 low = 0, high = 1;
+    for (s32 i = 0; i < 10; i++)
+    { // (the least mix that reaches the ratio: luminance only grows toward white and falls toward black)
+        f64 mid = (low + high) / 2;
+        u32 mixed = screen_fade(fg, toward, mid);
+        GhosttyColorRgb m = {(u8)(mixed >> 16), (u8)(mixed >> 8), (u8)mixed};
+        if (screen_contrast(screen_luminance(m), bg_luminance) >= ratio)
+        {
+            high = mid;
+        }
+        else
+        {
+            low = mid;
+        }
+    }
+    u32 color = screen_fade(fg, toward, high);
+    if (inverse)
+    {
+        c->bg = color; // (the text's colour, drawn from the background's place)
+    }
+    else
+    {
+        c->fg = color;
+    }
+}
+
+static bool screen_draw_pane(Screen *s, Pane *p, bool full, f64 dim, f64 contrast)
 {
     if (!p->term || p->w <= 0 || p->h <= 0)
     {
@@ -185,9 +250,10 @@ static bool screen_draw_pane(Screen *s, Pane *p, bool full, f64 dim)
     }
     p->dimmed = dim > 0;
     GhosttyRenderStateColors colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
-    if (dim > 0 && ghostty_render_state_get(p->rs, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors) != GHOSTTY_SUCCESS)
+    if ((dim > 0 || contrast > 1) &&
+        ghostty_render_state_get(p->rs, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors) != GHOSTTY_SUCCESS)
     {
-        dim = 0;
+        dim = 0, contrast = 1;
     }
     pane_images_update(p);
     GhosttyRenderStateDirty dirty = GHOSTTY_RENDER_STATE_DIRTY_FALSE;
@@ -254,6 +320,10 @@ static bool screen_draw_pane(Screen *s, Pane *p, bool full, f64 dim)
         while (x < w && ghostty_render_state_row_cells_next(p->cells))
         {
             screen_read_cell(p->cells, &line[x]);
+            if (contrast > 1)
+            {
+                screen_contrast_cell(&line[x], &colors, contrast);
+            }
             if (dim > 0)
             {
                 screen_dim_cell(&line[x], &colors, dim);
@@ -709,6 +779,7 @@ static inline void screen_flush(Screen *s, Buffer *out, Pane *cursor_pane)
             }
         }
     }
+    on = on && !screen_covers(s, x, y);
     bool moved = cx != -1; // (drawing moved the host cursor)
     if (on)
     {

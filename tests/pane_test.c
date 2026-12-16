@@ -92,7 +92,8 @@ static void expect_prompt_clear(const char *what, const char *mark, const char *
             text[i] = 0;
         }
         const char *expected = cleared && y >= 3 ? "" : want[y];
-        if (strcmp(text, expected) != 0 || (cleared && y >= 3 && pane_row_wraps(pane.term, y)))
+        if (strcmp(text, expected) != 0 ||
+            (cleared && y >= 3 && pane_row_wraps(pane.term, GHOSTTY_POINT_TAG_ACTIVE, y)))
         {
             printf("FAIL %s: row %d \"%s\" (want \"%s\")\n", what, y, text, expected);
             failures++;
@@ -107,8 +108,42 @@ static void expect_prompt_clear(const char *what, const char *mark, const char *
     ghostty_terminal_free(pane.term);
 }
 
+// The link at a cell, and where it is: an OSC 8 link's run of cells (across a wrapped row), a URL's own cells
+// without the full stop after it.
+static void expect_link(const char *what, const char *text, s32 x, s32 y, const char *want_url, PaneLinkSpan want)
+{
+    GhosttyTerminal term = NULL;
+    if (ghostty_terminal_new(NULL, &term, 20, 4) != GHOSTTY_SUCCESS)
+    {
+        printf("FAIL %s: no terminal\n", what);
+        failures++;
+        return;
+    }
+    ghostty_terminal_vt_write(term, (const u8 *)text, strlen(text));
+    char url[256] = "";
+    PaneLinkSpan span = {0};
+    bool found = pane_link_find(term, GHOSTTY_POINT_TAG_ACTIVE, x, y, url, sizeof url, &span);
+    if (found != (want_url != NULL) ||
+        (found && (strcmp(url, want_url) || span.is_osc8 != want.is_osc8 || span.x0 != want.x0 || span.y0 != want.y0 ||
+                   span.x1 != want.x1 || span.y1 != want.y1)))
+    {
+        printf("FAIL %s: \"%s\" %d,%d to %d,%d%s\n", what, url, span.x0, span.y0, span.x1, span.y1,
+               span.is_osc8 ? " (osc8)" : "");
+        failures++;
+    }
+    ghostty_terminal_free(term);
+}
+
 int main(void)
 {
+    expect_link("osc 8", "see \x1b]8;;https://e.org/x\x1b\\the docs\x1b]8;;\x1b\\ here", 6, 0, "https://e.org/x",
+                (PaneLinkSpan){.is_osc8 = true, .x0 = 4, .y0 = 0, .x1 = 11, .y1 = 0});
+    expect_link("osc 8 wrapped", "0123456789012345\x1b]8;;https://e.org/w\x1b\\abcdefgh\x1b]8;;\x1b\\", 2, 1,
+                "https://e.org/w", (PaneLinkSpan){.is_osc8 = true, .x0 = 16, .y0 = 0, .x1 = 3, .y1 = 1});
+    expect_link("url", "go https://a.io/p. ok", 8, 0, "https://a.io/p", (PaneLinkSpan){.x0 = 3, .y0 = 0, .x1 = 16});
+    expect_link("url wrapped", "x https://a.io/long/path", 2, 1, "https://a.io/long/path",
+                (PaneLinkSpan){.x0 = 2, .y0 = 0, .x1 = 3, .y1 = 1});
+    expect_link("no link", "plain words", 3, 0, NULL, (PaneLinkSpan){0});
     expect_prompt_clear("bash's prompt", "A;redraw=last;cl=line", "", true);
     expect_prompt_clear("zsh's prompt", "A;redraw=1", "", false);
     expect_prompt_clear("a command running", "A;redraw=last;cl=line", "\x1b]133;C\a", false);

@@ -162,6 +162,21 @@ static void normal_compose(void)
     app.cursor_block = true;
 }
 
+static bool normal_cursor_in_view(u64 *gen, s32 *x, s32 *y)
+{
+    if (!normal_begin())
+    {
+        return false;
+    }
+    s32 vy = normal_state.cur.y - (s32)view_off;
+    if (vy < 0 || vy >= normal_pane->h || normal_state.cur.x >= normal_pane->w)
+    {
+        return false;
+    }
+    *gen = normal_pane->gen, *x = normal_state.cur.x, *y = vy;
+    return true;
+}
+
 static void normal_key_label(Key k, char *buf, u64 n)
 {
     if (!(k.mods & (MOD_CTRL | MOD_ALT | MOD_SUPER)) && k.cp > ' ' && k.cp < 0x110000)

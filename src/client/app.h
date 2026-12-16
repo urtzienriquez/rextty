@@ -45,18 +45,25 @@ typedef struct
     f64 last_ping;
     Buffer out;
     bool in_paste;
-    Buffer pending_in; // (tui.c: input cut off mid-sequence)
+    Buffer pending_in;    // (tui.c: input cut off mid-sequence)
+    Buffer paste;         // (tui.c: a paste being read, for paste_protection; heap, freed when it is given on)
+    Buffer paste_waiting; // a paste waiting for the answer to its question (heap, freed then)
     // mouse
     u64 drag_pane_gen;                    // a button went down in this pane (0: none)
+    s32 click_x, click_y;                 // where, on the screen
+    bool click_plain;                     // the left button, without a modifier
     s32 drag_div;                         // dragging this divider (-1: none)
     char drag_before[96], drag_after[96]; // its sides (the dividers are rebuilt by every relayout)
     s32 tab_x[32], tab_w[32], bar_tab_count;
+    ProgressState tab_progress_state[32]; // each tab's program's progress (draw_tab_progress), for the window's bar
+    s32 tab_progress[32];                 // (percent, -1 unsaid)
     // the bar's message
     char message[256];
     MessageLevel message_level;
     s32 message_agent;           // an agent's notice ("claude · needs permission in …"): its ACT_ state; 0 a message
     char message_agent_word[48]; // what it says of the agent ("needs permission", "done", "failed")
     f64 message_until;
+    f64 sizes_until; // the panes' sizes show until then (a resize: draw_sizes_show)
     Options opt;
     Theme theme; // the colours shown (when theme_on: else the host terminal's)
     bool theme_on;

@@ -140,12 +140,24 @@ static s32 app_tick(void)
             wake = MIN(wake, app.message_until);
         }
     }
+    if (app.sizes_until)
+    {
+        if (now >= app.sizes_until)
+        {
+            app.sizes_until = 0, app.layout_dirty = true; // (once: gone)
+        }
+        else
+        {
+            wake = MIN(wake, app.sizes_until);
+        }
+    }
     if (app.reconnecting)
     {
         wake = MIN(wake, app.reconnect_at);
     }
     clue_tick(now, &wake);
     normal_tick(now, &wake);
+    activity_tick(now, &wake);
     f64 async_at = async_tick(now); // (Lua's timers and programs)
     if (async_at)
     {

@@ -201,6 +201,52 @@ static s32 draw_pill(Screen *s, s32 x, s32 row, s32 max, const char *text, u32 f
 // follows (a Rex mode's longer name is cut)
 #define DRAW_BAR_MODE_COLUMNS 8
 
+// A tab's program's progress (|progress|): the tab fills with the accent's colour as far as the program is, the
+// warning's when paused, the error's when it failed. The window fills it in pixels under the text (kept here, beside
+// where the tab is) and a pill's round ends here once the fill reaches them; a terminal fills whole cells. Busy without
+// saying how far: the window slides a part of the fill across; a terminal tints the tab faintly all along.
+static void draw_tab_progress(s32 tab, const char *window_id, s32 x, s32 row, s32 width)
+{
+    const Activity *a = activity_tab_progress_of(window_id);
+    app.tab_progress_state[tab] = a ? a->progress_state : PROGRESS_NONE;
+    app.tab_progress[tab] = a ? a->progress : -1;
+    if (!a || width <= 0)
+    {
+        return;
+    }
+    const Options *o = &app.opt;
+    u32 color = a->progress_state == PROGRESS_ERROR   ? o->c_error
+                : a->progress_state == PROGRESS_PAUSE ? o->c_warn
+                                                      : o->c_match;
+    bool busy = a->progress_state == PROGRESS_INDETERMINATE || (a->progress < 0 && a->progress_state != PROGRESS_ERROR);
+    bool pixels = frontend_draws_progress();
+    if (busy && pixels)
+    {
+        return; // (the window's segment slides inside the tab: its ends stay)
+    }
+    f64 strength = busy ? DRAW_PROGRESS_TINT / 2 : DRAW_PROGRESS_TINT;
+    s32 filled = busy || a->progress < 0 ? width : (width * a->progress + 50) / 100;
+    for (s32 i = 0; i < width && x + i < app.scr.cols; i++)
+    {
+        ScreenCell *c = &app.scr.cur[(u64)row * (u64)app.scr.cols + (u64)(x + i)];
+        bool left = !strcmp(c->text, DRAW_PILL_LEFT), right = !strcmp(c->text, DRAW_PILL_RIGHT);
+        // (in the window: a pill's left end once there is any, its right end when it is full)
+        bool tinted = pixels ? (left && filled > 0) || (right && filled >= width) : i < filled;
+        if (!tinted)
+        {
+            continue;
+        }
+        if (left || right)
+        {
+            c->fg = color_mix(c->fg, color, strength); // (a round end: its shape is the text's colour)
+        }
+        else
+        {
+            c->bg = color_mix(c->bg, color, strength);
+        }
+    }
+}
+
 // the bar: the mode, the session and the tabs at the left; the keys of a sequence so far, NORMAL's line and
 // rextty.opt.bar_right's text at the right
 static void draw_bar(void)
@@ -318,6 +364,7 @@ static void draw_bar(void)
             used = screen_text(s, x, row, max - x, number, color_mix(other_tab_fg, bg, 0.4), bg, 0);
             used += screen_text(s, x + used, row, max - x - used, tab, other_tab_fg, bg, 0);
         }
+        draw_tab_progress(app.bar_tab_count, w->id, x, row, used);
         app.tab_x[app.bar_tab_count] = x;
         app.tab_w[app.bar_tab_count++] = used;
         x += used;
@@ -494,6 +541,37 @@ static bool draw_status_text(char *text, u64 n)
         return true;
     }
     return false;
+}
+
+#define DRAW_SIZES_MS 1000.0 // (how long the sizes stay after the last change, as Ghostty's resize-overlay-duration)
+
+static void draw_sizes_show(void)
+{
+    if (app.opt.resize_overlay)
+    {
+        app.sizes_until = time_now_ms() + DRAW_SIZES_MS;
+    }
+}
+
+static void draw_sizes(void)
+{
+    if (time_now_ms() >= app.sizes_until)
+    {
+        return;
+    }
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        const Pane *p = app.panes[i];
+        char text[32];
+        s32 length = snprintf(text, sizeof text, " %d×%d ", p->w, p->h);
+        s32 columns = length - 1; // ("×" is two bytes, one column)
+        if (p->in_other_tab || p->w < columns || p->h < 1)
+        {
+            continue;
+        }
+        screen_text(&app.scr, p->x + (p->w - columns) / 2, p->y + p->h / 2, columns, text, app.opt.c_message,
+                    app.opt.c_bar_bg, GHOSTTY_STYLE_FLAG_BOLD);
+    }
 }
 
 static bool draw_overlay_wanted(char *text, u64 n, bool *error)

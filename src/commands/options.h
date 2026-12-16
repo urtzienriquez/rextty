@@ -50,6 +50,12 @@ typedef struct
     char font_family[128];                // the window's font, its size (points) and HarfBuzz's features ("-calt,ss01")
     f64 font_size;
     char font_features[256];
+    bool mouse_hide_while_typing; // the window hides the pointer while you type
+    bool paste_protection;        // ask before pasting lines into a program that would run them one by one
+    bool resize_overlay;          // the size in cells, in the middle of a pane, while it is resized
+    bool scrollbar;               // the window shows a pane's scrollbar while it is scrolled back
+    f64 minimum_contrast;         // a text colour's least contrast with its background (WCAG, 1: any)
+    s32 notify_command_seconds;   // a command that ran longer, out of sight, notifies when it ends (0: none)
 } Options;
 
 // every option to its default (and then the front end's own defaults)

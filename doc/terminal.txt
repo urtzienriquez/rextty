@@ -70,6 +70,12 @@ cursor (an OSC 8 link, or a URL in the text), and in the window ctrl+click
 opens one (the pointer becomes a hand while ctrl is held). Only http, https,
 mailto and file links, and paths of files, are opened; a link to a program or
 a `.desktop` file is refused.
+                                                              *link-preview*
+A link is underlined while NORMAL mode's cursor is on it, and in the window
+while the pointer is: a link a program made (OSC 8) always, a URL in the text
+while ctrl is held. A program's link can say anything, so where it goes shows
+in a box at the link while the pointer is on it, or after |K| on it in NORMAL
+mode (as Neovim's hover; the box goes when the cursor leaves the link).
 
 ==============================================================================
 5. Images                                                           *images*
@@ -94,7 +100,16 @@ When a pane out of sight finishes, fails or waits for you, rextty
     time.
 A bell (BEL) from a pane out of sight marks it the same way, and a desktop
 notification a program sends (OSC 9 or OSC 777) shows as a message and a
-desktop notification. Marks go when you see the pane.
+desktop notification. Marks go when you see the pane. A command that ran
+longer than |'notify_command_seconds'| notifies too when it ends out of sight.
+                                                                  *progress*
+A program that reports how far it is (OSC 9;4: systemd, winget, some build
+tools) fills its tab in the bar with the accent's colour from the left, as
+far as it is along; busy without saying how far, a part of the fill slides
+across (in a terminal: the whole tab faintly). The warning's colour when
+paused, red when it failed. The title and |:tabs| say it in words: `42%`,
+`…` busy, `‖` paused, `✗` failed. It goes when the program says so, ends, or
+says nothing for 15 seconds.
 
 `:activity` (<leader>fa) lists what programs are doing in every session;
 `:panes` finds a pane by its state (`blocked`). `:tabmute` keeps a tab quiet:

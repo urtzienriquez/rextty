@@ -89,7 +89,8 @@ In the help pane, in NORMAL mode (the help's paneplugin, |paneplugin|: a
                                                                 *K*
 K                   In NORMAL mode, in any pane: the help for the WORD under
                     the cursor. Marks around it are left out, so `K` works on
-                    `|:tabnew|`, `'leader'.` and `rextty.keymap.set(),`.
+                    `|:tabnew|`, `'leader'.` and `rextty.keymap.set(),`. On a
+                    link, a box with where it goes (|link-preview|).
 
                                                          *rextty-help-shell*
 From a shell, `rextty help [topic]` shows the help in `$PAGER` (else `less -R`

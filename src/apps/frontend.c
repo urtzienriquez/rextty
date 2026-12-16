@@ -97,6 +97,30 @@ static bool frontend_has_colors(void)
     return false;
 }
 
+static bool frontend_draws_progress(void)
+{
+    switch (frontend_kind)
+    {
+        case FRONTEND_WINDOW:
+            return true;
+        case FRONTEND_TERMINAL:
+            return false;
+    }
+    return false;
+}
+
+static bool frontend_has_focus(void)
+{
+    switch (frontend_kind)
+    {
+        case FRONTEND_WINDOW:
+            return gui.focused;
+        case FRONTEND_TERMINAL:
+            return true;
+    }
+    return true;
+}
+
 static void frontend_theme_changed(const Theme *theme)
 {
     switch (frontend_kind)

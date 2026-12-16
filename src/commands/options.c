@@ -41,6 +41,11 @@ static const Option options[] = {
     // name                   kind             field                            min   max     words                   false_is_min  changes
     {"leader",                OPTION_KEY,      FIELD(leader),                   0,    0,      NULL,                   false, OPTION_CHANGES_KEYMAP},
     {"mouse",                 OPTION_BOOL,     FIELD(mouse),                    0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
+    {"mouse_hide_while_typing", OPTION_BOOL,   FIELD(mouse_hide_while_typing),  0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
+    {"paste_protection",      OPTION_BOOL,     FIELD(paste_protection),         0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
+    {"resize_overlay",        OPTION_BOOL,     FIELD(resize_overlay),           0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
+    {"scrollbar",             OPTION_BOOL,     FIELD(scrollbar),                0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
+    {"minimum_contrast",      OPTION_NUMBER,   FIELD(minimum_contrast),         1,    21,     NULL,                   true,  OPTION_CHANGES_SCREEN},
     {"bar",                   OPTION_WORDS,    FIELD(bar),                      0,    0,      "off top bottom",       true,  OPTION_CHANGES_LAYOUT},
     {"bar_right",             OPTION_FUNCTION, FIELD(bar_right_ref),            0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"tab_title",             OPTION_FUNCTION, FIELD(tab_title_ref),            0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
@@ -58,6 +63,7 @@ static const Option options[] = {
     {"confirm_kill",          OPTION_BOOL,     FIELD(confirm_kill),             0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"title",                 OPTION_BOOL,     FIELD(title),                    0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"notify_desktop",        OPTION_BOOL,     FIELD(notify_desktop),           0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
+    {"notify_command_seconds", OPTION_INTEGER, FIELD(notify_command_seconds),   0,    86400,  NULL,                   true,  OPTION_CHANGES_SCREEN},
     {"remote_control",        OPTION_WORDS,    FIELD(remote_control),           0,    0,      "off view all",         true,  OPTION_CHANGES_SCREEN},
     {"shell",                 OPTION_TEXT,     FIELD(shell),                    0,    255,    NULL,                   false, OPTION_CHANGES_SCREEN},
     {"shell_integration",     OPTION_BOOL,     FIELD(shell_integration),        0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
@@ -77,6 +83,11 @@ static void options_default(void)
     *o = (Options){0};
     o->leader = (Key){' ', 0};
     o->mouse = true;
+    o->mouse_hide_while_typing = true;
+    o->paste_protection = true;
+    o->resize_overlay = true;
+    o->scrollbar = true;
+    o->minimum_contrast = 1; // (off: Ghostty's default)
     o->bar = 0;
     o->title = true;
     o->notify_desktop = true;

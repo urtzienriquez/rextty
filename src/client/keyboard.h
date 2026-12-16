@@ -23,6 +23,9 @@ static void app_report(const u8 *raw, u64 len);
 static void app_text(const char *s, u64 n);
 static void app_paste_line(const char *text, u64 size);
 // the prompt or the minibuffer has the keys
+// Text pasted for the focused pane's program, as it asked (bracketed or not). Lines for a program that didn't ask
+// for bracketed paste are asked about first (the option paste_protection).
+static void app_paste(const char *text, u64 size);
 static bool app_modal(void);
 
 #endif

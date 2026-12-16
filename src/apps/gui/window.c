@@ -40,6 +40,11 @@ static void gui_on_unrealize(GtkGLArea *area, gpointer user_data)
 {
     gtk_gl_area_make_current(area);
     gui_images_free();
+    for (s32 i = 0; i < gui.color_tex_count; i++)
+    {
+        gl_image_delete(gui.color_tex[i]);
+    }
+    gui.color_tex_count = 0;
     if (gui.gl_ok)
     {
         gl_free();

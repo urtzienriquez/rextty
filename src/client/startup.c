@@ -189,6 +189,10 @@ static void app_resize(s32 cols, s32 rows, s32 cell_w, s32 cell_h)
         }
         return;
     }
+    if (app.scr.cur)
+    {
+        draw_sizes_show(); // (not the first size)
+    }
     app.cols = cols, app.rows = rows;
     screen_resize(&app.scr, cols, rows);
     if (app.view)

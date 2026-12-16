@@ -30,14 +30,18 @@ typedef struct
     // the cursor the host shows
     bool cursor_on;
     s32 cursor_x, cursor_y, cursor_shape;
+    s32 cover_x, cover_y, cover_w, cover_h; // a box over the panes this frame: a pane's cursor under it isn't shown
 } Screen;
 
 static void screen_resize(Screen *s, s32 cols, s32 rows);
 static void screen_free(Screen *s);
+// is cell x, y under the box over the panes (cover_*)?
+static bool screen_covers(const Screen *s, s32 x, s32 y);
 // a pane's contents into its rectangle; full redraws every row (else only
 // the rows that changed). False if the pane had nothing new.
 // dim: 0, or how far (0-1) to fade its colors toward its background (an unfocused pane)
-static bool screen_draw_pane(Screen *s, Pane *p, bool full, f64 dim);
+// contrast: the least contrast (WCAG ratio) of its text with the background (1: any)
+static bool screen_draw_pane(Screen *s, Pane *p, bool full, f64 dim, f64 contrast);
 static void screen_fill(Screen *s, s32 x, s32 y, s32 w, s32 h, u32 fg, u32 bg);
 static void screen_put(Screen *s, s32 x, s32 y, const char *glyph, u32 fg, u32 bg);
 // text at x,y clipped to max columns; returns the columns used

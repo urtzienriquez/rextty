@@ -30,6 +30,16 @@ static bool frontend_has_colors(void)
     return true;
 }
 
+static bool frontend_draws_progress(void)
+{
+    return false;
+}
+
+static bool frontend_has_focus(void)
+{
+    return true;
+}
+
 static void frontend_theme_changed(const Theme *theme)
 {
 }

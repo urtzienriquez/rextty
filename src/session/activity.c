@@ -313,6 +313,145 @@ static void activity_program_name(const Json *foreground, char *out, u64 size)
     copy_text(out, size, saved_is_claude(foreground) ? "claude" : json_get_str(foreground, "name", out));
 }
 
+#define PROGRESS_STALE_MS 15000.0 // (Ghostty's: a program that died mid-report doesn't leave its bar behind)
+
+// clang-format off
+static const char *const progress_words[] = {
+    [PROGRESS_NONE] = "remove", [PROGRESS_SET] = "set", [PROGRESS_INDETERMINATE] = "indeterminate",
+    [PROGRESS_PAUSE] = "pause", [PROGRESS_ERROR] = "error",
+};
+// clang-format on
+
+static void activity_progress_changed(void)
+{
+    app.bar_dirty = true;
+    app_title_mark_dirty();
+    picker_refresh("tabs");
+}
+
+static void activity_on_progress(Activity *a, const Json *payload)
+{
+    const char *word = json_get_str(payload, "state", "remove");
+    ProgressState state = PROGRESS_NONE;
+    for (u64 i = 0; i < array_count(progress_words); i++)
+    {
+        if (!strcmp(word, progress_words[i]))
+        {
+            state = (ProgressState)i;
+        }
+    }
+    s32 progress = json_get(payload, "progress") ? (s32)json_get_int(payload, "progress", 0, 0, 100) : -1;
+    bool changed = state != a->progress_state || progress != a->progress;
+    a->progress_state = state, a->progress = progress, a->progress_at = time_now_ms();
+    if (changed)
+    {
+        activity_progress_changed();
+    }
+}
+
+static void activity_command_finished(const Pane *p, f64 took_ms, bool has_exit_code, s32 exit_code)
+{
+    s32 seconds = app.opt.notify_command_seconds;
+    bool in_sight = !p->in_other_tab && !strcmp(p->block_id, app.focused) && frontend_has_focus();
+    if (!seconds || took_ms < seconds * 1000.0 || in_sight || activity_is_muted(p->block_id))
+    {
+        return;
+    }
+    const Activity *a = activity_find(p->block_id, false);
+    const char *program = a && a->program[0] ? a->program : "a command";
+    char title[160], took[32], body[256];
+    s32 total = (s32)(took_ms / 1000);
+    if (total >= 3600)
+    {
+        snprintf(took, sizeof took, "%dh %dm", total / 3600, total / 60 % 60);
+    }
+    else if (total >= 60)
+    {
+        snprintf(took, sizeof took, "%dm %ds", total / 60, total % 60);
+    }
+    else
+    {
+        snprintf(took, sizeof took, "%ds", total);
+    }
+    bool failed = has_exit_code && exit_code != 0;
+    snprintf(title, sizeof title, "%s %s", program, failed ? "failed" : "finished");
+    if (failed)
+    {
+        snprintf(body, sizeof body, "exit %d after %s · %s", exit_code, took, app.session_label);
+    }
+    else
+    {
+        snprintf(body, sizeof body, "after %s · %s", took, app.session_label);
+    }
+    LOG("command finished: %s, %s", title, body);
+    activity_desktop_notify(title, body);
+}
+
+static const Activity *activity_tab_progress_of(const char *window_id)
+{
+    for (s32 i = 0; i < app.activity_count; i++)
+    {
+        const Activity *a = &app.activities[i];
+        if (a->progress_state != PROGRESS_NONE && !strcmp(activity_window_in(app.view, a->block_id), window_id))
+        {
+            return a; // (the first: a tab has one program that reports, as a rule)
+        }
+    }
+    return NULL;
+}
+
+static void activity_tab_progress(const char *window_id, char *out, u64 size)
+{
+    out[0] = 0;
+    const Activity *a = activity_tab_progress_of(window_id);
+    if (a)
+    {
+        char percent[16] = "";
+        if (a->progress >= 0)
+        {
+            snprintf(percent, sizeof percent, "%d%%", a->progress);
+        }
+        switch (a->progress_state)
+        {
+            case PROGRESS_NONE:
+                break;
+            case PROGRESS_SET:
+                snprintf(out, size, "%s", a->progress >= 0 ? percent : "…");
+                break;
+            case PROGRESS_INDETERMINATE:
+                snprintf(out, size, "…");
+                break;
+            case PROGRESS_PAUSE:
+                snprintf(out, size, "‖%s%s", *percent ? " " : "", percent);
+                break;
+            case PROGRESS_ERROR:
+                snprintf(out, size, "✗%s%s", *percent ? " " : "", percent);
+                break;
+        }
+    }
+}
+
+static void activity_tick(f64 now, f64 *wake)
+{
+    for (s32 i = 0; i < app.activity_count; i++)
+    {
+        Activity *a = &app.activities[i];
+        if (a->progress_state == PROGRESS_NONE)
+        {
+            continue;
+        }
+        if (now >= a->progress_at + PROGRESS_STALE_MS)
+        {
+            a->progress_state = PROGRESS_NONE;
+            activity_progress_changed();
+        }
+        else
+        {
+            *wake = MIN(*wake, a->progress_at + PROGRESS_STALE_MS);
+        }
+    }
+}
+
 static void activity_event(const char *session_id, const char *block_id, const char *name, const Json *pl)
 {
     Activity *a = activity_find(block_id, true);
@@ -338,8 +477,18 @@ static void activity_event(const char *session_id, const char *block_id, const c
     AutocmdArgs args = {0}; // (for the events: the pane and its session)
     copy_text(args.session, sizeof args.session, a->session_id);
     copy_text(args.pane, sizeof args.pane, block_id);
+    if (!strcmp(name, "progress_report"))
+    {
+        activity_on_progress(a, pl);
+        return;
+    }
     if (!strcmp(name, "child_exited"))
     {
+        if (a->progress_state != PROGRESS_NONE)
+        {
+            a->progress_state = PROGRESS_NONE; // (its program is gone: so is what it reported)
+            activity_progress_changed();
+        }
         a->exited = true;
         a->exit_code = (s32)json_get_int(pl, "exit_code", 0, INT32_MIN, INT32_MAX);
         args.exit_code = a->exit_code, args.has_exit_code = true;
