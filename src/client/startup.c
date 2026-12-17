@@ -164,6 +164,7 @@ static void app_finish(void)
     normal_free();
     picker_free_history();
     session_drop_state();
+    mark_free(); // (after the panes: their marks keep their lines for the next start)
     arena_release(app.arena);
     app.arena = NULL;
     app.panes = NULL, app.divs = NULL, app.titles = NULL, app.activities = NULL;

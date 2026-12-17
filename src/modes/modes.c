@@ -419,6 +419,48 @@ static bool clue_context(bool *keymap_side)
     return true;
 }
 
+// After m, ' or `: the marks there are, as mini.clue shows them: each with its line and its text (another pane's:
+// the pane's name too); after m, what a new one can be. False if no mark's name is awaited.
+static bool clue_marks(void)
+{
+    bool setting;
+    if (!normal_waits_for_mark(&setting))
+    {
+        return false;
+    }
+    Pane *p = pane_focused();
+    ArenaTemp scratch = scratch_begin(NULL);
+    MarkInfo *items;
+    s32 count = mark_list(scratch.arena, p ? p->block_id : "", &items);
+    for (s32 i = 0; i < count && clue_box.n < (s32)array_count(clue_box.list) - 2; i++)
+    {
+        const MarkInfo *info = &items[i];
+        Clue *c = &clue_box.list[clue_box.n++];
+        snprintf(c->key, sizeof c->key, "%c", info->name);
+        c->more = 0;
+        bool elsewhere = !p || strcmp(info->block_id, p->block_id);
+        const char *title = elsewhere ? title_get(info->block_id) : NULL;
+        if (!info->line)
+        { // (its pane isn't in the session shown)
+            snprintf(c->desc, sizeof c->desc, "%.50s  (another session)", info->text);
+        }
+        else
+        {
+            snprintf(c->desc, sizeof c->desc, "%d  %.30s%s%.50s", info->line, title ? title : "", title ? " › " : "",
+                     info->text);
+        }
+    }
+    scratch_end(scratch);
+    if (setting)
+    {
+        snprintf(clue_box.list[clue_box.n].key, sizeof clue_box.list[0].key, "a-z");
+        snprintf(clue_box.list[clue_box.n++].desc, sizeof clue_box.list[0].desc, "a mark of this pane");
+        snprintf(clue_box.list[clue_box.n].key, sizeof clue_box.list[0].key, "A-Z");
+        snprintf(clue_box.list[clue_box.n++].desc, sizeof clue_box.list[0].desc, "a mark of any pane, kept");
+    }
+    return true;
+}
+
 static s32 clue_cmp(const void *a, const void *b)
 {
     const char *x = ((const Clue *)a)->key, *y = ((const Clue *)b)->key;
@@ -433,7 +475,7 @@ static s32 clue_cmp(const void *a, const void *b)
 
 static void clue_build(void)
 {
-    bool keymap_side;
+    bool keymap_side, marks = false;
     clue_box.n = 0;
     if (!clue_context(&keymap_side))
     {
@@ -447,7 +489,7 @@ static void clue_build(void)
             normal_each_binding(clue_box.mode, clue_add, (void *)&COPY_SIDE);
         }
     }
-    else
+    else if (!(marks = clue_marks()))
     {
         normal_each_binding(clue_box.mode, clue_add, (void *)&COPY_SIDE);
     }
@@ -478,7 +520,10 @@ static void clue_build(void)
             snprintf(c->desc, sizeof c->desc, "+%d key%s", c->more, c->more > 1 ? "s" : "");
         }
     }
-    qsort(clue_box.list, (u64)clue_box.n, sizeof *clue_box.list, clue_cmp);
+    if (!marks)
+    {
+        qsort(clue_box.list, (u64)clue_box.n, sizeof *clue_box.list, clue_cmp); // (marks: in :marks' order)
+    }
 }
 
 static char clue_shown_signature[200]; // what the box is for (the mode and the keys so far)

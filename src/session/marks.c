@@ -1,0 +1,1000 @@
+// Marks and the jump list, as Neovim's. m{a-z} marks a place in a pane's text, m{A-Z} one in any pane of any session;
+// ' and ` go back to it. A jump (G, a search, a mark, going to another pane) leaves its place on the jump list, and
+// <C-o> and <C-i> go back and forward along it, across panes and sessions.
+//
+// A place is a cell of a pane's text. While its pane is here a tracked reference of libghostty keeps it on its text
+// (output that scrolls the oldest away, a new width); when the pane goes (closed, its session left, rextty ended) it
+// keeps the start of its line's text and how far it was from the end, and finds its line again by them when it is
+// used. The global marks are written to the data folder, as Neovim's shada, for the next start.
+
+static struct
+{
+    Arena *arena; // the marks array: until rextty ends (mark_free)
+    Mark *marks;  // every pane's own and the global ones
+    s32 mark_count, mark_capacity;
+    MarkPlace context; // ' and `: where the last jump came from
+    MarkPlace jumps[JUMP_MAX];
+    s32 jump_count, jump_index; // jump_index: the place shown (jump_count: the newest, not stored yet)
+    bool moving;                // going to a place: focus leaving a pane isn't a jump of its own
+    bool globals_read;
+    // a jump waiting for its pane
+    struct
+    {
+        bool on, resolved, first_char;
+        MarkPlace place;
+        Point at; // (resolved: the place was tracked when the jump began)
+        f64 since;
+        s32 rows;       // the pane's rows when last looked at
+        f64 rows_since; // since when they have been that many (its text has come when they stop growing)
+    } pending;
+} mark_state;
+
+enum
+{
+    JUMP_WAIT_MS = 5000, // (a jump to a pane that doesn't come is given up)
+    JUMP_TEXT_MS = 2000, // (a line not found in this long: the row it was at)
+    JUMP_STILL_MS = 200, // (a pane's text has come when its rows haven't grown in this long)
+};
+
+// the order :marks lists them in, as Neovim's
+static const char mark_order[] = "'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ\"[]<>";
+
+static bool mark_is_global(u32 name)
+{
+    return name >= 'A' && name <= 'Z';
+}
+
+// a pane's own: a-z, and those NORMAL mode sets (the last place in the pane, the last yank, the last selection)
+static bool mark_is_local(u32 name)
+{
+    return (name >= 'a' && name <= 'z') || name == '"' || name == '[' || name == ']' || name == '<' || name == '>';
+}
+
+// ---------------------------------------------------------------------------
+// places
+
+// the rows of a terminal's text, scrollback included
+static s32 mark_rows(GhosttyTerminal term)
+{
+    GhosttyTerminalScrollbar bar = {0};
+    ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar);
+    return (s32)MAX(bar.total, 1);
+}
+
+// the start of row y's text, without the spaces at its end
+static void mark_row_text(GhosttyTerminal term, s32 y, char *out, u64 size)
+{
+    u64 used = 0;
+    GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_SCREEN, .value = {.coordinate = {.x = 0, .y = (u32)y}}};
+    GhosttyGridRef ref = {0};
+    u16 cols = 0;
+    ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_COLS, &cols);
+    if (ghostty_terminal_grid_ref(term, point, &ref) == GHOSTTY_SUCCESS)
+    {
+        for (s32 x = 0; x < cols && used + 5 < size; x++)
+        {
+            ref.x = (u16)x; // (the same row: one lookup for all of it)
+            GhosttyCell cell;
+            u32 codepoint = 0;
+            GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+            if (ghostty_grid_ref_cell(&ref, &cell) == GHOSTTY_SUCCESS)
+            {
+                ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &codepoint);
+                ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
+            }
+            if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL)
+            {
+                continue;
+            }
+            used += (u64)utf8_encode(codepoint >= ' ' ? codepoint : ' ', out + used);
+        }
+    }
+    while (used && out[used - 1] == ' ')
+    {
+        used--;
+    }
+    out[used] = 0;
+}
+
+static GhosttyTrackedGridRef mark_track(GhosttyTerminal term, Point at)
+{
+    GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_SCREEN, .value = {.coordinate = {.x = (u16)at.x, .y = (u32)at.y}}};
+    GhosttyTrackedGridRef ref = NULL;
+    ghostty_terminal_grid_ref_track(term, point, &ref);
+    return ref; // (NULL: not there)
+}
+
+// what a place keeps when its pane is not here, from a cell of the pane's text
+static void mark_place_keep(MarkPlace *place, GhosttyTerminal term, Point at)
+{
+    place->x = at.x;
+    place->rows_from_end = MAX(mark_rows(term) - 1 - at.y, 0);
+    mark_row_text(term, at.y, place->line, sizeof place->line);
+}
+
+static MarkPlace mark_place_make(const Pane *p, bool has_point, Point at)
+{
+    MarkPlace place = {.has_point = has_point};
+    copy_text(place.session_id, sizeof place.session_id, app.session_id);
+    copy_text(place.block_id, sizeof place.block_id, p->block_id);
+    if (has_point && p->term)
+    {
+        place.ref = mark_track(p->term, at);
+        if (!place.ref)
+        {
+            mark_place_keep(&place, p->term, at);
+        }
+    }
+    return place;
+}
+
+static void mark_place_free(MarkPlace *place)
+{
+    ghostty_tracked_grid_ref_free(place->ref); // (NULL: nothing)
+    place->ref = NULL;
+}
+
+// where a tracked place is now (false: not tracked, or its text went)
+static bool mark_place_tracked(const MarkPlace *place, Point *at)
+{
+    GhosttyPointCoordinate point;
+    if (!place->ref || ghostty_tracked_grid_ref_point(place->ref, GHOSTTY_POINT_TAG_SCREEN, &point) != GHOSTTY_SUCCESS)
+    {
+        return false;
+    }
+    *at = (Point){point.x, (s32)point.y};
+    return true;
+}
+
+// the same place, tracked again on its own
+static MarkPlace mark_place_copy(const MarkPlace *place)
+{
+    MarkPlace copy = *place;
+    copy.ref = NULL;
+    Point at;
+    Pane *p = pane_by_id(place->block_id);
+    if (p && p->term && mark_place_tracked(place, &at))
+    {
+        copy.ref = mark_track(p->term, at);
+        if (!copy.ref)
+        {
+            mark_place_keep(&copy, p->term, at);
+        }
+    }
+    return copy;
+}
+
+// the place keeps its line by its text: its pane goes
+static void mark_place_detach(MarkPlace *place, GhosttyTerminal term)
+{
+    Point at;
+    if (mark_place_tracked(place, &at))
+    {
+        mark_place_keep(place, term, at);
+    }
+    mark_place_free(place);
+}
+
+// the row of a terminal whose text is line, the nearest to row guess (-1: none)
+static s32 mark_find_line(GhosttyTerminal term, s32 rows, s32 guess, const char *line)
+{
+    char text[MARK_LINE_BYTES];
+    for (s32 distance = 0; distance < rows; distance++)
+    {
+        s32 above = guess - distance, below = guess + distance;
+        if (above < 0 && below >= rows)
+        {
+            break;
+        }
+        if (above >= 0)
+        {
+            mark_row_text(term, above, text, sizeof text);
+            if (!strcmp(text, line))
+            {
+                return above;
+            }
+        }
+        if (distance && below < rows)
+        {
+            mark_row_text(term, below, text, sizeof text);
+            if (!strcmp(text, line))
+            {
+                return below;
+            }
+        }
+    }
+    return -1;
+}
+
+// Where a place is in its pane (here): tracked, or found again by its line's text (and tracked from then). found_only:
+// false if its line isn't there (yet), else the row it was at. False for a place that is the pane only.
+static bool mark_place_point(MarkPlace *place, const Pane *p, bool found_only, Point *at)
+{
+    if (!place->has_point || !p->term)
+    {
+        return false;
+    }
+    if (mark_place_tracked(place, at))
+    {
+        return true;
+    }
+    mark_place_free(place); // (its text went: what it kept, if anything)
+    s32 rows = mark_rows(p->term), guess = MAX(rows - 1 - place->rows_from_end, 0);
+    s32 found = place->line[0] ? mark_find_line(p->term, rows, guess, place->line) : -1;
+    if (found < 0)
+    {
+        if (found_only)
+        {
+            return false;
+        }
+        found = guess;
+    }
+    *at = (Point){place->x, found};
+    place->ref = mark_track(p->term, *at);
+    return true;
+}
+
+// the same pane and line (a jump there twice is kept once)
+static bool mark_place_same(const MarkPlace *a, const MarkPlace *b)
+{
+    if (strcmp(a->block_id, b->block_id) || a->has_point != b->has_point)
+    {
+        return false;
+    }
+    if (!a->has_point)
+    {
+        return true;
+    }
+    Point at_a, at_b;
+    bool tracked_a = mark_place_tracked(a, &at_a), tracked_b = mark_place_tracked(b, &at_b);
+    if (tracked_a || tracked_b)
+    {
+        return tracked_a && tracked_b && at_a.y == at_b.y;
+    }
+    return a->rows_from_end == b->rows_from_end && !strcmp(a->line, b->line);
+}
+
+// a place's line (1 from the top of its text) and column, and its text; line 0 when its pane isn't here
+static void mark_place_describe(MarkPlace *place, MarkInfo *info)
+{
+    copy_text(info->session_id, sizeof info->session_id, place->session_id);
+    copy_text(info->block_id, sizeof info->block_id, place->block_id);
+    info->line = 0, info->x = place->x;
+    copy_text(info->text, sizeof info->text, place->line);
+    Pane *p = pane_by_id(place->block_id);
+    Point at;
+    if (p && p->term && !strcmp(place->session_id, app.session_id) && mark_place_point(place, p, false, &at))
+    {
+        info->line = at.y + 1, info->x = at.x;
+        mark_row_text(p->term, at.y, info->text, sizeof info->text);
+    }
+}
+
+static void mark_pane_gone(Pane *p)
+{
+    if (!p->term)
+    {
+        return;
+    }
+    for (s32 i = 0; i < mark_state.mark_count; i++)
+    {
+        if (!strcmp(mark_state.marks[i].place.block_id, p->block_id))
+        {
+            mark_place_detach(&mark_state.marks[i].place, p->term);
+        }
+    }
+    for (s32 i = 0; i < mark_state.jump_count; i++)
+    {
+        if (!strcmp(mark_state.jumps[i].block_id, p->block_id))
+        {
+            mark_place_detach(&mark_state.jumps[i], p->term);
+        }
+    }
+    if (!strcmp(mark_state.context.block_id, p->block_id))
+    {
+        mark_place_detach(&mark_state.context, p->term);
+    }
+    if (mark_state.pending.on && !strcmp(mark_state.pending.place.block_id, p->block_id))
+    {
+        mark_place_detach(&mark_state.pending.place, p->term);
+        mark_state.pending.resolved = false;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// the global marks in the data folder (marks.json): {"marks": [{name, session, pane, x, from_end, line}]}
+
+static void mark_globals_write(void)
+{
+    if (app_clean || !mark_state.globals_read)
+    {
+        return;
+    }
+    ArenaTemp scratch = scratch_begin(NULL);
+    Buffer b = {.arena = scratch.arena};
+    buffer_append_text(&b, "{\"marks\":[");
+    bool first = true;
+    for (s32 i = 0; i < mark_state.mark_count; i++)
+    {
+        Mark *mark = &mark_state.marks[i];
+        if (!mark_is_global((u32)mark->name))
+        {
+            continue;
+        }
+        MarkPlace kept = mark->place;
+        Pane *p = pane_by_id(kept.block_id);
+        Point at;
+        if (p && p->term && mark_place_tracked(&kept, &at))
+        {
+            mark_place_keep(&kept, p->term, at);
+        }
+        char name[2] = {mark->name, 0};
+        buffer_append_text(&b, first ? "{" : ",{");
+        first = false;
+        buffer_append_text(&b, "\"name\":");
+        json_quote_str(&b, name);
+        json_kv(&b, "session", kept.session_id);
+        json_kv(&b, "pane", kept.block_id);
+        buffer_printf(&b, ",\"x\":%d,\"from_end\":%d", kept.x, kept.rows_from_end);
+        json_kv(&b, "line", kept.line);
+        buffer_append_byte(&b, '}');
+    }
+    buffer_append_text(&b, "]}\n");
+    char path[600];
+    if (!data_file_write("marks.json", (const char *)b.p, b.len, path, sizeof path))
+    {
+        log_message("marks: can't write %s", path);
+    }
+    scratch_end(scratch);
+}
+
+static Mark *mark_push(void)
+{
+    if (!mark_state.arena)
+    {
+        mark_state.arena = arena_create(16 * 1024);
+    }
+    Mark *mark = arena_array_push(mark_state.arena, mark_state.marks, mark_state.mark_count, mark_state.mark_capacity);
+    *mark = (Mark){0};
+    return mark;
+}
+
+// the global marks of the last run, once
+static void mark_globals_read(void)
+{
+    if (mark_state.globals_read)
+    {
+        return;
+    }
+    mark_state.globals_read = true;
+    char dir[512], path[600];
+    if (app_clean || !data_dir("", dir, sizeof dir))
+    {
+        return;
+    }
+    snprintf(path, sizeof path, "%s/marks.json", dir);
+    ArenaTemp scratch = scratch_begin(NULL);
+    u64 size = 0;
+    const char *text = file_read(scratch.arena, path, &size);
+    Json *root = text ? json_parse(text, size) : NULL;
+    const Json *marks = json_get(root, "marks");
+    for (const Json *m = marks ? marks->child : NULL; m; m = m->next)
+    {
+        const char *name = json_get_str(m, "name", "");
+        if (strlen(name) != 1 || !mark_is_global((u32)name[0]))
+        {
+            continue;
+        }
+        Mark *mark = mark_push();
+        mark->name = name[0];
+        mark->place.has_point = true;
+        copy_text(mark->place.session_id, sizeof mark->place.session_id, json_get_str(m, "session", ""));
+        copy_text(mark->place.block_id, sizeof mark->place.block_id, json_get_str(m, "pane", ""));
+        mark->place.x = (s32)json_get_int(m, "x", 0, 0, 65535);
+        mark->place.rows_from_end = (s32)json_get_int(m, "from_end", 0, 0, INT32_MAX);
+        copy_text(mark->place.line, sizeof mark->place.line, json_get_str(m, "line", ""));
+    }
+    if (root)
+    {
+        json_free(root);
+    }
+    scratch_end(scratch);
+}
+
+// ---------------------------------------------------------------------------
+// marks
+
+// mark name of a pane (block_id: any pane, for a global one)
+static Mark *mark_find(u32 name, const char *block_id)
+{
+    mark_globals_read();
+    bool global = mark_is_global(name);
+    for (s32 i = 0; i < mark_state.mark_count; i++)
+    {
+        Mark *mark = &mark_state.marks[i];
+        if ((u32)mark->name == name && (global || !strcmp(mark->place.block_id, block_id)))
+        {
+            return mark;
+        }
+    }
+    return NULL;
+}
+
+static s32 mark_set_at(u32 name, Pane *p, Point at)
+{
+    if (name == '\'' || name == '`')
+    { // (m' sets where '' goes)
+        mark_place_free(&mark_state.context);
+        mark_state.context = mark_place_make(p, true, at);
+        return 0;
+    }
+    if (!mark_is_local(name) && !mark_is_global(name))
+    {
+        fail("mark: a letter (a-z: this pane's, A-Z: any pane's), not %c", name < 0x80 ? (char)name : '?');
+        return -1;
+    }
+    Mark *mark = mark_find(name, p->block_id);
+    if (!mark)
+    {
+        mark = mark_push();
+        mark->name = (char)name;
+    }
+    mark_place_free(&mark->place);
+    mark->place = mark_place_make(p, true, at);
+    if (mark_is_global(name))
+    {
+        mark_globals_write();
+    }
+    return 0;
+}
+
+static s32 mark_set(u32 name)
+{
+    Pane *p;
+    Point at;
+    if (!normal_where(&p, &at))
+    {
+        fail("mark: in NORMAL mode");
+        return -1;
+    }
+    if (name == '"')
+    {
+        fail("mark: \" is set by leaving a pane");
+        return -1;
+    }
+    return mark_set_at(name, p, at);
+}
+
+// the place of mark name for a pane (', `: where the last jump came from); NULL if it isn't set
+static MarkPlace *mark_place_of(u32 name, const char *block_id)
+{
+    if (name == '\'' || name == '`')
+    {
+        return mark_state.context.block_id[0] ? &mark_state.context : NULL;
+    }
+    Mark *mark = mark_is_local(name) || mark_is_global(name) ? mark_find(name, block_id) : NULL;
+    return mark ? &mark->place : NULL;
+}
+
+static MarkWhere mark_where(u32 name, Point *at)
+{
+    Pane *p;
+    Point cursor;
+    if (!normal_where(&p, &cursor))
+    {
+        return MARK_UNSET;
+    }
+    MarkPlace *place = mark_place_of(name, p->block_id);
+    if (!place)
+    {
+        return MARK_UNSET;
+    }
+    if (strcmp(place->block_id, p->block_id) || strcmp(place->session_id, app.session_id))
+    {
+        return MARK_ELSEWHERE;
+    }
+    return mark_place_point(place, p, false, at) ? MARK_HERE : MARK_UNSET;
+}
+
+// ---------------------------------------------------------------------------
+// going to a place: at once in the pane NORMAL mode is on, else once its pane is focused and has its text
+
+static void jump_pending_end(void)
+{
+    mark_place_free(&mark_state.pending.place);
+    mark_state.pending.on = false;
+    mark_state.moving = false;
+}
+
+static void jump_tick(void)
+{
+    if (!mark_state.pending.on)
+    {
+        return;
+    }
+    f64 now = time_now_ms(), waited = now - mark_state.pending.since;
+    if (waited > JUMP_WAIT_MS)
+    {
+        jump_pending_end(); // (its pane never came)
+        return;
+    }
+    MarkPlace *place = &mark_state.pending.place;
+    Pane *p = pane_focused();
+    if (strcmp(app.session_id, place->session_id) || !p || strcmp(p->block_id, place->block_id) || !p->term)
+    {
+        return;
+    }
+    if (app.mode != MODE_NORMAL)
+    {
+        mode_set(MODE_NORMAL);
+    }
+    normal_sync(); // (NORMAL mode on the pane focused now)
+    if (!place->has_point)
+    {
+        jump_pending_end();
+        return;
+    }
+    Point at = mark_state.pending.at;
+    if (!mark_state.pending.resolved)
+    {
+        s32 rows = mark_rows(p->term);
+        if (rows != mark_state.pending.rows)
+        {
+            mark_state.pending.rows = rows, mark_state.pending.rows_since = now;
+        }
+        bool text_came = now - mark_state.pending.rows_since >= JUMP_STILL_MS || waited >= JUMP_TEXT_MS;
+        if (!mark_place_point(place, p, !text_came, &at))
+        {
+            return; // (its line may still be coming)
+        }
+    }
+    normal_go_to(at, mark_state.pending.first_char);
+    jump_pending_end();
+}
+
+// go to a place (a copy is kept while it waits); -1 and fail
+static s32 jump_go(const MarkPlace *place, bool first_char)
+{
+    bool here = !strcmp(place->session_id, app.session_id);
+    Pane *p = here ? pane_by_id(place->block_id) : NULL;
+    if (here && !p)
+    {
+        fail("that pane is closed");
+        return -1;
+    }
+    jump_pending_end();
+    mark_state.pending.on = true;
+    mark_state.pending.first_char = first_char;
+    mark_state.pending.since = time_now_ms();
+    mark_state.pending.rows = -1;
+    mark_state.pending.resolved = false;
+    mark_state.pending.place = *place;
+    mark_state.pending.place.ref = NULL;
+    MarkPlace source = *place; // (found again in its pane, if it is here: the original keeps its tracking)
+    if (p && place->has_point && mark_place_point(&source, p, false, &mark_state.pending.at))
+    {
+        mark_state.pending.resolved = true;
+        if (!place->ref && source.ref)
+        {
+            mark_place_free(&source); // (a copy: the original finds its line again when it is used)
+        }
+    }
+    mark_state.moving = true;
+    if (!here || strcmp(app.focused, place->block_id))
+    {
+        navigation_defer_switch(place->session_id, place->block_id);
+    }
+    jump_tick(); // (at once when it is here)
+    return 0;
+}
+
+static s32 mark_go(u32 name, bool first_char)
+{
+    Pane *p = pane_focused();
+    MarkPlace *place = mark_place_of(name, p ? p->block_id : "");
+    if (!place)
+    {
+        fail("mark not set: %c", name < 0x80 ? (char)name : '?');
+        return -1;
+    }
+    MarkPlace target = mark_place_copy(place); // (storing this jump replaces '')
+    jump_store_here();
+    s32 result = jump_go(&target, first_char);
+    mark_place_free(&target);
+    return result;
+}
+
+// ---------------------------------------------------------------------------
+// the jump list
+
+// where the user is: NORMAL mode's cursor, or the focused pane (no pane: false)
+static bool jump_here(MarkPlace *place)
+{
+    Pane *p;
+    Point at;
+    if (normal_where(&p, &at))
+    {
+        *place = mark_place_make(p, !help_pane_is(p), at); // (the help's own jumps are its own: help-back)
+        return true;
+    }
+    p = pane_focused();
+    if (!p)
+    {
+        return false;
+    }
+    *place = mark_place_make(p, false, (Point){0});
+    return true;
+}
+
+// a place goes on the list (taken: the list owns it), and is where '' goes
+static void jump_store(MarkPlace place)
+{
+    if (mark_state.moving)
+    {
+        mark_place_free(&place);
+        return;
+    }
+    mark_place_free(&mark_state.context);
+    mark_state.context = mark_place_copy(&place);
+    for (s32 i = 0; i < mark_state.jump_count; i++)
+    {
+        if (mark_place_same(&mark_state.jumps[i], &place))
+        { // (once: the older one goes)
+            mark_place_free(&mark_state.jumps[i]);
+            memmove(&mark_state.jumps[i], &mark_state.jumps[i + 1],
+                    (u64)(mark_state.jump_count - i - 1) * sizeof mark_state.jumps[0]);
+            mark_state.jump_count--, i--;
+        }
+    }
+    if (mark_state.jump_count == JUMP_MAX)
+    {
+        mark_place_free(&mark_state.jumps[0]);
+        memmove(&mark_state.jumps[0], &mark_state.jumps[1], (JUMP_MAX - 1) * sizeof mark_state.jumps[0]);
+        mark_state.jump_count--;
+    }
+    mark_state.jumps[mark_state.jump_count++] = place;
+    mark_state.jump_index = mark_state.jump_count;
+}
+
+static void jump_store_here(void)
+{
+    MarkPlace place;
+    if (jump_here(&place))
+    {
+        jump_store(place);
+    }
+}
+
+static void jump_store_at(Point at)
+{
+    Pane *p;
+    Point cursor;
+    if (normal_where(&p, &cursor))
+    {
+        jump_store(mark_place_make(p, !help_pane_is(p), at));
+    }
+}
+
+static void jump_focus_left(const char *block_id)
+{
+    Pane *p = block_id[0] ? pane_by_id(block_id) : NULL;
+    if (!p || mark_state.moving)
+    {
+        return;
+    }
+    Pane *normal_pane_now;
+    Point at;
+    bool in_normal = normal_where(&normal_pane_now, &at) && normal_pane_now == p && !help_pane_is(p);
+    jump_store(mark_place_make(p, in_normal, at));
+}
+
+// an entry whose pane is closed (in this session) goes from the list; true if it went
+static bool jump_drop_closed(s32 i)
+{
+    MarkPlace *place = &mark_state.jumps[i];
+    if (strcmp(place->session_id, app.session_id) || pane_by_id(place->block_id))
+    {
+        return false;
+    }
+    mark_place_free(place);
+    memmove(place, place + 1, (u64)(mark_state.jump_count - i - 1) * sizeof mark_state.jumps[0]);
+    mark_state.jump_count--;
+    if (mark_state.jump_index > i)
+    {
+        mark_state.jump_index--;
+    }
+    return true;
+}
+
+// count entries back (negative) or forward from the one shown, skipping closed panes' entries
+static s32 jump_move(s32 count)
+{
+    if (count < 0 && mark_state.jump_index == mark_state.jump_count)
+    { // (from the newest place: kept, so that <C-i> comes back to it)
+        jump_store_here();
+        mark_state.jump_index = mark_state.jump_count - 1;
+    }
+    s32 target = mark_state.jump_index;
+    for (s32 step = 0; step < (count < 0 ? -count : count);)
+    {
+        target += count < 0 ? -1 : 1;
+        if (target < 0 || target >= mark_state.jump_count)
+        {
+            notify(false, count < 0 ? "no further back" : "no further forward");
+            return 0;
+        }
+        if (jump_drop_closed(target))
+        {
+            target -= count < 0 ? 0 : 1; // (the next one moved into its place)
+            continue;
+        }
+        step++;
+    }
+    mark_state.jump_index = target;
+    MarkPlace place = mark_state.jumps[target];
+    return jump_go(&place, false);
+}
+
+static s32 jump_back(s32 count)
+{
+    return jump_move(-MAX(count, 1));
+}
+
+static s32 jump_forward(s32 count)
+{
+    return jump_move(MAX(count, 1));
+}
+
+// ---------------------------------------------------------------------------
+// lists, for :marks, :jumps and Lua
+
+static s32 mark_list(Arena *arena, const char *block_id, MarkInfo **items)
+{
+    mark_globals_read();
+    s32 count = 0;
+    *items = arena_push_array(arena, MarkInfo, (u64)mark_state.mark_count + 1);
+    for (const char *name = mark_order; *name; name++)
+    {
+        MarkPlace *place = NULL;
+        if (*name == '\'')
+        {
+            place = mark_state.context.block_id[0] && (!block_id || !strcmp(mark_state.context.block_id, block_id))
+                        ? &mark_state.context
+                        : NULL;
+            if (place)
+            {
+                MarkInfo *info = &(*items)[count++];
+                info->name = '\'';
+                mark_place_describe(place, info);
+            }
+            continue;
+        }
+        for (s32 i = 0; i < mark_state.mark_count; i++)
+        {
+            Mark *mark = &mark_state.marks[i];
+            if (mark->name == *name &&
+                (mark_is_global((u32)mark->name) || !block_id || !strcmp(mark->place.block_id, block_id)))
+            {
+                MarkInfo *info = &(*items)[count++];
+                info->name = mark->name;
+                mark_place_describe(&mark->place, info);
+            }
+        }
+    }
+    return count;
+}
+
+static s32 jump_list(Arena *arena, MarkInfo **items, s32 *current)
+{
+    *items = arena_push_array(arena, MarkInfo, (u64)mark_state.jump_count + 1);
+    for (s32 i = 0; i < mark_state.jump_count; i++)
+    {
+        mark_place_describe(&mark_state.jumps[i], &(*items)[i]);
+    }
+    *current = mark_state.jump_index;
+    return mark_state.jump_count;
+}
+
+static bool mark_delete(u32 name, const char *block_id)
+{
+    if (name == '\'' || name == '`')
+    {
+        bool had = mark_state.context.block_id[0] != 0;
+        mark_place_free(&mark_state.context);
+        mark_state.context = (MarkPlace){0};
+        return had;
+    }
+    Mark *mark = mark_is_local(name) || mark_is_global(name) ? mark_find(name, block_id) : NULL;
+    if (!mark)
+    {
+        return false;
+    }
+    mark_place_free(&mark->place);
+    *mark = mark_state.marks[--mark_state.mark_count];
+    if (mark_is_global(name))
+    {
+        mark_globals_write();
+    }
+    return true;
+}
+
+// a line of :marks or :jumps: the pane (its id's end and name), the line and its text
+static void mark_describe_line(const MarkInfo *info, const char *head, char *out, u64 size)
+{
+    const char *title = title_get(info->block_id);
+    char line[16] = "-";
+    if (info->line)
+    {
+        snprintf(line, sizeof line, "%d", info->line);
+    }
+    snprintf(out, size, "%s %6s:%-4d %s %-20.20s  %s", head, line, info->x, target_short_id(info->block_id),
+             title ? title : "", info->text);
+}
+
+static void mark_on_pick(void *context, s32 index, const char *query)
+{
+    if (index >= 0 && index < choice.count)
+    {
+        clear_error();
+        u32 name = (u8)choice.ids[index][0];
+        Point at;
+        MarkWhere where = mark_where(name, &at);
+        if (where == MARK_HERE)
+        {
+            jump_store_here();
+            normal_go_to(at, false);
+        }
+        else if (mark_go(name, false))
+        {
+            notify_failure(NULL);
+        }
+    }
+    choice_free();
+}
+
+// :marks, Neovim's: this pane's marks and the global ones, to go to one
+static s32 command_marks(Args *a)
+{
+    Pane *p = pane_focused();
+    ArenaTemp scratch = scratch_begin(NULL);
+    MarkInfo *items;
+    s32 count = mark_list(scratch.arena, p ? p->block_id : "", &items);
+    choice_begin();
+    for (s32 i = 0; i < count; i++)
+    {
+        char id[2] = {items[i].name, 0}, head[4] = {' ', items[i].name, 0, 0}, line[400];
+        mark_describe_line(&items[i], head, line, sizeof line);
+        choice_add(id, line);
+    }
+    scratch_end(scratch);
+    if (!count)
+    {
+        choice_free();
+        notify(false, "no marks");
+        return 0;
+    }
+    return choice_open("go to mark ", mark_on_pick, NULL);
+}
+
+// the marks a :markdelete names (letters and ranges: a b, a-d, A), deleted; -1 and fail
+static s32 mark_delete_named(const char *names)
+{
+    Pane *p = pane_focused();
+    const char *block_id = p ? p->block_id : "";
+    for (const char *s = names; *s; s++)
+    {
+        if (*s == ' ')
+        {
+            continue;
+        }
+        u32 first = (u8)*s, last = first;
+        if (s[1] == '-' && s[2] && s[2] != ' ')
+        {
+            last = (u8)s[2], s += 2;
+            if (!((mark_is_global(first) && mark_is_global(last)) ||
+                  (first >= 'a' && first <= 'z' && last >= 'a' && last <= 'z')) ||
+                last < first)
+            {
+                fail("markdelete: a range is of letters of one case: a-d, A-D");
+                return -1;
+            }
+        }
+        if (!mark_is_local(first) && !mark_is_global(first) && first != '\'' && first != '`')
+        {
+            fail("markdelete: marks are letters (a b, a-d, A), \" [ ] < > and '");
+            return -1;
+        }
+        for (u32 name = first; name <= last; name++)
+        {
+            mark_delete(name, block_id);
+        }
+    }
+    return 0;
+}
+
+static void mark_on_delete_prompt(void *context, const char *text)
+{
+    if (text && *text)
+    {
+        clear_error();
+        if (mark_delete_named(text))
+        {
+            notify_failure(NULL);
+        }
+    }
+}
+
+static s32 command_markdelete(Args *a)
+{
+    if (!a->rest || !*a->rest)
+    {
+        prompt_open("delete marks: ", "", false, mark_on_delete_prompt, NULL, 0);
+        return 0;
+    }
+    return mark_delete_named(a->rest);
+}
+
+static void jump_on_pick(void *context, s32 index, const char *query)
+{
+    if (index >= 0 && index < mark_state.jump_count)
+    {
+        clear_error();
+        mark_state.jump_index = index;
+        MarkPlace place = mark_state.jumps[index];
+        if (jump_go(&place, false))
+        {
+            notify_failure(NULL);
+        }
+    }
+    choice_free();
+}
+
+// :jumps, Neovim's: the jump list, newest last, > on the place shown, to go to one
+static s32 command_jumps(Args *a)
+{
+    ArenaTemp scratch = scratch_begin(NULL);
+    MarkInfo *items;
+    s32 current;
+    s32 count = jump_list(scratch.arena, &items, &current);
+    choice_begin();
+    for (s32 i = 0; i < count; i++)
+    {
+        char id[16], head[16], line[400];
+        snprintf(id, sizeof id, "%d", i);
+        snprintf(head, sizeof head, "%c%3d", i == current ? '>' : ' ', i < current ? current - i : i - current);
+        mark_describe_line(&items[i], head, line, sizeof line);
+        choice_add(id, line);
+    }
+    scratch_end(scratch);
+    if (!count)
+    {
+        choice_free();
+        notify(false, "no jumps");
+        return 0;
+    }
+    return choice_open("go to jump ", jump_on_pick, NULL);
+}
+
+static s32 command_jumpclear(Args *a)
+{
+    for (s32 i = 0; i < mark_state.jump_count; i++)
+    {
+        mark_place_free(&mark_state.jumps[i]);
+    }
+    mark_state.jump_count = mark_state.jump_index = 0;
+    return 0;
+}
+
+static void mark_free(void)
+{
+    mark_globals_write();
+    for (s32 i = 0; i < mark_state.mark_count; i++)
+    {
+        mark_place_free(&mark_state.marks[i].place);
+    }
+    command_jumpclear(NULL);
+    mark_place_free(&mark_state.context);
+    jump_pending_end();
+    arena_release(mark_state.arena);
+    memset(&mark_state, 0, sizeof mark_state);
+}

@@ -59,6 +59,8 @@ static void normal_exit(void)
     }
     if (normal_begin())
     {
+        normal_visual_marks();
+        mark_set_at('"', normal_pane, normal_state.cur); // ('" : where NORMAL mode left the pane, as Neovim's)
         ghostty_terminal_set(normal_term, GHOSTTY_TERMINAL_OPT_SELECTION, NULL);
         GhosttyTerminalScrollViewport s = {.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM};
         ghostty_terminal_scroll_viewport(normal_term, s);
@@ -135,6 +137,7 @@ static void normal_set_visual(s32 mode)
 {
     if (normal_state.vmode == mode)
     {
+        normal_visual_marks();
         normal_state.vmode = V_NONE; // (v again leaves it, as in Neovim)
     }
     else
@@ -146,6 +149,33 @@ static void normal_set_visual(s32 mode)
         normal_state.vmode = mode;
     }
     normal_update_selection();
+}
+
+static bool normal_where(Pane **pane, Point *cursor)
+{
+    if (!normal_begin())
+    {
+        return false;
+    }
+    *pane = normal_pane, *cursor = normal_state.cur;
+    return true;
+}
+
+static void normal_go_to(Point at, bool first_char)
+{
+    if (!normal_begin())
+    {
+        return;
+    }
+    normal_clamp(&at);
+    if (first_char)
+    {
+        at.x = normal_first_char(at.y);
+    }
+    normal_state.cur = at;
+    normal_state.want_x = at.x;
+    normal_state.follow = false;
+    normal_moved();
 }
 
 static void normal_run_command(s32 cmd, s32 count, u32 ch)
@@ -162,6 +192,10 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
         {
             normal_state.op = false;
             return;
+        }
+        if ((flags & JUMP) && !normal_state.op)
+        {
+            jump_store_here(); // (where it was: <C-o> comes back)
         }
         if (normal_state.op)
         { // y + motion
@@ -257,6 +291,7 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
             break;
         case A_SEARCH_WORD:
         case A_SEARCH_WORD_BACK:
+            jump_store_here();
             normal_search_word(cmd == A_SEARCH_WORD_BACK);
             normal_moved();
             break;
@@ -328,6 +363,7 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
             }
             else if (normal_state.vmode)
             {
+                normal_visual_marks();
                 normal_state.vmode = V_NONE, normal_update_selection();
             }
             else if (normal_state.match_count)
@@ -369,6 +405,21 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
                 notify_failure(NULL);
             }
             break;
+        case A_MARK:
+            clear_error();
+            if (mark_set(ch))
+            {
+                notify_failure(NULL);
+            }
+            break;
+        case A_JUMP_BACK:
+        case A_JUMP_FORWARD:
+            clear_error();
+            if (cmd == A_JUMP_BACK ? jump_back(count) : jump_forward(count))
+            {
+                notify_failure(NULL);
+            }
+            return; // (NORMAL mode may be on another pane now)
         case A_HELP: {
             char word[256];
             clear_error();

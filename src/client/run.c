@@ -89,6 +89,7 @@ static s32 app_tick(void)
         rex_drain(&app.rex);
         rex_dispatch_queued(&app.rex);
         navigation_run_deferred();
+        jump_tick();
     }
     key_flush_forward();
     config_emit_queued();

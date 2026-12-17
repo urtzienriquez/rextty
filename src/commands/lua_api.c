@@ -1694,6 +1694,137 @@ static s32 lua_api_timer_list(lua_State *l)
     return 1;
 }
 
+// the pane opts.pane names, as lua_api_opts_pane, and its terminal here; a Lua error naming the function if it isn't
+static Pane *lua_api_opts_pane_here(lua_State *l, s32 index, const char *function)
+{
+    PaneInfo info;
+    lua_api_opts_pane(l, index, function, &info);
+    Pane *p = pane_by_id(info.block_id);
+    if (!p || !p->term)
+    {
+        luaL_error(l, "%s: the pane isn't in the session shown", function);
+    }
+    return p;
+}
+
+// a mark's name: one character
+static u32 lua_api_mark_name(lua_State *l, const char *function)
+{
+    u64 size = 0;
+    const char *name = luaL_checklstring(l, 1, &size);
+    if (size != 1)
+    {
+        luaL_error(l, "%s: a mark is one character (a-z, A-Z)", function);
+    }
+    return (u8)name[0];
+}
+
+// rextty.mark.set(name, { pane, line, col }): as m in NORMAL mode, at line (1: the top of the pane's text) and col (0:
+// the first); without a line, at NORMAL mode's cursor
+static s32 lua_api_mark_set(lua_State *l)
+{
+    clear_error(); // (a call from Lua starts clean: only the first error is kept)
+    u32 name = lua_api_mark_name(l, "mark.set");
+    Pane *p = lua_api_opts_pane_here(l, 2, "mark.set");
+    Pane *normal_pane_now;
+    Point at = {0, -1};
+    if (lua_istable(l, 2))
+    {
+        lua_getfield(l, 2, "line");
+        if (!lua_isnil(l, -1))
+        {
+            at.y = (s32)luaL_checkinteger(l, -1) - 1;
+        }
+        lua_getfield(l, 2, "col");
+        at.x = lua_isnil(l, -1) ? 0 : (s32)luaL_checkinteger(l, -1);
+        lua_pop(l, 2);
+    }
+    if (at.y < 0 && !(normal_where(&normal_pane_now, &at) && normal_pane_now == p))
+    {
+        return luaL_error(l, "mark.set: a line, or NORMAL mode on the pane");
+    }
+    if (mark_set_at(name, p, at))
+    {
+        char err[512];
+        take_error(err, sizeof err);
+        return luaL_error(l, "%s", err);
+    }
+    return 0;
+}
+
+// rextty.mark.del(name, { pane }): true if it was set
+static s32 lua_api_mark_del(lua_State *l)
+{
+    clear_error(); // (a call from Lua starts clean: only the first error is kept)
+    u32 name = lua_api_mark_name(l, "mark.del");
+    bool global = name >= 'A' && name <= 'Z'; // (any pane's)
+    Pane *p = global ? NULL : lua_api_opts_pane_here(l, 2, "mark.del");
+    lua_pushboolean(l, mark_delete(name, p ? p->block_id : ""));
+    return 1;
+}
+
+// a mark or a jump as Lua sees it: { name, session, pane, line, col, text } (line nil when its pane isn't here)
+static void lua_api_push_mark(lua_State *l, const MarkInfo *info)
+{
+    lua_createtable(l, 0, 6);
+    if (info->name)
+    {
+        char name[2] = {info->name, 0};
+        lua_pushstring(l, name), lua_setfield(l, -2, "name");
+    }
+    lua_pushstring(l, info->session_id), lua_setfield(l, -2, "session");
+    lua_pushstring(l, info->block_id), lua_setfield(l, -2, "pane");
+    if (info->line)
+    {
+        lua_pushinteger(l, info->line), lua_setfield(l, -2, "line");
+    }
+    lua_pushinteger(l, info->x), lua_setfield(l, -2, "col");
+    lua_pushstring(l, info->text), lua_setfield(l, -2, "text");
+}
+
+// rextty.mark.list({ pane }): the marks of every pane and the global ones, or of one pane (a target) and the global
+static s32 lua_api_mark_list(lua_State *l)
+{
+    clear_error(); // (a call from Lua starts clean: only the first error is kept)
+    bool one_pane = false;
+    if (lua_istable(l, 1))
+    {
+        lua_getfield(l, 1, "pane");
+        one_pane = !lua_isnil(l, -1);
+        lua_pop(l, 1);
+    }
+    Pane *p = one_pane ? lua_api_opts_pane_here(l, 1, "mark.list") : NULL;
+    ArenaTemp scratch = scratch_begin(NULL);
+    MarkInfo *items;
+    s32 count = mark_list(scratch.arena, p ? p->block_id : NULL, &items);
+    lua_createtable(l, count, 0);
+    for (s32 i = 0; i < count; i++)
+    {
+        lua_api_push_mark(l, &items[i]);
+        lua_rawseti(l, -2, i + 1);
+    }
+    scratch_end(scratch);
+    return 1;
+}
+
+// rextty.jump.list(): the jump list, oldest first, and the index of the place shown (as Neovim's getjumplist())
+static s32 lua_api_jump_list(lua_State *l)
+{
+    ArenaTemp scratch = scratch_begin(NULL);
+    MarkInfo *items;
+    s32 current;
+    s32 count = jump_list(scratch.arena, &items, &current);
+    lua_createtable(l, count, 0);
+    for (s32 i = 0; i < count; i++)
+    {
+        lua_api_push_mark(l, &items[i]);
+        lua_rawseti(l, -2, i + 1);
+    }
+    lua_pushinteger(l, current + 1);
+    scratch_end(scratch);
+    return 2;
+}
+
 // a signal by its number or name ("TERM", "KILL", "INT", "HUP"); -1 if it is neither
 static s32 lua_api_signal(lua_State *l, s32 index)
 {
@@ -1867,6 +1998,11 @@ static void lua_api_open(void)
     static const luaL_Reg color[] = {
         {"set", lua_api_color_set}, {"get", lua_api_color_get}, {"list", lua_api_color_list}, {NULL, NULL}};
     lua_api_subtable("color", color);
+    static const luaL_Reg mark[] = {
+        {"set", lua_api_mark_set}, {"del", lua_api_mark_del}, {"list", lua_api_mark_list}, {NULL, NULL}};
+    lua_api_subtable("mark", mark);
+    static const luaL_Reg jump[] = {{"list", lua_api_jump_list}, {NULL, NULL}};
+    lua_api_subtable("jump", jump);
     lua_newtable(config_lua); // opt: a proxy
     lua_newtable(config_lua);
     lua_pushcfunction(config_lua, options_get);

@@ -29,7 +29,8 @@ enum
 {
     LINEWISE = 1,
     INCLUSIVE = 2,
-    NEEDS_CHAR = 4
+    NEEDS_CHAR = 4,
+    JUMP = 8 // (where it starts goes on the jump list, as Neovim's jump-motions)
 };
 
 typedef enum
@@ -74,6 +75,8 @@ typedef enum
     M_NEXT_HEADING,
     M_SEARCH_NEXT,
     M_SEARCH_PREV,
+    M_MARK,
+    M_MARK_LINE,
     // text objects
     O_INNER_WORD,
     O_A_WORD,
@@ -118,6 +121,9 @@ typedef enum
     A_HELP,
     A_HELP_FOLLOW,
     A_HELP_BACK,
+    A_MARK,
+    A_JUMP_BACK,
+    A_JUMP_FORWARD,
     A_HELP_FORWARD,
     NCMDS
 } NormalCommandId;
@@ -143,11 +149,11 @@ static const struct
     [M_LINE_START] = {"line-start", MOTION, 0, "the start of the line"},
     [M_FIRST_CHAR] = {"first-character", MOTION, 0, "the line's first character that isn't a space"},
     [M_LINE_END] = {"line-end", MOTION, INCLUSIVE, "the end of the line"},
-    [M_TOP] = {"top", MOTION, LINEWISE, "the top of the scrollback (or line N)"},
-    [M_BOTTOM] = {"bottom", MOTION, LINEWISE, "the last line (or line N)"},
-    [M_SCREEN_TOP] = {"screen-top", MOTION, LINEWISE, "the top of the screen"},
-    [M_SCREEN_MIDDLE] = {"screen-middle", MOTION, LINEWISE, "the middle of the screen"},
-    [M_SCREEN_BOTTOM] = {"screen-bottom", MOTION, LINEWISE, "the bottom of the screen"},
+    [M_TOP] = {"top", MOTION, LINEWISE | JUMP, "the top of the scrollback (or line N)"},
+    [M_BOTTOM] = {"bottom", MOTION, LINEWISE | JUMP, "the last line (or line N)"},
+    [M_SCREEN_TOP] = {"screen-top", MOTION, LINEWISE | JUMP, "the top of the screen"},
+    [M_SCREEN_MIDDLE] = {"screen-middle", MOTION, LINEWISE | JUMP, "the middle of the screen"},
+    [M_SCREEN_BOTTOM] = {"screen-bottom", MOTION, LINEWISE | JUMP, "the bottom of the screen"},
     [M_HALF_UP] = {"half-page-up", MOTION, LINEWISE, "half a screen up"},
     [M_HALF_DOWN] = {"half-page-down", MOTION, LINEWISE, "half a screen down"},
     [M_PAGE_UP] = {"page-up", MOTION, LINEWISE, "a screen up"},
@@ -158,15 +164,18 @@ static const struct
     [M_TILL_BACK] = {"till-backward", MOTION, NEEDS_CHAR, "just after the CHAR before, on the line"},
     [M_REPEAT_FIND] = {"repeat-find", MOTION, INCLUSIVE, "repeat the last f, F, t or T"},
     [M_REPEAT_FIND_BACK] = {"repeat-find-backward", MOTION, INCLUSIVE, "repeat it the other way"},
-    [M_MATCH_PAIR] = {"matching-pair", MOTION, INCLUSIVE, "the bracket that matches this one"},
-    [M_PREV_PROMPT] = {"previous-prompt", MOTION, LINEWISE, "the shell prompt before"},
-    [M_NEXT_PROMPT] = {"next-prompt", MOTION, LINEWISE, "the next shell prompt"},
-    [M_PREV_PARAGRAPH] = {"previous-paragraph", MOTION, 0, "the empty line before"},
-    [M_NEXT_PARAGRAPH] = {"next-paragraph", MOTION, 0, "the next empty line"},
-    [M_PREV_HEADING] = {"previous-heading", MOTION, LINEWISE, "the heading before (the line after a rule of =)"},
-    [M_NEXT_HEADING] = {"next-heading", MOTION, LINEWISE, "the next heading (the line after a rule of =)"},
-    [M_SEARCH_NEXT] = {"search-next", MOTION, 0, "the next match"},
-    [M_SEARCH_PREV] = {"search-previous", MOTION, 0, "the match before"},
+    [M_MATCH_PAIR] = {"matching-pair", MOTION, INCLUSIVE | JUMP, "the bracket that matches this one"},
+    [M_PREV_PROMPT] = {"previous-prompt", MOTION, LINEWISE | JUMP, "the shell prompt before"},
+    [M_NEXT_PROMPT] = {"next-prompt", MOTION, LINEWISE | JUMP, "the next shell prompt"},
+    [M_PREV_PARAGRAPH] = {"previous-paragraph", MOTION, JUMP, "the empty line before"},
+    [M_NEXT_PARAGRAPH] = {"next-paragraph", MOTION, JUMP, "the next empty line"},
+    [M_PREV_HEADING] = {"previous-heading", MOTION, LINEWISE | JUMP, "the heading before (the line after a rule of =)"},
+    [M_NEXT_HEADING] = {"next-heading", MOTION, LINEWISE | JUMP, "the next heading (the line after a rule of =)"},
+    [M_SEARCH_NEXT] = {"search-next", MOTION, JUMP, "the next match"},
+    [M_SEARCH_PREV] = {"search-previous", MOTION, JUMP, "the match before"},
+    [M_MARK] = {"goto-mark", MOTION, NEEDS_CHAR | JUMP, "the mark's place (`` : where the last jump came from)"},
+    [M_MARK_LINE] = {"goto-mark-line", MOTION, LINEWISE | NEEDS_CHAR | JUMP,
+                     "the mark's line, at its first character ('' : where the last jump came from)"},
     [O_INNER_WORD] = {"inner-word", OBJECT, 0, "the word"},
     [O_A_WORD] = {"a-word", OBJECT, 0, "the word and the spaces after it"},
     [O_INNER_BIGWORD] = {"inner-WORD", OBJECT, 0, "the WORD"},
@@ -210,6 +219,9 @@ static const struct
     [A_HELP_FOLLOW] = {"help-follow", ACTION, 0, "the help's link under the cursor (else the word's help)"},
     [A_HELP_BACK] = {"help-back", ACTION, 0, "in the help: back to where the last jump came from"},
     [A_HELP_FORWARD] = {"help-forward", ACTION, 0, "in the help: forward again, to where help-back came from"},
+    [A_MARK] = {"mark", ACTION, NEEDS_CHAR, "set the mark CHAR here (a-z: this pane's, A-Z: any pane's)"},
+    [A_JUMP_BACK] = {"jump-back", ACTION, 0, "back to where the last jump came from, in any pane (the jump list)"},
+    [A_JUMP_FORWARD] = {"jump-forward", ACTION, 0, "forward again on the jump list, to where jump-back came from"},
 };
 
 // ---------------------------------------------------------------------------
@@ -279,6 +291,8 @@ static const struct
     {"nvo", "}", M_NEXT_PARAGRAPH},
     {"nvo", "n", M_SEARCH_NEXT},
     {"nvo", "N", M_SEARCH_PREV},
+    {"nvo", "`", M_MARK},
+    {"nvo", "'", M_MARK_LINE},
     {"vo", "iw", O_INNER_WORD},
     {"vo", "aw", O_A_WORD},
     {"vo", "iW", O_INNER_BIGWORD},
@@ -333,6 +347,10 @@ static const struct
     {"nvo", "<Esc>", A_ESCAPE},
     {"nvo", "<C-c>", A_ESCAPE},
     {"nvo", "<C-[>", A_ESCAPE},
+    {"n", "m", A_MARK},
+    {"n", "<C-o>", A_JUMP_BACK},
+    {"n", "<C-i>", A_JUMP_FORWARD},
+    {"n", "<Tab>", A_JUMP_FORWARD},
     {"n", "gx", A_OPEN_LINK},
     {"n", "K", A_HELP},
     {"n", "i", A_TERMINAL},

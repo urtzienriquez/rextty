@@ -250,6 +250,24 @@ rextty.pane.send({text} [, {opts}])                       *rextty.pane.send()*
             rextty.pane.send("make test", { pane = "tests", submit = true })
             rextty.pane.send("<C-c>", { pane = "tests", keys = true })
 
+rextty.mark.set({name} [, {opts}])                         *rextty.mark.set()*
+        Set a mark (|marks|), as `m` does: a-z of the pane, A-Z global.
+        {opts}: `pane` (a |pane-target| in the session shown; none: the
+        focused one), `line` (1: the top of its text) and `col` (0: the
+        first); without `line`, NORMAL mode's cursor. >
+            rextty.mark.set("A", { line = 1 })
+<
+rextty.mark.del({name} [, {opts}])                         *rextty.mark.del()*
+        Delete a mark (`opts.pane` as above); true if it was set.
+rextty.mark.list([{opts}])                                *rextty.mark.list()*
+        The marks of every pane and the global ones (`opts.pane`: of one
+        pane, and the global ones): `name`, `session`, `pane`, `line` (nil
+        when its pane isn't in the session shown), `col`, `text`.
+rextty.jump.list()                                        *rextty.jump.list()*
+        The jump list (|jumplist|), oldest first, as `rextty.mark.list()`
+        gives a mark, and the index of the place shown (one past the newest
+        when none), as Neovim's `getjumplist()`.
+
 ==============================================================================
 8. Messages and questions                                             *lua-ui*
 

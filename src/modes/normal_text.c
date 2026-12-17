@@ -24,7 +24,9 @@ static struct
     s32 count;
     bool op; // y is waiting for a motion or an object
     s32 op_count;
-    s32 wait_char; // a command waiting for its character (-1: none)
+    s32 wait_char;                  // a command waiting for its character (-1: none)
+    Key wait_keys[NORMAL_MAX_KEYS]; // the keys of the binding that waits (the clue box shows them)
+    s32 wait_key_count;
     s32 last_find;
     u32 last_find_ch;
     // search

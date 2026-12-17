@@ -12,6 +12,8 @@ static void normal_escape(void);
 // the clue box: the keys after what's typed so far, in the mode copy is in
 // the keys typed so far (0: none) and the mode (n v o)
 static s32 normal_pending(Key *seq, s32 max, char *mode);
+// the key typed waits for a mark's name (m: setting is true; ' and `: going to it)
+static bool normal_waits_for_mark(bool *setting);
 static void normal_each_binding(char mode, ClueFn fn, void *context);
 // a key of the focused pane's own (|paneplugin|) starts with k; each of them, for :keys
 static bool normal_pane_key_starts(Key k);

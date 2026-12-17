@@ -491,6 +491,35 @@ static bool normal_motion(s32 cmd, Point p, s32 count, u32 ch, Point *out)
             t = normal_state.match_start[i];
             break;
         }
+        case M_MARK:
+        case M_MARK_LINE:
+            switch (mark_where(ch, &t))
+            {
+                case MARK_UNSET:
+                    notify(true, "mark not set: %c", ch < 0x80 ? (char)ch : '?');
+                    return false;
+                case MARK_ELSEWHERE: // (another pane: a jump there, not a motion; y can't reach it, as in Neovim)
+                    if (normal_state.op)
+                    {
+                        notify(true, "mark %c is in another pane", (char)ch);
+                    }
+                    else
+                    {
+                        clear_error();
+                        if (mark_go(ch, cmd == M_MARK_LINE))
+                        {
+                            notify_failure(NULL);
+                        }
+                    }
+                    return false;
+                case MARK_HERE:
+                    break;
+            }
+            if (cmd == M_MARK_LINE)
+            {
+                t.x = normal_first_char(t.y);
+            }
+            break;
         default:
             return false;
     }
@@ -650,6 +679,18 @@ static bool normal_object(s32 cmd, Point p, Point *a, Point *b, bool *linewise)
 // ---------------------------------------------------------------------------
 // yanking
 
+// '< and '>, as Neovim's: the start and the end of the selection, as it ends
+static void normal_visual_marks(void)
+{
+    if (!normal_state.vmode)
+    {
+        return;
+    }
+    bool before = normal_point_compare(normal_state.anchor, normal_state.cur) <= 0;
+    mark_set_at('<', normal_pane, before ? normal_state.anchor : normal_state.cur);
+    mark_set_at('>', normal_pane, before ? normal_state.cur : normal_state.anchor);
+}
+
 static void normal_yank_range(Point a, Point b, s32 mode)
 {
     GhosttySelection sel;
@@ -667,6 +708,11 @@ static void normal_yank_range(Point a, Point b, s32 mode)
         return;
     }
     frontend_set_clipboard(text, n);
+    { // '[ and '], as Neovim's: the start and the end of what was yanked
+        bool before = normal_point_compare(a, b) <= 0;
+        mark_set_at('[', normal_pane, before ? a : b);
+        mark_set_at(']', normal_pane, before ? b : a);
+    }
     if (app.opt.yank_highlight_ms > 0)
     {
         bool swap = mode != V_BLOCK && normal_point_compare(a, b) > 0;
@@ -701,6 +747,7 @@ static void normal_after_yank(Point start)
         mode_set(MODE_TERMINAL);
         return;
     }
+    normal_visual_marks();
     normal_state.vmode = V_NONE;
     normal_state.cur = start;
     normal_update_selection();

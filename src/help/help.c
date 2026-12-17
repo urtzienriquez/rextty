@@ -254,9 +254,9 @@ static void help_render_line(Buffer *out, const char *line, u64 size)
             continue;
         }
         if (*s == '`')
-        {
+        { // (code doesn't cross a table's gap between columns: a key that is a backtick, `{mark}, is plain)
             const char *end = memchr(s + 1, '`', size - i - 1);
-            if (end && end > s + 1)
+            if (end && end > s + 1 && !memmem(s + 1, (u64)(end - s - 1), "   ", 3))
             {
                 u64 code = (u64)(end - s - 1);
                 buffer_printf(out, HELP_SGR_CODE "%.*s" HELP_SGR_OFF, (s32)code, s + 1);
@@ -959,7 +959,8 @@ static s32 help_follow(void)
     return r;
 }
 
-// NORMAL's help-back (direction -1: <C-o>) and help-forward (1: <C-i>), in the help pane
+// NORMAL's help-back (direction -1: <C-o>) and help-forward (1: <C-i>), in the help pane; past the ends of the help's
+// own jumps, the jump list's
 static s32 help_jump(s32 direction)
 {
     Pane *p = pane_focused();
@@ -972,8 +973,7 @@ static s32 help_jump(s32 direction)
     {
         if (help_state.jump_index + 1 >= help_state.jump_count)
         {
-            notify(false, "help: nothing newer");
-            return 0;
+            return jump_forward(1); // (the help's own list ends: the jump list's, as Neovim's one list)
         }
         help_jump_to(p, ++help_state.jump_index);
         return 0;
@@ -985,8 +985,7 @@ static s32 help_jump(s32 direction)
     }
     if (help_state.jump_index <= 0)
     {
-        notify(false, "help: nothing to go back to");
-        return 0;
+        return jump_back(1); // (back out of the help: where you were before it)
     }
     help_jump_to(p, --help_state.jump_index);
     tutor_note("help-back");

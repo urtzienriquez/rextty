@@ -78,9 +78,13 @@ static s32 session_create(const char *label, char *id, u64 n)
 
 static void session_drop_state(void)
 {
+    if (app.focused[0])
+    {
+        jump_focus_left(app.focused); // (leaving the session: <C-o> comes back to it)
+    }
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        normal_pane_gone(app.panes[i]), pane_free(app.panes[i]);
+        normal_pane_gone(app.panes[i]), mark_pane_gone(app.panes[i]), pane_free(app.panes[i]);
     }
     app.pane_count = 0;
     app.divider_count = 0;

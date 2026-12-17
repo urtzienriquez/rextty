@@ -79,7 +79,8 @@ In the help pane, in NORMAL mode (the help's paneplugin, |paneplugin|: a
 `~/.config/rextty/paneplugin/help.lua` of yours can change them):
   <CR>, <C-]>     follow the link under the cursor, else look up the word
                   (`help-follow`)
-  <C-o>, <C-t>    go back to where the last jump came from (`help-back`)
+  <C-o>, <C-t>    go back to where the last jump came from (`help-back`);
+                  from the first page, back out of the help (|jumplist|)
   <C-i>, <Tab>    go forward again, to where <C-o> came from (`help-forward`)
   ]]  [[          the next heading, the one before (`next-heading`,
                   `previous-heading`)

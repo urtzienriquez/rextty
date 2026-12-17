@@ -103,6 +103,8 @@ static void normal_run_bind(const Bind *b)
     if (normal_commands[b->cmd].flags & NEEDS_CHAR)
     {
         normal_state.wait_char = b->cmd;
+        memcpy(normal_state.wait_keys, b->keys, sizeof b->keys[0] * (u64)b->key_count);
+        normal_state.wait_key_count = b->key_count;
         normal_state.count = count; // (kept for when the character comes)
         app.bar_dirty = true;
         return;
@@ -144,13 +146,17 @@ static s32 normal_pending(Key *seq, s32 max, char *mode)
         return 0;
     }
     *mode = normal_mode_now();
-    if (normal_state.wait_char >= 0)
-    {
-        return 0;
-    }
-    s32 n = MIN(normal_state.sequence_count, max);
-    memcpy(seq, normal_state.seq, sizeof *seq * (u64)n);
+    bool waiting = normal_state.wait_char >= 0; // (f, m: the keys that wait for their character)
+    s32 n = MIN(waiting ? normal_state.wait_key_count : normal_state.sequence_count, max);
+    memcpy(seq, waiting ? normal_state.wait_keys : normal_state.seq, sizeof *seq * (u64)n);
     return n;
+}
+
+static bool normal_waits_for_mark(bool *setting)
+{
+    s32 cmd = normal_state.on ? normal_state.wait_char : -1;
+    *setting = cmd == A_MARK;
+    return cmd == A_MARK || cmd == M_MARK || cmd == M_MARK_LINE;
 }
 
 // what a binding does, as the clue box and :keys say it

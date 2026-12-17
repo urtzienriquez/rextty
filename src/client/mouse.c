@@ -389,6 +389,7 @@ static void mouse_handle(const Mouse *m)
         {
             navigation_history_reset();
             pane_focus_block(p->block_id);
+            jump_focus_left(app.focused);
             copy_text(app.previous_focused, sizeof app.previous_focused, app.focused);
             copy_text(app.focused, sizeof app.focused, p->block_id); // (at once; the view follows)
             app.layout_dirty = true;

@@ -418,7 +418,7 @@ static void view_relayout(void)
         }
         else
         {
-            normal_pane_gone(app.panes[i]), pane_free(app.panes[i]);
+            normal_pane_gone(app.panes[i]), mark_pane_gone(app.panes[i]), pane_free(app.panes[i]);
         }
     }
     app.pane_count = k;
@@ -636,6 +636,7 @@ static void view_apply(Json *view)
     {
         if (prev_focus[0])
         {
+            jump_focus_left(prev_focus);
             copy_text(app.previous_focused, sizeof app.previous_focused, prev_focus);
         }
         tutor_on_view();

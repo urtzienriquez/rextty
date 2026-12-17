@@ -111,7 +111,7 @@ here. When a rule and the code disagree, fix the code or, if the rule is wrong, 
 | `src/modes/` | `modes` (TERMINAL and NORMAL, the clue box), `normal*` (NORMAL's text: its commands, text, search, motions, running, keys, drawing) |
 | `src/commands/` | `options`, `commands` (session, tab and rextty commands), `command_line` (the `:` table and completion), `actions`, `lua` (the state, autocmds), `lua_api` (the `rextty` module), `lua_complete`, `paneplugin` (panetypes and a pane's own keys), `async` (Lua's timers and programs) |
 | `src/ui/` | `picker` (the minibuffer: lists, prompts, completion, history), `ui` (messages, prompts, choosing a session) |
-| `src/session/` | saved sessions (`saved`, `saved_programs`, `save`, `restore`, `saved_list`), `navigation` (undo, focus history), `targets` (naming sessions, tabs and panes; the list of every pane), `pane_commands`, `activity`, `resume`, `nvim` |
+| `src/session/` | saved sessions (`saved`, `saved_programs`, `save`, `restore`, `saved_list`), `navigation` (undo, focus history), `marks` (marks and the jump list), `targets` (naming sessions, tabs and panes; the list of every pane), `pane_commands`, `activity`, `resume`, `nvim` |
 | `src/help/` | `help` (`:help`: the pages compiled in, tags, rendering, the reader pane both use, `K`), `tutor` (`:tutor`: the lessons and their exercises); `help_pages.h` is made from `doc/` |
 | `doc/` | the help's pages in Neovim's help format (`help.txt` is the contents), and `tutor.txt`; `tools/gen_help.py` makes `src/help/help_pages.h` from them (a Makefile rule) |
 | `src/apps/` | `main.c` (the unity file, the arguments, which front end runs), `frontend` (what the shared code asks of a front end, sent to the running one), `cli` (the commands that do their work and end: `rextty sessions`, `help`...) |
@@ -238,7 +238,8 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
 - Registries have the same three functions, `set`, `del`, `list`:
   `rextty.keymap.set(mode, lhs, rhs, opts)`, `rextty.command.set(name, fn, opts)`,
   `rextty.autocmd.set(event, fn, opts)` (returns an id for `del`), `rextty.theme.set(name, colors)`
-  (and `rextty.theme.get(name)`: its colours).
+  (and `rextty.theme.get(name)`: its colours), `rextty.mark.set(name, opts)` (and `rextty.jump.list()`,
+  as Neovim's `getjumplist()`).
 - Colours, as Neovim's highlight groups: `rextty.color.set(name, value)`, `get`, `list` change and read one
   colour of what is shown (a theme's, by name or palette number, or rextty's own); in a `theme_changed`
   autocmd (Neovim's `ColorScheme`) they go with every theme.

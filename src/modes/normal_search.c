@@ -163,6 +163,10 @@ static void normal_on_search_done(void *context, s32 idx, const char *text, cons
     {
         notify(true, "not found: %s", text);
     }
+    else if (*text)
+    {
+        jump_store_at(normal_state.saved); // (where / began: <C-o> goes back there)
+    }
     if (normal_state.vmode)
     {
         normal_update_selection();
