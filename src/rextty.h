@@ -37,6 +37,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include <wctype.h>
 
 #include <ghostty/vt.h>
 #include <lauxlib.h>
@@ -82,6 +83,7 @@
 #include "modes/normal_search.h"
 #include "modes/normal_motions.h"
 #include "modes/normal_run.h"
+#include "modes/normal_edit.h"
 #include "modes/normal_keys.h"
 #include "modes/normal_draw.h"
 #include "commands/commands.h"

@@ -43,6 +43,7 @@
 #include "modes/normal_search.c"
 #include "modes/normal_motions.c"
 #include "modes/normal_run.c"
+#include "modes/normal_edit.c"
 #include "modes/normal_keys.c"
 #include "modes/normal_draw.c"
 #include "commands/options.c"

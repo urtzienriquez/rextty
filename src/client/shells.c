@@ -8,12 +8,14 @@ static const char shell_bash_script[] =
     "# rextty's shell integration (bash 4.4 and later). It marks the prompt (OSC 133): where it starts (A, P), where the\n"
     "# command line starts (B), where a command's output starts (C) and how it ended (D). On a resize the terminal clears\n"
     "# the prompt before bash draws it again, so it isn't smeared over the re-wrapped lines. And it says the directory\n"
-    "# (OSC 7), for a new pane to start in.\n"
+    "# (OSC 7), for a new pane to start in. From bash 5.1, rextty changes the command line in one step (__rextty_edit), and\n"
+    "# the prompt says so (OSC 7701;E).\n"
     "if [[ -z \"${__rextty_prompt_ps1+set}\" ]] &&\n"
     "   (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then\n"
     "  __rextty_prompt_ps1=\"\"   # PS1 as this script last marked it (another: the prompt changed, mark it again)\n"
     "  __rextty_executing=\"\"    # a command ran since the last prompt (PS0 sets it)\n"
     "  __rextty_pwd=\"\"\n"
+    "  __rextty_edit_mark=\"\"     # in the prompt when bash takes rextty's changes in one step\n"
     "\n"
     "  # first of all, before the other prompt commands: how the command ended, its status kept for them\n"
     "  __rextty_status() {\n"
@@ -29,7 +31,7 @@ static const char shell_bash_script[] =
     "  __rextty_prompt() {\n"
     "    local status=$?\n"
     "    if [[ \"$PS1\" != \"$__rextty_prompt_ps1\" ]]; then\n"
-    "      PS1='\\[\\e]133;P;k=i\\a\\]'$PS1'\\[\\e]133;B\\a\\]'\n"
+    "      PS1='\\[\\e]133;P;k=i\\a\\]'$__rextty_edit_mark$PS1'\\[\\e]133;B\\a\\]'\n"
     "      PS1=\"${PS1//\\\\n/\\\\n$'\\\\[\\\\e]133;P;k=s\\\\a\\\\]'}\" # (a prompt of several lines: the lines after the first)\n"
     "      PS2='\\[\\e]133;P;k=s\\a\\]'$PS2'\\[\\e]133;B\\a\\]'\n"
     "      __rextty_prompt_ps1=$PS1\n"
@@ -41,6 +43,42 @@ static const char shell_bash_script[] =
     "    builtin printf '\\e]133;A;redraw=last;cl=line\\a'\n"
     "    return $status\n"
     "  }\n"
+    "\n"
+    "  # A change of the command line in one step, from rextty's NORMAL mode: ESC [ 7701 ~, then FROM;TO;CURSOR;COUNT;\n"
+    "  # and COUNT characters (positions count characters): the characters from FROM to TO become those, and the cursor\n"
+    "  # goes to CURSOR. What it reads is data, never run; one that isn't well formed changes nothing.\n"
+    "  __rextty_number() {\n"
+    "    local c\n"
+    "    REPLY=\"\"\n"
+    "    while IFS= builtin read -r -n 1 -t 1 c; do\n"
+    "      if [[ \"$c\" == \";\" ]]; then\n"
+    "        [[ \"$REPLY\" == 0 || \"$REPLY\" == [1-9]* ]]\n"
+    "        return\n"
+    "      fi\n"
+    "      [[ \"$c\" == [0-9] && ${#REPLY} -lt 7 ]] || return 1\n"
+    "      REPLY+=$c\n"
+    "    done\n"
+    "    return 1\n"
+    "  }\n"
+    "  __rextty_edit() {\n"
+    "    local from to cursor count text=\"\" REPLY\n"
+    "    __rextty_number && from=$REPLY && __rextty_number && to=$REPLY && __rextty_number && cursor=$REPLY &&\n"
+    "      __rextty_number && count=$REPLY || return\n"
+    "    if (( count > 0 )); then\n"
+    "      IFS= builtin read -r -N \"$count\" -t 1 text && (( ${#text} == count )) || return\n"
+    "    fi\n"
+    "    (( from <= to && to <= ${#READLINE_LINE} )) || return\n"
+    "    READLINE_LINE=${READLINE_LINE:0:from}$text${READLINE_LINE:to}\n"
+    "    (( cursor <= ${#READLINE_LINE} )) || cursor=${#READLINE_LINE}\n"
+    "    READLINE_POINT=$cursor\n"
+    "  }\n"
+    "  if [[ $- == *i* ]] && (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )); then\n"
+    "    for __rextty_keymap in emacs vi-insert vi-command; do\n"
+    "      builtin bind -m \"$__rextty_keymap\" -x '\"\\e[7701~\": __rextty_edit' 2>/dev/null\n"
+    "    done\n"
+    "    unset __rextty_keymap\n"
+    "    __rextty_edit_mark='\\[\\e]7701;E\\a\\]'\n"
+    "  fi\n"
     "\n"
     "  # PS0 is shown when a command starts (not for an empty line): its output starts here. The arithmetic in an empty\n"
     "  # substring sets __rextty_executing in this shell, and shows nothing.\n"
@@ -55,6 +93,110 @@ static const char shell_bash_script[] =
     "  else\n"
     "    PROMPT_COMMAND=\"__rextty_status; __rextty_prompt\"\n"
     "  fi\n"
+    "fi\n";
+// clang-format on
+
+// rextty's shell integration for zsh: the .zshenv of a folder of rextty's, which zsh starts with as its ZDOTDIR
+// (shell_zsh_command). (clang-format leaves the script as it is.)
+// clang-format off
+static const char shell_zsh_script[] =
+    "# rextty's shell integration for zsh (rextty.opt.shell_integration), as Ghostty's. rextty starts zsh with ZDOTDIR\n"
+    "# here: this puts it back and reads your own .zshenv (zsh then reads your other startup files from your ZDOTDIR).\n"
+    "# At the first prompt, after them, it marks the prompt (OSC 133: A where it starts, B where the command line starts,\n"
+    "# C and D around a command) and tells rextty the command line's length and cursor at each redraw (OSC 7701), so that\n"
+    "# NORMAL mode can change it (an autosuggestion after it isn't part of it), in one step (__rextty_edit: the prompt says\n"
+    "# so, OSC 7701;E).\n"
+    "if [[ -n \"${REXTTY_ZSH_ZDOTDIR+set}\" ]]; then\n"
+    "  builtin export ZDOTDIR=\"$REXTTY_ZSH_ZDOTDIR\"\n"
+    "  builtin unset REXTTY_ZSH_ZDOTDIR\n"
+    "else\n"
+    "  builtin unset ZDOTDIR\n"
+    "fi\n"
+    "builtin typeset __rextty_file=\"${ZDOTDIR-$HOME}/.zshenv\"\n"
+    "[[ ! -r \"$__rextty_file\" ]] || builtin source -- \"$__rextty_file\"\n"
+    "builtin unset __rextty_file\n"
+    "\n"
+    "if [[ -o interactive && -z \"${__rextty_loaded-}\" ]]; then\n"
+    "  builtin typeset -g __rextty_loaded=1 __rextty_running= __rextty_ps1= __rextty_ps2= __rextty_marked= __rextty_fd=1\n"
+    "  { builtin zmodload zsh/system && builtin sysopen -o cloexec -wu __rextty_fd -- /dev/tty } 2>/dev/null\n"
+    "\n"
+    "  # last of the precmd hooks (the others may make the prompt): how the command ended, and the prompt marked\n"
+    "  __rextty_precmd() {\n"
+    "    builtin local cmd_status=$?\n"
+    "    if [[ -n $__rextty_running ]]; then\n"
+    "      builtin print -nu $__rextty_fd \"\\e]133;D;$cmd_status\\a\"\n"
+    "      __rextty_running=\n"
+    "    fi\n"
+    "    if [[ $PS1 != $__rextty_marked ]]; then\n"
+    "      builtin local line_break=$'\\n' continuation=$'%{\\e]133;P;k=s\\a%}'\n"
+    "      __rextty_ps1=$PS1 __rextty_ps2=$PS2\n"
+    "      [[ $PS1 == *[^%]% || $PS1 == % ]] && PS1=$PS1%\n"
+    "      [[ $PS2 == *[^%]% || $PS2 == % ]] && PS2=$PS2%\n"
+    "      PS1=$'%{\\e]133;A;cl=line\\a%}%{\\e]7701;E\\a%}'\"${PS1//$line_break/$line_break$continuation}\"$'%{\\e]133;B\\a%}'\n"
+    "      PS2=$continuation\"$PS2\"$'%{\\e]133;B\\a%}'\n"
+    "      __rextty_marked=$PS1\n"
+    "    fi\n"
+    "  }\n"
+    "\n"
+    "  # a command starts: the other hooks see the prompt as it was, and its output is marked\n"
+    "  __rextty_preexec() {\n"
+    "    if [[ $PS1 == $__rextty_marked ]]; then\n"
+    "      PS1=$__rextty_ps1 PS2=$__rextty_ps2\n"
+    "    fi\n"
+    "    __rextty_marked=\n"
+    "    builtin print -nu $__rextty_fd '\\e]133;C\\a'\n"
+    "    __rextty_running=1\n"
+    "  }\n"
+    "\n"
+    "  # each redraw of the command line: its length and the cursor, in characters\n"
+    "  __rextty_line() {\n"
+    "    builtin print -nu $__rextty_fd \"\\e]7701;${#BUFFER};$CURSOR\\a\"\n"
+    "  }\n"
+    "\n"
+    "  # A change of the command line in one step, from rextty's NORMAL mode: ESC [ 7701 ~, then FROM;TO;CURSOR;COUNT;\n"
+    "  # and COUNT characters (positions count characters): the characters from FROM to TO become those, and the cursor\n"
+    "  # goes to CURSOR. What it reads is data, never run; one that isn't well formed changes nothing.\n"
+    "  __rextty_number() {\n"
+    "    builtin local c\n"
+    "    REPLY=\n"
+    "    while builtin read -k 1 -t 1 c; do\n"
+    "      if [[ $c == ';' ]]; then\n"
+    "        [[ $REPLY == 0 || $REPLY == [1-9]* ]]\n"
+    "        return\n"
+    "      fi\n"
+    "      [[ $c == [0-9] && $#REPLY -lt 7 ]] || return 1\n"
+    "      REPLY+=$c\n"
+    "    done\n"
+    "    return 1\n"
+    "  }\n"
+    "  __rextty_edit() {\n"
+    "    builtin local from to cursor count text= REPLY\n"
+    "    __rextty_number && from=$REPLY && __rextty_number && to=$REPLY && __rextty_number && cursor=$REPLY &&\n"
+    "      __rextty_number && count=$REPLY || return\n"
+    "    if (( count > 0 )); then\n"
+    "      builtin read -k $count -t 1 text && (( $#text == count )) || return\n"
+    "    fi\n"
+    "    (( from <= to && to <= $#BUFFER )) || return\n"
+    "    BUFFER=${BUFFER[1,from]}$text${BUFFER[to+1,-1]}\n"
+    "    (( cursor <= $#BUFFER )) || cursor=$#BUFFER\n"
+    "    CURSOR=$cursor\n"
+    "  }\n"
+    "\n"
+    "  # the first prompt, after your startup files: the hooks, ours last\n"
+    "  __rextty_init() {\n"
+    "    precmd_functions=(${precmd_functions:#__rextty_init} __rextty_precmd)\n"
+    "    builtin typeset -ga preexec_functions\n"
+    "    preexec_functions+=(__rextty_preexec)\n"
+    "    builtin autoload -Uz add-zle-hook-widget && add-zle-hook-widget line-pre-redraw __rextty_line\n"
+    "    zle -N __rextty_edit\n"
+    "    builtin local keymap\n"
+    "    for keymap in emacs viins vicmd; do\n"
+    "      builtin bindkey -M $keymap '\\e[7701~' __rextty_edit\n"
+    "    done\n"
+    "    __rextty_precmd\n"
+    "  }\n"
+    "  builtin typeset -ga precmd_functions\n"
+    "  precmd_functions+=(__rextty_init)\n"
     "fi\n";
 // clang-format on
 
@@ -104,6 +246,42 @@ static void shell_bash_integration_file(void)
     }
 }
 
+// rextty's zsh startup folder (data folder's zsh/, its .zshenv the integration): its path in out
+static bool shell_zsh_dir(char *out, u64 n)
+{
+    char file[600];
+    if (!data_file_write("zsh/.zshenv", shell_zsh_script, sizeof shell_zsh_script - 1, file, sizeof file))
+    {
+        return false;
+    }
+    snprintf(out, n, "%.*s", (s32)(strrchr(file, '/') - file), file);
+    return true;
+}
+
+// Whether a new shell is zsh with rextty's integration (not when it is off, or the server is on another computer:
+// the folder is here); rextty's folder in dir.
+static bool shell_zsh_rc(char *dir, u64 n)
+{
+    const char *sh = shell_effective(), *base = strrchr(sh, '/');
+    base = base ? base + 1 : sh;
+    return app.opt.shell_integration && address_is_local(&app.rex.address) && !strcmp(base, "zsh") &&
+           shell_zsh_dir(dir, n);
+}
+
+// what /bin/sh runs to start zsh with rextty's integration, as JSON strings each after a comma: sh puts the user's
+// ZDOTDIR aside (the integration puts it back) and points ZDOTDIR at rextty's folder
+static void shell_zsh_arguments(Buffer *b, const char *dir)
+{
+    const char *sh = shell_effective();
+    buffer_append_text(b, ",\"-c\",");
+    json_quote_str(b, "if [ -n \"${ZDOTDIR+set}\" ]; then export REXTTY_ZSH_ZDOTDIR=\"$ZDOTDIR\"; fi; "
+                      "export ZDOTDIR=\"$1\"; exec \"$0\" -l -i");
+    buffer_append_byte(b, ',');
+    json_quote_str(b, sh[0] == '/' ? sh : "zsh");
+    buffer_append_byte(b, ',');
+    json_quote_str(b, dir);
+}
+
 // Bash doesn't mark its prompt, so when a pane is resized it redraws the prompt over re-wrapped lines and smears it.
 // As Ghostty does for the bash it starts, rextty's starts with a script that marks the prompt (OSC 133), so the
 // terminal clears it first.
@@ -127,6 +305,13 @@ static void shell_launch(Buffer *b, char *argv0, u64 n)
     {
         sh = "/bin/sh", base = "sh";
     }
+    if (shell_zsh_rc(rc, sizeof rc))
+    {
+        snprintf(argv0, n, "sh");
+        buffer_append_text(b, ",\"/bin/sh\"");
+        shell_zsh_arguments(b, rc);
+        return;
+    }
     buffer_append_byte(b, ',');
     json_quote_str(b, sh);
     if (shell_bash_rc(rc, sizeof rc))
@@ -142,10 +327,18 @@ static void shell_launch(Buffer *b, char *argv0, u64 n)
     }
 }
 
-static bool shell_bash_integration(Buffer *b)
+// a shell with rextty's integration (bash's, zsh's): its options, without the shell's own startup (false: none)
+static bool shell_integration(Buffer *b)
 {
     const char *sh = shell_effective();
     char rc[600];
+    if (shell_zsh_rc(rc, sizeof rc))
+    {
+        buffer_append_text(b, "\"shell\":\"none\",\"login\":false,\"command\":[\"/bin/sh\"");
+        shell_zsh_arguments(b, rc);
+        buffer_append_byte(b, ']');
+        return true;
+    }
     if (!shell_bash_rc(rc, sizeof rc))
     {
         return false;
@@ -158,7 +351,7 @@ static bool shell_bash_integration(Buffer *b)
     return true;
 }
 
-// a new shell's options: the configured shell (bash with prompt marks)
+// a new shell's options: the configured shell (bash or zsh with prompt marks)
 static void shell_options(Buffer *b, bool comma)
 {
     u64 before = b->len;
@@ -166,7 +359,7 @@ static void shell_options(Buffer *b, bool comma)
     {
         buffer_append_byte(b, ',');
     }
-    if (!shell_bash_integration(b))
+    if (!shell_integration(b))
     {
         b->len = before; // (no comma after all)
         if (app.opt.shell[0])

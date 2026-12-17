@@ -174,6 +174,12 @@ fi
 
 A bash that rextty starts loads it once either way.
 
+zsh gets the same, as Ghostty's: rextty starts it with `ZDOTDIR` pointing at
+`~/.local/share/rextty/zsh/`, whose `.zshenv` puts your `ZDOTDIR` back and reads your own
+`.zshenv`, so your startup files run as always; at the first prompt it adds the marks to your
+prompt, and at each redraw tells rextty the command line's length (an autosuggestion drawn after
+it isn't part of it), for NORMAL mode's editing of the command.
+
 ## Modes
 
 rextty is modal, like Neovim, and starts in NORMAL mode:
@@ -237,7 +243,9 @@ and what they do, like mini.clue. `+name` marks a group of more keys.
 | `v V ctrl+v`, `o` | select characters, lines or a block; jump to the other end |
 | `iw aw iW aW ip ap i" a" i' i( a( i[ i{ i< …` | text objects, after `v` or `y` |
 | `y` | yank the selection, or `y` + a motion or object (`yw`, `y$`, `yi(`, `2yy`) |
-| `yy Y`, `D` | yank lines; yank to the end of the line |
+| `yy Y` | yank lines |
+| `d c`, `dd cc`, `x X s S C D r ~`, `g~ gu gU`, `p P`, `u ctrl+r`, `.` | change the command typed at the shell's prompt, as text in Neovim (`ciw`, `dt)`, `xp`); `cc` on a command run before puts it at the prompt again; deletes don't touch the clipboard |
+| `i a`, `I A` | TERMINAL mode: on the command, before or after the cursor; at its start or end (from anywhere) |
 | `esc` | leave the selection, then the search's highlights |
 | `:`, `ctrl+l` | the command line; redraw |
 | `K`, `gx` | the help for the word under the cursor; open the link under it |

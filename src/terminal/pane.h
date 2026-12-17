@@ -52,7 +52,13 @@ typedef struct Pane
     // the shell's last prompt mark (OSC 133): at its prompt (A, B, P; not C, D), and whether it redraws only the
     // prompt's last line on a resize (A with redraw=last: bash). See pane_prompt_clear_line.
     bool at_prompt;
-    f64 command_at; // when the command running began (OSC 133 C; 0: none)
+    u32 commands_run; // commands begun (OSC 133 C): each one ends a command line
+    // the command line's length and cursor, in characters, as rextty's zsh integration says (OSC 7701; line_known
+    // false: not said since the last prompt)
+    s32 line_chars, line_cursor;
+    bool line_known;
+    bool shell_edits; // the shell at this prompt takes rextty's changes in one step (OSC 7701;E in its prompt)
+    f64 command_at;   // when the command running began (OSC 133 C; 0: none)
     // (the window's scrollbar: where the view was, and when it last moved)
     u64 view_offset_seen;
     f64 view_moved_at;

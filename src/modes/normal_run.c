@@ -4,7 +4,7 @@ static void normal_reset_keys(void)
 {
     normal_state.sequence_count = 0;
     normal_state.count = 0;
-    normal_state.op = false;
+    normal_state.op = OP_NONE;
     normal_state.op_count = 0;
     normal_state.wait_char = -1;
 }
@@ -42,6 +42,10 @@ static void normal_enter(bool by_wheel)
     normal_state.cur = (Point){cx, normal_rows - rows + cy};
     normal_cursor_into_view();
     normal_state.want_x = normal_state.cur.x;
+    if (!by_wheel)
+    {
+        normal_edit_entered(true); // (as Neovim's cursor when insert mode ends)
+    }
     ghostty_terminal_set(normal_term, GHOSTTY_TERMINAL_OPT_SELECTION, NULL);
     normal_pane->dirty = true;
     app.bar_dirty = true;
@@ -118,6 +122,8 @@ static void normal_free(void)
     normal_state.search = NULL;
     normal_matches_clear();
     normal_binds_free();
+    buffer_free(&normal_state.register_text);
+    normal_edit_free();
 }
 
 // ---------------------------------------------------------------------------
@@ -185,12 +191,25 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
     {
         normal_state.follow = false;
     }
+    normal_edit_begin(cmd, count, ch);
     if (kind == MOTION)
     {
         Point t;
+        if (normal_state.op == OP_CHANGE && (cmd == M_WORD || cmd == M_BIGWORD) &&
+            !normal_is_blank(normal_codepoint_at(normal_state.cur)))
+        { // cw on a word changes to its end, as Neovim's (and on its last character, that one)
+            Point next = {normal_state.cur.x + 1, normal_state.cur.y};
+            if (count <= 1 && (next.x >= normal_width || normal_is_blank(normal_codepoint_at(next))))
+            {
+                normal_state.op = OP_NONE;
+                normal_edit_range(OP_CHANGE, normal_state.cur, normal_state.cur, V_CHAR);
+                return;
+            }
+            cmd = cmd == M_WORD ? M_END : M_BIGEND, flags = normal_commands[cmd].flags;
+        }
         if (!normal_motion(cmd, normal_state.cur, count, ch, &t))
         {
-            normal_state.op = false;
+            normal_state.op = OP_NONE;
             return;
         }
         if ((flags & JUMP) && !normal_state.op)
@@ -198,8 +217,9 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
             jump_store_here(); // (where it was: <C-o> comes back)
         }
         if (normal_state.op)
-        { // y + motion
-            normal_state.op = false;
+        { // an operator + motion
+            s32 op = normal_state.op;
+            normal_state.op = OP_NONE;
             Point a = normal_state.cur, b = t;
             if (normal_point_compare(a, b) > 0)
             {
@@ -216,6 +236,11 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
                 {
                     return;
                 }
+            }
+            if (op != OP_YANK)
+            {
+                normal_edit_range(op, a, b, mode);
+                return;
             }
             normal_yank_range(a, b, mode);
             normal_after_yank(a);
@@ -245,12 +270,18 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
         bool linewise;
         if (!normal_object(cmd, normal_state.cur, &a, &b, &linewise))
         {
-            normal_state.op = false;
+            normal_state.op = OP_NONE;
             return;
         }
         if (normal_state.op)
         {
-            normal_state.op = false;
+            s32 op = normal_state.op;
+            normal_state.op = OP_NONE;
+            if (op != OP_YANK)
+            {
+                normal_edit_range(op, a, b, linewise ? V_LINE : V_CHAR);
+                return;
+            }
             normal_yank_range(a, b, linewise ? V_LINE : V_CHAR);
             normal_after_yank(a);
             return;
@@ -327,12 +358,44 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
             }
             else
             {
-                normal_state.op = true; // (y waits for a motion or an object)
+                normal_state.op = OP_YANK; // (y waits for a motion or an object)
                 normal_state.op_count = count;
             }
             break;
+        case A_DELETE:
+        case A_CHANGE:
+        case A_SWAP_CASE:
+        case A_LOWER:
+        case A_UPPER: {
+            s32 op = cmd == A_DELETE      ? OP_DELETE
+                     : cmd == A_CHANGE    ? OP_CHANGE
+                     : cmd == A_SWAP_CASE ? OP_SWAP_CASE
+                     : cmd == A_LOWER     ? OP_LOWER
+                                          : OP_UPPER;
+            if (normal_state.vmode)
+            {
+                normal_edit_selection(op);
+            }
+            else
+            {
+                normal_state.op = op; // (waits for a motion or an object)
+                normal_state.op_count = count;
+            }
+            break;
+        }
+        case A_LINES:
+            if (normal_state.op != OP_YANK)
+            { // dd, cc, g~~...: count lines from the cursor's
+                s32 op = normal_state.op;
+                normal_state.op = OP_NONE;
+                Point b = {normal_state.cur.x, MIN(normal_state.cur.y + n - 1, normal_rows - 1)};
+                normal_edit_range(op, normal_state.cur, b, V_LINE);
+                break;
+            }
+            // (yy:)
+            // fall through
         case A_YANK_LINE: {
-            normal_state.op = false;
+            normal_state.op = OP_NONE;
             Point a = normal_state.vmode ? normal_state.anchor : normal_state.cur,
                   b = normal_state.vmode
                           ? normal_state.cur
@@ -356,10 +419,31 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
             normal_after_yank(normal_state.cur);
             break;
         }
+        case A_DELETE_CHAR:
+        case A_DELETE_BEFORE:
+        case A_SUBSTITUTE:
+        case A_SUBSTITUTE_LINE:
+        case A_CHANGE_TO_END:
+        case A_DELETE_TO_END:
+        case A_REPLACE_CHAR:
+        case A_SWAP_CASE_CHAR:
+        case A_PUT_AFTER:
+        case A_PUT_BEFORE:
+        case A_UNDO:
+        case A_REDO:
+        case A_INSERT:
+        case A_APPEND:
+        case A_INSERT_START:
+        case A_APPEND_END:
+            normal_edit_command(cmd, count, ch);
+            break;
+        case A_REPEAT:
+            normal_edit_repeat(count);
+            break;
         case A_ESCAPE:
             if (normal_state.op)
             {
-                normal_state.op = false;
+                normal_state.op = OP_NONE;
             }
             else if (normal_state.vmode)
             {

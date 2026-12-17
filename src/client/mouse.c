@@ -244,12 +244,7 @@ static void mouse_click_moves_cursor(Pane *p, s32 x, s32 y)
         }
         count++;
     }
-    bool app_keys = pane_mode_on(p->term, GHOSTTY_MODE_CURSOR_KEYS);
-    const char *arrow = right ? (app_keys ? "\x1bOC" : "\x1b[C") : (app_keys ? "\x1bOD" : "\x1b[D");
-    for (s32 i = 0; i < MIN(count, 2000); i++)
-    {
-        pane_input_send_to(p, arrow, 3);
-    }
+    pane_input_send_key(p, (Key){.cp = right ? KEY_RIGHT : KEY_LEFT}, MIN(count, 2000));
 }
 
 // the divider between these two blocks (-1: none now)

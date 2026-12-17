@@ -80,6 +80,7 @@ static Pane *app_pane_by_gen(u64 gen)
 // the work between events; returns how long until it's due again (ms)
 static s32 app_tick(void)
 {
+    f64 edit_due = 0; // (keys waiting for a change to be drawn: when they go on regardless)
     if (app.reconnecting && time_now_ms() >= app.reconnect_at)
     {
         app_try_reconnect();
@@ -90,6 +91,7 @@ static s32 app_tick(void)
         rex_dispatch_queued(&app.rex);
         navigation_run_deferred();
         jump_tick();
+        edit_due = normal_edit_tick();
     }
     key_flush_forward();
     config_emit_queued();
@@ -102,6 +104,10 @@ static s32 app_tick(void)
         }
     }
     f64 now = time_now_ms(), wake = now + PING_MS;
+    if (edit_due)
+    {
+        wake = MIN(wake, edit_due);
+    }
     for (s32 i = 0; i < app.pane_count; i++)
     { // reopen streams that dropped, and send sizes that waited for bash's redraw (pane_send_resize)
         Pane *p = app.panes[i];

@@ -58,6 +58,35 @@ static void row_text(GhosttyTerminal term, s32 y, char *text, s32 size)
     text[i] = 0;
 }
 
+// rextty's shell integration's marks (OSC 7701), the stream cut once at every byte: "E" in the prompt (the shell takes
+// rextty's changes in one step), zsh's command line length and cursor; a new prompt or a command forgets them
+static void expect_shell_marks(const char *what, const char *stream, bool edits, bool known, s32 chars, s32 cursor)
+{
+    u64 n = strlen(stream);
+    for (u64 cut = 0; cut <= n; cut++)
+    {
+        Pane pane = {0};
+        pane.nonce = 1234;
+        if (ghostty_terminal_new(NULL, &pane.term, 80, 24) != GHOSTTY_SUCCESS)
+        {
+            printf("FAIL %s: no terminal\n", what);
+            failures++;
+            return;
+        }
+        pane_live_write(&pane, (const u8 *)stream, cut);
+        pane_live_write(&pane, (const u8 *)stream + cut, n - cut);
+        if (pane.shell_edits != edits || pane.line_known != known ||
+            (known && (pane.line_chars != chars || pane.line_cursor != cursor)))
+        {
+            printf("FAIL %s, cut at %" PRIu64 ": edits %d known %d chars %d cursor %d\n", what, cut, pane.shell_edits,
+                   pane.line_known, pane.line_chars, pane.line_cursor);
+            failures++;
+        }
+        ghostty_terminal_free(pane.term);
+        buffer_free(&pane.pre);
+    }
+}
+
 // Before a resize at bash's prompt (rextty's marks), the rows from the prompt's line to the bottom are made blank rows
 // that don't wrap, with the cursor in the same row (bash's redraw climbs from it by the rows the line took); the
 // output above stays. Nothing changes at zsh's prompt (redraw=1: the terminal keeps its rows) or while a command runs.
@@ -153,6 +182,14 @@ int main(void)
                   3);
     expect_stream("hex nonce", "x\x1b_rex1;00000000000004d2;{\"type\":\"child_exited\",\"exit_code\":1}\x1b\\y", "xy",
                   2, 1);
+    expect_shell_marks("a prompt that takes changes, then the line",
+                       "\x1b]133;A;cl=line\a\x1b]7701;E\a~ \x1b]133;B\a\x1b]7701;12;5\aecho", true, true, 12, 5);
+    expect_shell_marks("the line, said again", "\x1b]133;A\a\x1b]7701;3;3\a\x1b]7701;140;0\a", false, true, 140, 0);
+    expect_shell_marks("a command forgets them", "\x1b]133;A\a\x1b]7701;E\a\x1b]7701;4;4\a\x1b]133;C\aout", false,
+                       false, 0, 0);
+    expect_shell_marks("a new prompt forgets them", "\x1b]7701;E\a\x1b]7701;4;4\a\x1b]133;A\a$ ", false, false, 0, 0);
+    expect_shell_marks("not well formed", "\x1b]7701;12\a\x1b]7701;x;1\a\x1b]7701;E;\a\x1b]7701;1;2", false, false, 0,
+                       0);
     // (another program's record, or a wrong nonce, is the terminal's: an APC it ignores)
     expect_stream("wrong nonce", "a\x1b_rex1;99;{\"type\":\"child_exited\",\"exit_code\":5}\x1b\\b", "ab", 2, -1);
     expect_stream("colors around",

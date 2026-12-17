@@ -193,6 +193,52 @@ static void pane_input_add_key(PaneInputQueue *queue, Key key)
     pane_input_add_part(queue, "key", name, strlen(name));
 }
 
+// a key count times, encoded by Rex for the program's keyboard modes (arrows: its cursor keys' mode)
+static void pane_input_send_key(Pane *p, Key key, s32 count)
+{
+    PaneInputQueue *queue = p ? pane_input_queue(app.session_id, p->block_id) : NULL;
+    if (!queue || pane_input_is_full(queue))
+    {
+        return;
+    }
+    for (s32 i = 0; i < MIN(count, 4000); i++)
+    {
+        pane_input_add_key(queue, key);
+    }
+    pane_input_flush(queue);
+}
+
+// Text typed into a line editor (a shell's): a line break in it is pasted (bracketed: it doesn't run the line), or a
+// space where the program can't take a paste.
+static void pane_input_type(Pane *p, const char *text, u64 n)
+{
+    PaneInputQueue *queue = p && n ? pane_input_queue(app.session_id, p->block_id) : NULL;
+    if (!queue || pane_input_is_full(queue))
+    {
+        return;
+    }
+    if (!memchr(text, '\n', n))
+    {
+        pane_input_add_part(queue, "text", text, n);
+    }
+    else if (p->term && pane_mode_on(p->term, GHOSTTY_MODE_BRACKETED_PASTE))
+    {
+        pane_input_add_part(queue, "paste", text, n);
+    }
+    else
+    {
+        ArenaTemp scratch = scratch_begin(NULL);
+        char *flat = arena_push(scratch.arena, n);
+        for (u64 i = 0; i < n; i++)
+        {
+            flat[i] = text[i] == '\n' ? ' ' : text[i];
+        }
+        pane_input_add_part(queue, "text", flat, n);
+        scratch_end(scratch);
+    }
+    pane_input_flush(queue);
+}
+
 // A key between < and >: Neovim's notation (<CR>, <C-c>, <lt>), Rex's spelling (<ctrl+c>, <escape>), or <leader>
 // (the leader key itself). False if it names none.
 static bool pane_input_parse_key(const char *notation, u64 length, Key *key)

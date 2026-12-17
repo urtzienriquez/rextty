@@ -20,6 +20,10 @@ typedef struct
 
 static void pane_input_send_to(Pane *p, const void *data, u64 n);
 static void pane_input_send(const void *data, u64 n);
+// a key count times, encoded by Rex for the program's keyboard modes (arrows: its cursor keys' mode)
+static void pane_input_send_key(Pane *p, Key key, s32 count);
+// text typed into a line editor (a shell's): a line break in it is pasted, so that it doesn't run the line
+static void pane_input_type(Pane *p, const char *text, u64 n);
 // text to a pane in any session: 0, or -1 with an error
 static s32 pane_input_send_text(const char *session_id, const char *block_id, const char *text, u64 n,
                                 PaneSendOptions how);

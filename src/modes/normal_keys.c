@@ -85,7 +85,7 @@ static void normal_run_bind(const Bind *b)
     normal_state.count = 0;
     if (b->command)
     { // a command line (a pane's own key)
-        normal_state.op = false;
+        normal_state.op = OP_NONE;
         if (command_run(b->command))
         {
             notify_failure(NULL);
@@ -95,7 +95,7 @@ static void normal_run_bind(const Bind *b)
     }
     if (b->cmd < 0)
     { // a Lua function
-        normal_state.op = false;
+        normal_state.op = OP_NONE;
         config_call_ref(b->lua_ref, NULL);
         app.bar_dirty = true;
         return;
@@ -254,7 +254,7 @@ static bool normal_key(Key k)
         }
         else
         {
-            normal_state.op = false;
+            normal_state.op = OP_NONE;
         }
         return true;
     }
@@ -291,7 +291,7 @@ static bool normal_key(Key k)
     bool first = normal_state.sequence_count == 1;
     normal_state.sequence_count = 0;
     normal_state.count = 0;
-    normal_state.op = false;
+    normal_state.op = OP_NONE;
     // not ours: a key with ctrl or alt may be the keymap's (the leader, alt+hjkl)
     return !(first && !plain);
 }
@@ -347,9 +347,10 @@ static void normal_on_output(Pane *p, bool done)
     // come in the same read as the resize, or the next): shown, as the view stays at the bottom, and a cursor on the
     // program's stays on it.
     bool redraw = normal_reflow.at_bottom_at && time_now_ms() - normal_reflow.at_bottom_at < NORMAL_REDRAW_MS;
-    if (!redraw)
+    bool changing = normal_edit_on_output();
+    if (!redraw && !changing)
     {
-        normal_state.follow = false; // (the program's cursor moves on; ours stays)
+        normal_state.follow = false; // (the program's cursor moves on; ours stays, but on a change being drawn)
     }
     if (held && !redraw && view_off != top)
     {

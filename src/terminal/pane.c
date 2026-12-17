@@ -150,17 +150,55 @@ static s32 pane_open(Pane *p, RexAddress *address, const char *ticket)
 // ---------------------------------------------------------------------------
 // live output
 
+// rextty's shell integration (OSC 7701): "E" in the prompt, the shell takes rextty's changes in one step; and from
+// zsh, the command line's length and cursor in characters at each redraw (an autosuggestion drawn after it is input
+// too, but not the command's). A new prompt or a command forgets them (pane_note_prompt_marks). value: after "7701;".
+static void pane_note_shell_line(Pane *p, const u8 *value, u64 rest)
+{
+    if (rest >= 2 && value[0] == 'E' && value[1] == 0x07)
+    {
+        p->shell_edits = true;
+        return;
+    }
+    s32 chars = 0, cursor = 0;
+    u64 i = 0;
+    for (; i < rest && isdigit(value[i]); i++)
+    {
+        chars = MIN(chars * 10 + (value[i] - '0'), 1 << 20);
+    }
+    bool has_chars = i > 0, has_cursor = has_chars && i < rest && value[i++] == ';' && i < rest && isdigit(value[i]);
+    for (; i < rest && isdigit(value[i]); i++)
+    {
+        cursor = MIN(cursor * 10 + (value[i] - '0'), 1 << 20);
+    }
+    if (has_cursor && i < rest && value[i] == 0x07)
+    {
+        p->line_chars = chars, p->line_cursor = cursor, p->line_known = true;
+    }
+}
+
 // The shell's prompt marks (OSC 133) in data: where the shell is (at_prompt), and whether it redraws only its
 // prompt's last line (prompt_redraw_last). A command's end (D, with its status) is the command_finished event, once
 // the mark's own end has come. seam: 0, or where the last read's end joins this one's start (see pane_vt_write):
 // then only a mark across it is an event (the others are each read's own).
 static void pane_note_prompt_marks(Pane *p, const u8 *data, u64 size, u64 seam)
 {
-    static const char mark[] = "\x1b]133;";
-    u64 mark_size = sizeof mark - 1;
-    for (const u8 *at = memmem(data, size, mark, mark_size); at;)
-    {
-        u64 rest = size - (u64)(at - data) - mark_size;
+    static const char mark[] = "\x1b]133;", line[] = "\x1b]7701;";
+    u64 mark_size = sizeof mark - 1, line_size = sizeof line - 1;
+    for (const u8 *at = memmem(data, size, "\x1b]", 2); at;
+         at = memmem(at + 2, size - (u64)(at + 2 - data), "\x1b]", 2))
+    { // (both kinds in the order they came: a command's C after the last line report forgets it)
+        u64 left = size - (u64)(at - data);
+        if (left >= line_size && !memcmp(at, line, line_size))
+        {
+            pane_note_shell_line(p, at + line_size, left - line_size);
+            continue;
+        }
+        if (left < mark_size || memcmp(at, mark, mark_size))
+        {
+            continue;
+        }
+        u64 rest = left - mark_size;
         const u8 *letter = at + mark_size;
         if (rest > 0)
         {
@@ -173,6 +211,14 @@ static void pane_note_prompt_marks(Pane *p, const u8 *data, u64 size, u64 seam)
             if (*letter == 'A')
             {
                 p->prompt_redraw_last = memmem(letter, options, "redraw=last", 11) != NULL;
+            }
+            if (*letter == 'C')
+            {
+                p->commands_run++;
+            }
+            if (*letter == 'A' || *letter == 'C')
+            { // (until the shell says them again: bash never says the line; another shell run in it, neither)
+                p->line_known = p->shell_edits = false;
             }
             if (*letter == 'C' && !p->command_at)
             {
@@ -196,7 +242,6 @@ static void pane_note_prompt_marks(Pane *p, const u8 *data, u64 size, u64 seam)
                 p->command_at = 0;
             }
         }
-        at = memmem(letter, rest, mark, mark_size);
     }
 }
 

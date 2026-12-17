@@ -708,6 +708,9 @@ static void normal_yank_range(Point a, Point b, s32 mode)
         return;
     }
     frontend_set_clipboard(text, n);
+    normal_state.register_text.len = 0; // (p and P put it in the shell's command line)
+    buffer_append(&normal_state.register_text, text, n);
+    normal_state.register_lines = mode == V_LINE;
     { // '[ and '], as Neovim's: the start and the end of what was yanked
         bool before = normal_point_compare(a, b) <= 0;
         mark_set_at('[', normal_pane, before ? a : b);

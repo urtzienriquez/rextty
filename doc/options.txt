@@ -142,8 +142,8 @@ PANES AND SESSIONS
         The shell for new panes, as a path: `"/usr/bin/fish"`.
 
 'shell_integration'     boolean (default true)              *'shell_integration'*
-        New bash shells get rextty's prompt marks and directory reports
-        (|shell-integration|).
+        New bash and zsh shells get rextty's prompt marks and directory
+        reports (|shell-integration|, |zsh-integration|).
 
 ==============================================================================
 OTHER PROGRAMS

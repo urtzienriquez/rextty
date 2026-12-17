@@ -475,7 +475,10 @@ static bool data_file_write(const char *name, const char *contents, u64 size, ch
     bool ok = true;
     if (!have || have_size != size || memcmp(have, contents, size))
     {
-        file_make_dirs(dir, 0700);
+        char parent[600]; // (the file's folder: the data folder, or one in it, zsh/)
+        snprintf(parent, sizeof parent, "%.599s", out);
+        *strrchr(parent, '/') = 0;
+        file_make_dirs(parent, 0700);
         char tmp[620];
         snprintf(tmp, sizeof tmp, "%.600s.%d", out, (s32)getpid());    // (two rextty's at once: each its own)
         ok = file_write(tmp, contents, size) && rename(tmp, out) == 0; // (whole, or not at all)

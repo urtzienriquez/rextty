@@ -67,8 +67,8 @@ static void check_links(const char *page, const char *text)
     }
 }
 
-// a NORMAL key's tag, as Neovim names them: the keys, "v_" before one only for selecting, "yy" for y after y, and
-// "star" for *
+// a NORMAL key's tag, as Neovim names them: the keys, "v_" before one only for selecting, "yy" for y after y ("g~~"
+// for ~ after g~, "guu", "gUU"), and "star" for *
 static void check_normal_key(const char *modes, const char *lhs)
 {
     char tag[64];
@@ -79,6 +79,10 @@ static void check_normal_key(const char *modes, const char *lhs)
     else if (!strcmp(modes, "v"))
     {
         snprintf(tag, sizeof tag, "v_%s", lhs);
+    }
+    else if (!strcmp(modes, "o") && strchr("~uU", lhs[0]))
+    {
+        snprintf(tag, sizeof tag, "g%s%s", lhs, lhs);
     }
     else if (!strcmp(modes, "o"))
     {

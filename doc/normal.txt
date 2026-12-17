@@ -1,4 +1,5 @@
-*normal.txt*  NORMAL mode: moving through a pane's text, searching, yanking
+*normal.txt*  NORMAL mode: moving through a pane's text, searching, yanking,
+changing the command line
 
 NORMAL mode reads the focused pane's text, scrollback included, as Neovim
 reads a buffer. The keys are Neovim's, and a count goes before most of them
@@ -11,9 +12,10 @@ it; |rextty.keymap.set()| binds a key to one (`"next-word"`), and
 3. Scrolling               |normal-scroll|
 4. Searching               |searching|
 5. Selecting and yanking   |yanking|
-6. Marks and jumps         |marks|
-7. Links and help          |normal-links|
-8. rextty's own keys       |normal-rextty|
+6. Changing the command line |prompt-editing|
+7. Marks and jumps         |marks|
+8. Links and help          |normal-links|
+9. rextty's own keys       |normal-rextty|
 
 ==============================================================================
 1. Motions                                                    *normal-motions*
@@ -134,7 +136,6 @@ y                yank the selection, or `y` and a motion    `yank`           *y*
 <CR>             (selecting) yank the selection             `yank`        *v_<CR>*
 yy  Y            yank the line, [N]yy N lines; selecting:   `yank-line`  *yy* *Y*
                  its lines
-D                yank to the end of the line                `yank-to-end`    *D*
 <Esc>            leave the selection, then the search's     `escape`     *<Esc>*
 <C-c>  <C-[>     highlights                                         *<C-c>* *<C-[>*
 
@@ -145,7 +146,64 @@ the clipboard (Ghostty does). |'yank_enters_terminal'| goes back to TERMINAL
 mode after.
 
 ==============================================================================
-6. Marks and jumps                                                    *marks*
+6. Changing the command line                                 *prompt-editing*
+
+The command typed at the shell's prompt changes as text does in Neovim:
+`ciw`, `dw`, `x`, `.`, `u`. rextty makes the change on its copy of the line
+and sends the shell what differs, in one step: the shell integration's
+widget (|shell-integration|, zsh and bash 5.1 or later) sets the line and the
+cursor, and the shell draws it once. Elsewhere the change goes as keys
+(arrows, backspaces, the new text). The prompt marks of the integration say
+where the command starts. A prompt drawn before rextty attached is known from
+the shell's next one (<Enter> or <C-c> makes one). Other text can't change: a
+change there says so, as Neovim does in a buffer that can't be modified. `y`
+yanks from anywhere, as before.
+
+d                delete what the motion or object after     `delete`         *d*
+                 covers: `dw`, `d$`, `diw`, `dt)`, `d2b`
+dd               delete the command's line (`3dd`: 3)       `lines`         *dd*
+c                change: delete, then TERMINAL mode to      `change`         *c*
+                 type in its place (`cw`, `ciw`, `ci"`)
+cc  S            change the line; on a command run before:  `lines` *cc* *S*
+                 put it at the prompt, to change and run    `substitute-line`
+                 again
+g~  gu  gU       swap the case, make it lowercase,          `swap-case` *g~*
+                 uppercase: `g~w`, `gUiw`                   `lowercase` *gu*
+                                                            `uppercase` *gU*
+g~~  guu  gUU    the same for the line            `lines` *g~~* *guu* *gUU*
+g~g~ gugu gUgU                                         *g~g~* *gugu* *gUgU*
+x  <Del>         delete the character under the cursor      `delete-char` *x*
+                 (`3x`: 3)                                              *<Del>*
+X                delete the character before it       `delete-char-before` *X*
+s                change the character under the cursor      `substitute`     *s*
+C                change to the end of the line              `change-to-end`  *C*
+D                delete to the end of the line              `delete-to-end`  *D*
+r{char}          replace the character under the cursor     `replace-char`   *r*
+~                swap its case, and go on                   `swap-case-char` *~*
+p  P             put what was yanked or deleted after the   `put`      *p* *P*
+                 cursor, before it                          `put-before`
+u                undo the last change                       `undo`           *u*
+<C-r>            redo the change undone                     `redo`       *<C-r>*
+.                the last change again, here (`ciw` and     `repeat`         *.*
+                 what was typed: on the next word, `.`)
+i  a             TERMINAL mode, the shell's cursor before   `insert`  (|i|)
+                 or after NORMAL mode's on the command      `append`
+I  A             TERMINAL mode at the command's start,      `insert-start`
+                 end (from anywhere)                        `append-end`
+
+Selecting, on the command:
+d  x             delete the selection                       *v_d* *v_x*
+c  s             change it                                  *v_c* *v_s*
+~  u  U          swap its case, lowercase, uppercase        *v_~* *v_u* *v_U*
+
+What `d`, `c` and `x` delete is kept for `p` in rextty: the clipboard keeps
+what was yanked. `u` is rextty's own undo of the command line, one step per
+change, as Neovim's (the shell's undo goes a key at a time); it starts again
+with each command run. After a change the keys typed next wait until the shell
+has drawn it (at most a second): `xxx` deletes three characters however fast.
+
+==============================================================================
+7. Marks and jumps                                                    *marks*
 
 A mark is a place in a pane's text, as in Neovim. It stays on its text when
 output scrolls the oldest lines away or the pane changes width; when its pane
@@ -192,7 +250,7 @@ then on along the jump list: back out to where you were.
 |:historyback| goes back through Rex's history of the panes you were in.
 
 ==============================================================================
-7. Links and help                                              *normal-links*
+8. Links and help                                              *normal-links*
 
 gx               open the link under the cursor: an OSC 8     `open-link`    *gx*
                  link, or a URL in the text (|:open|); in the
@@ -200,7 +258,7 @@ gx               open the link under the cursor: an OSC 8     `open-link`    *gx
 K                the help for the word under the cursor       `help`  (|K|)
 
 ==============================================================================
-8. rextty's own keys                                          *normal-rextty*
+9. rextty's own keys                                          *normal-rextty*
 
 These are in Rex's keymap, not NORMAL's text keys (|rextty-keys|):
 

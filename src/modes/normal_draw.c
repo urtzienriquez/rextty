@@ -209,7 +209,7 @@ static bool normal_status(ModeStatus *status)
     }
     if (normal_state.op)
     {
-        k += (u64)snprintf(keys + k, sizeof keys - k, "y");
+        k += (u64)snprintf(keys + k, sizeof keys - k, "%s", normal_op_keys[normal_state.op]);
     }
     if (normal_state.count)
     {

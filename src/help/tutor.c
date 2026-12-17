@@ -16,7 +16,7 @@ typedef struct
 // in each lesson's order: an exercise is looked at once the ones before it in its lesson are done
 // clang-format off
 static const TutorExercise tutor_exercises[] = {
-    {"terminal",   1, "n:terminal",                               false, "TERMINAL mode"},
+    {"terminal",   1, "n:terminal n:insert n:append n:insert-start n:append-end", false, "TERMINAL mode"},
     {"normal",     1, "mode",                                     false, "back to NORMAL mode"},
     {"top",        2, "n:top",                                    false, "the top"},
     {"bottom",     2, "n:bottom",                                 false, "the bottom"},

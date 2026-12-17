@@ -87,6 +87,11 @@ static void app_key(Key k, const u8 *raw, u64 len)
     }
     if (app.mode == MODE_NORMAL)
     { // nothing reaches the program (but what app_pass_key gives it)
+        if (normal_edit_holds_key(k, raw, len))
+        {
+            app.swallow_release = k; // (typed again once the shell has drawn the change before it)
+            return;
+        }
         key_raw = raw, key_raw_length = len;
         mode_key(k);
         key_raw_length = 0;

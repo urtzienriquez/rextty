@@ -24,8 +24,11 @@ Every key goes to the program (your shell, Neovim and its own modes) except:
   - your keys of mode `t` (|rextty.keymap.set()|).
 
                                                            *i* *a* *I* *A*
-i  a  I  A          From NORMAL mode: TERMINAL mode. All four do the same: the
-                    program has its own cursor.
+i  a  I  A          From NORMAL mode: TERMINAL mode. On the command typed at
+                    the shell's prompt, `i` and `a` put the shell's cursor
+                    before or after NORMAL mode's, and `I` and `A` (from
+                    anywhere) at the command's start or end
+                    (|prompt-editing|); elsewhere the program keeps its own.
 
                                                            *<C-\><C-n>*
 <C-\><C-n>          From TERMINAL mode: NORMAL mode. It is Neovim's way out of

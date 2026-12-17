@@ -36,6 +36,24 @@ starts; `REX_BLOCK` is set only in Rex's panes): >
 A bash that rextty starts loads it once either way. |'shell'| chooses the
 shell for new panes.
 
+                                                            *zsh-integration*
+zsh gets the same, as Ghostty's: rextty starts it with `ZDOTDIR` pointing at
+`~/.local/share/rextty/zsh/`, whose `.zshenv` puts your `ZDOTDIR` back and
+reads your own `.zshenv`; zsh then reads the rest of your startup files as
+always. At the first prompt, after them, it adds the marks to your prompt
+(`PS1` and `PS2`, as your hooks see them unchanged) and tells rextty the
+command line's length at each redraw, so that NORMAL mode can change the
+command (|prompt-editing|) and an autosuggestion drawn after it isn't taken
+for part of it. Shells started before don't have it: open a new pane.
+
+                                                              *shell-edits*
+zsh, and bash from 5.1, take NORMAL mode's changes in one step: the prompt
+says so (OSC 7701;E), and rextty sends `ESC [ 7701 ~` with where the change
+goes and its text, which a widget of the integration (zle, `bind -x`) reads
+as data, never runs, and puts in the line; the shell draws it once, and its
+undo takes it back in one step. A shell run inside (another bash, ssh) has
+no such mark, and gets keys.
+
 ==============================================================================
 2. Colours                                                *terminal-colours*
 

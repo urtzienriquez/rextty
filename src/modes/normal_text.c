@@ -9,6 +9,19 @@ enum
     V_BLOCK
 };
 
+// what an operator does to the text a motion or an object covers (y, d, c, g~, gu, gU)
+enum
+{
+    OP_NONE,
+    OP_YANK,
+    OP_DELETE,
+    OP_CHANGE,
+    OP_SWAP_CASE,
+    OP_LOWER,
+    OP_UPPER
+};
+static const char *const normal_op_keys[] = {"", "y", "d", "c", "g~", "gu", "gU"}; // (as the bar shows them)
+
 static struct
 {
     bool on;
@@ -22,7 +35,7 @@ static struct
     Key seq[NORMAL_MAX_KEYS];
     s32 sequence_count;
     s32 count;
-    bool op; // y is waiting for a motion or an object
+    s32 op; // an operator waiting for a motion or an object (OP_NONE: none)
     s32 op_count;
     s32 wait_char;                  // a command waiting for its character (-1: none)
     Key wait_keys[NORMAL_MAX_KEYS]; // the keys of the binding that waits (the clue box shows them)
@@ -45,6 +58,9 @@ static struct
     bool yank_to_end; // a block that went to each line's end ($)
     f64 yank_until;
     u64 yank_gen; // the pane it was in
+    // the last yank, which p and P put in the shell's command line (deleting leaves it, and the clipboard, alone)
+    Buffer register_text;
+    bool register_lines;
 } normal_state = {.wait_char = -1, .cur_match = -1};
 
 // the pane and its terminal, for this key or frame
@@ -88,7 +104,9 @@ static struct
     bool valid, wrap;
     s32 sem;
     u32 cp[MAX_ROW_CELLS];
-    bool tail[MAX_ROW_CELLS]; // the second half of a wide character
+    bool tail[MAX_ROW_CELLS];  // the second half of a wide character
+    bool input[MAX_ROW_CELLS]; // typed at a shell's prompt (OSC 133 marks it)
+    bool starts_prompt;        // the row begins with a prompt's own text
 } normal_row_text;
 
 static bool normal_grid_ref(s32 x, s32 y, GhosttyGridRef *ref)
@@ -130,13 +148,20 @@ static bool normal_load_row(s32 y)
         GhosttyCell cell;
         u32 cp = 0;
         GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+        GhosttyCellSemanticContent content = GHOSTTY_CELL_SEMANTIC_OUTPUT;
         if (ghostty_grid_ref_cell(&ref, &cell) == GHOSTTY_SUCCESS)
         {
             ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &cp);
             ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
+            ghostty_cell_get(cell, GHOSTTY_CELL_DATA_SEMANTIC_CONTENT, &content);
         }
         normal_row_text.cp[x] = cp;
         normal_row_text.tail[x] = wide == GHOSTTY_CELL_WIDE_SPACER_TAIL;
+        normal_row_text.input[x] = content == GHOSTTY_CELL_SEMANTIC_INPUT;
+        if (x == 0)
+        {
+            normal_row_text.starts_prompt = content == GHOSTTY_CELL_SEMANTIC_PROMPT;
+        }
     }
     normal_row_text.y = y;
     normal_row_text.valid = true;
