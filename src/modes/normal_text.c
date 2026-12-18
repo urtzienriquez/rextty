@@ -29,8 +29,10 @@ static struct
     Point cur, anchor;
     s32 want_x; // the column j and k keep (INT_MAX: the end of the line)
     s32 vmode;
-    bool by_wheel; // entered by scrolling back: leaves at the bottom again
-    bool follow;   // the cursor sits on the program's (until it moves)
+    bool by_wheel;      // entered by scrolling back: leaves at the bottom again
+    bool follow;        // the cursor sits on the program's (until it moves)
+    bool follow_output; // and the view follows the output too, until a key moves the cursor (the program cleared
+                        // the text the cursor was on: normal_on_output)
     // keys
     Key seq[NORMAL_MAX_KEYS];
     s32 sequence_count;
@@ -364,16 +366,36 @@ static GhosttyTrackedGridRef normal_track_point(Point p)
     return ref; // (NULL: not found, and that point stays as it was)
 }
 
-// where a tracked point went, into *p (unchanged if it went nowhere); the reference is freed
-static void normal_track_take(GhosttyTrackedGridRef *ref, Point *p)
+// where a tracked point went, into *p (unchanged if it went nowhere); the reference is freed. False: not tracked, or
+// its text went (erased with the scrollback, or the terminal was made again).
+static bool normal_track_take(GhosttyTrackedGridRef *ref, Point *p)
 {
     GhosttyPointCoordinate at;
-    if (*ref && ghostty_tracked_grid_ref_point(*ref, GHOSTTY_POINT_TAG_SCREEN, &at) == GHOSTTY_SUCCESS)
+    bool found = *ref && ghostty_tracked_grid_ref_point(*ref, GHOSTTY_POINT_TAG_SCREEN, &at) == GHOSTTY_SUCCESS;
+    if (found)
     {
         *p = (Point){at.x, (s32)at.y};
     }
     ghostty_tracked_grid_ref_free(*ref); // (NULL: nothing)
     *ref = NULL;
+    return found;
+}
+
+// what NORMAL mode tracks across a read of its pane's output (normal_on_output): (NULL: not tracked)
+static struct
+{
+    GhosttyTrackedGridRef cursor, anchor, top;
+    bool held; // the view was at the bottom: it goes back to top
+    Point cur; // where the cursor was
+    s32 rows;  // the rows there were
+} normal_hold;
+
+static void normal_hold_drop(void)
+{
+    ghostty_tracked_grid_ref_free(normal_hold.cursor); // (NULL: nothing)
+    ghostty_tracked_grid_ref_free(normal_hold.anchor);
+    ghostty_tracked_grid_ref_free(normal_hold.top);
+    normal_hold.cursor = normal_hold.anchor = normal_hold.top = NULL;
 }
 
 static void normal_resize_begin(Pane *p)
@@ -382,6 +404,7 @@ static void normal_resize_begin(Pane *p)
     {
         return;
     }
+    normal_hold_drop(); // (the reflow puts the points itself, and the view)
     // Only what needs it is tracked: a row with a tracked reference isn't trimmed in the reflow (a blank one stays).
     normal_reflow.at_bottom = view_off + view_len >= (u64)normal_rows;
     normal_reflow.cursor_follows = normal_state.follow && !normal_state.vmode && normal_reflow.at_bottom;
@@ -430,6 +453,76 @@ static void normal_resize_end(Pane *p)
     normal_clamp(&normal_state.anchor);
     normal_show_cursor();
     app.bar_dirty = true;
+}
+
+// ---------------------------------------------------------------------------
+// a pane's place, kept while another pane has the focus (Pane.normal_*), as a Neovim window keeps its cursor
+
+static void normal_place_drop(Pane *p)
+{
+    ghostty_tracked_grid_ref_free(p->normal_cursor); // (NULL: nothing)
+    p->normal_cursor = NULL;
+    p->normal_kept = false;
+}
+
+// NORMAL mode leaves its pane for another (normal_begin first): its cursor is kept on its text
+static void normal_place_keep(void)
+{
+    Pane *p = normal_pane;
+    normal_place_drop(p);
+    p->normal_kept = true;
+    p->normal_follow = normal_state.follow;
+    p->normal_want_x = normal_state.want_x;
+    p->normal_rows = normal_rows;
+    if (!normal_state.follow)
+    {
+        p->normal_cursor = normal_track_point(normal_state.cur); // (NULL: not there, and it goes on the program's)
+    }
+}
+
+// NORMAL mode comes back to a pane it left (normal_begin first): its cursor on the text it was kept on, while that
+// text is in the view or the view is in the scrollback (then the view's nearest row). Else (the view at the bottom
+// has moved past it, or its text went: normal_on_output) on the program's cursor, as when NORMAL mode starts. False:
+// nothing kept.
+static bool normal_place_restore(void)
+{
+    Pane *p = normal_pane;
+    if (!p->normal_kept)
+    {
+        return false;
+    }
+    Point at = {0};
+    bool tracked = !p->normal_follow && normal_track_take(&p->normal_cursor, &at) && normal_rows >= p->normal_rows;
+    s32 want_x = p->normal_want_x;
+    normal_place_drop(p);
+    bool at_bottom = view_off + view_len >= (u64)normal_rows;
+    bool in_view = tracked && (u64)at.y >= view_off && (u64)at.y < view_off + view_len;
+    if (tracked && (in_view || !at_bottom))
+    {
+        normal_state.cur = at;
+        normal_state.want_x = want_x;
+        normal_state.follow = false;
+        normal_cursor_into_view();
+        return true;
+    }
+    normal_cursor_to_program();
+    normal_state.follow = true;
+    normal_state.follow_output = false;
+    normal_cursor_into_view();
+    return true;
+}
+
+// where a pane's kept cursor is in its view (false: nothing kept, it is on the program's, or not in the view)
+static bool normal_place_in_view(const Pane *p, s32 *x, s32 *y)
+{
+    GhosttyPointCoordinate at;
+    if (!p->normal_kept || !p->normal_cursor ||
+        ghostty_tracked_grid_ref_point(p->normal_cursor, GHOSTTY_POINT_TAG_VIEWPORT, &at) != GHOSTTY_SUCCESS)
+    {
+        return false;
+    }
+    *x = at.x, *y = (s32)at.y;
+    return true;
 }
 
 // A pane's text from row top at the top of its view, with NORMAL mode's cursor there when NORMAL mode is on the pane

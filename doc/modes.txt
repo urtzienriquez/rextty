@@ -10,7 +10,14 @@ Keys move through the focused pane's text and run rextty's keys; nothing you
 type reaches the program. Space is the leader (|'leader'|). The block cursor
 starts on the program's cursor, and the pane holds still: output that keeps
 coming (an agent writing, a build) doesn't scroll the text away while you
-read or select. TERMINAL mode shows what came meanwhile.
+read or select. TERMINAL mode shows what came meanwhile. When the program
+clears its scrollback to draw itself again (as Claude Code does), the cursor
+goes back on the program's, and the view follows it until you move.
+
+Each pane keeps its own place, as Neovim's windows do: go to another pane and
+back, and the cursor and the view are where you left them. Typing in a pane
+(TERMINAL mode) lets go of its place. A pane without the focus shows where its
+cursor is: a hollow box in the window, an underline in a terminal.
 
 rextty starts in NORMAL mode (|'start_mode'|). |normal.txt| has its keys.
 

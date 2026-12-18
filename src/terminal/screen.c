@@ -16,6 +16,8 @@ static void screen_resize(Screen *s, s32 cols, s32 rows)
     {
         s->cur[i] = s->prev[i] = screen_blank_cell;
     }
+    s->marks = NULL; // (they were in the arena; every cell is drawn again)
+    s->mark_count = s->mark_capacity = 0;
     s->repaint = true;
 }
 
@@ -228,6 +230,47 @@ static void screen_contrast_cell(ScreenCell *c, const GhosttyRenderStateColors *
     {
         c->fg = color;
     }
+}
+
+static void screen_mark(Screen *s, const Pane *p, s32 x, s32 y, u32 color)
+{
+    if (x < 0 || y < 0 || x >= s->cols || y >= s->rows)
+    {
+        return;
+    }
+    screen_unmark(s, p);
+    ScreenCell *cell = &s->cur[(u64)y * (u64)s->cols + (u64)x];
+    *arena_array_push(s->arena, s->marks, s->mark_count, s->mark_capacity) = (ScreenMark){p->gen, x, y, *cell};
+    cell->attrs = (u16)((cell->attrs & ~GHOSTTY_STYLE_UNDERLINE_MASK) | (1u << GHOSTTY_STYLE_UNDERLINE_SHIFT));
+    cell->ul = color;
+}
+
+static bool screen_unmark(Screen *s, const Pane *p)
+{
+    for (s32 i = 0; i < s->mark_count; i++)
+    {
+        if (s->marks[i].pane_gen == p->gen)
+        {
+            ScreenMark mark = s->marks[i];
+            s->cur[(u64)mark.y * (u64)s->cols + (u64)mark.x] = mark.under;
+            s->marks[i] = s->marks[--s->mark_count];
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool screen_marked(const Screen *s, const Pane *p, s32 *x, s32 *y)
+{
+    for (s32 i = 0; i < s->mark_count; i++)
+    {
+        if (s->marks[i].pane_gen == p->gen)
+        {
+            *x = s->marks[i].x, *y = s->marks[i].y;
+            return true;
+        }
+    }
+    return false;
 }
 
 static bool screen_draw_pane(Screen *s, Pane *p, bool full, f64 dim, f64 contrast)

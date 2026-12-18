@@ -360,6 +360,7 @@ static bool normal_edit_done(const EditLine *line)
     normal_edit.waiting_gen = normal_pane->gen;
     normal_edit.waiting_until = time_now_ms() + EDIT_WAIT_MS;
     normal_state.follow = true;
+    normal_state.follow_output = false;
     normal_row_text.valid = false;
     app.bar_dirty = true;
     return true;

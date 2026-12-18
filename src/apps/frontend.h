@@ -22,6 +22,9 @@ static bool frontend_has_colors(void);
 static void frontend_theme_changed(const Theme *theme);
 // whether the front end draws a tab's progress itself (in pixels: the window), else it is drawn in cells
 static bool frontend_draws_progress(void);
+// whether the front end draws the cursors of the panes without the focus itself (the window: hollow boxes), else
+// they are painted in their cells
+static bool frontend_draws_pane_cursors(void);
 // whether the person is looking at rextty: its window has the focus (a terminal: always, it doesn't always say)
 static bool frontend_has_focus(void);
 // give the host terminal back as it was, before an error ends the program

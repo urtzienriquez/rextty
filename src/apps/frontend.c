@@ -109,6 +109,18 @@ static bool frontend_draws_progress(void)
     return false;
 }
 
+static bool frontend_draws_pane_cursors(void)
+{
+    switch (frontend_kind)
+    {
+        case FRONTEND_WINDOW:
+            return true;
+        case FRONTEND_TERMINAL:
+            return false;
+    }
+    return false;
+}
+
 static bool frontend_has_focus(void)
 {
     switch (frontend_kind)

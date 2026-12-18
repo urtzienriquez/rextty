@@ -26,6 +26,10 @@ static char *normal_selection_text(Arena *arena, GhosttyTerminal t, const Ghostt
 
 // a pane's text from row y at the top of its view (NORMAL's cursor at x on it)
 static void normal_view_row(Pane *p, s32 top, Point cursor);
+// a pane's NORMAL place, kept while another pane has the focus: let go of it (the pane's terminal goes, or it is typed
+// in); where its cursor is in the pane's view (false: none there)
+static void normal_place_drop(Pane *p);
+static bool normal_place_in_view(const Pane *p, s32 *x, s32 *y);
 // around a resize of the pane's terminal: NORMAL mode's points follow its text
 static void normal_resize_begin(Pane *p);
 static void normal_resize_end(Pane *p);

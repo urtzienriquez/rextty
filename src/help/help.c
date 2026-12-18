@@ -894,20 +894,18 @@ static void help_on_output(Pane *p)
     }
 }
 
-// The focus moved (client/view.c): the help and the tutor are read in NORMAL mode, from where they were left.
-// (NORMAL mode, leaving a pane, puts its view at the bottom: a reader left is put back where it was read.)
+// The focus moved (client/view.c): the help and the tutor are read in NORMAL mode, from where they were left. (A pane
+// left in NORMAL mode keeps its view and its cursor by itself; a reader's place is kept too for its next page.)
 static void help_on_focus(void)
 {
     Pane *focused = pane_focused();
     HelpReader *readers[] = {&help_state.reader, tutor_reader()};
-    Pane *left[array_count(readers)] = {0};
     for (s32 i = 0; i < (s32)array_count(readers); i++)
     {
         Pane *p = help_pane_find(readers[i]->block_id);
         if (p && p != focused && normal_state.on && p->gen == normal_state.gen)
         {
             readers[i]->shown = help_reader_place(readers[i], p);
-            left[i] = p;
         }
     }
     HelpReader *reader = help_pane_is(focused) ? readers[0] : tutor_pane_is(focused) ? readers[1] : NULL;
@@ -917,14 +915,7 @@ static void help_on_focus(void)
     }
     else
     {
-        normal_sync(); // (now, not at the next frame, so the places below are NORMAL mode's)
-    }
-    for (s32 i = 0; i < (s32)array_count(readers); i++)
-    {
-        if (left[i])
-        {
-            normal_view_row(left[i], readers[i]->shown.top, readers[i]->shown.cursor);
-        }
+        normal_sync(); // (now, not at the next frame, so the place below is NORMAL mode's)
     }
     if (reader && !reader->pending[0] && !reader->place_pending)
     {

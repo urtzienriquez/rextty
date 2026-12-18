@@ -35,6 +35,11 @@ static bool frontend_draws_progress(void)
     return false;
 }
 
+static bool frontend_draws_pane_cursors(void)
+{
+    return false;
+}
+
 static bool frontend_has_focus(void)
 {
     return true;

@@ -207,15 +207,22 @@ static void normal_each_pane_binding(void (*fn)(void *context, const char *keys,
 // NORMAL mode is on the focused pane (it moves with the focus)
 static void normal_sync(void)
 {
+    Pane *f = pane_focused();
     if (app.mode != MODE_NORMAL)
     {
+        if (f && f->term && f->normal_kept)
+        { // (typed in: NORMAL's place there goes, and the view back to the bottom, where the program writes)
+            normal_place_drop(f);
+            GhosttyTerminalScrollViewport bottom = {.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM};
+            ghostty_terminal_scroll_viewport(f->term, bottom);
+            f->dirty = f->redraw = true;
+        }
         return;
     }
-    Pane *f = pane_focused();
     if (normal_state.on && (!f || f->gen != normal_state.gen))
     {
         bool wheel = normal_state.by_wheel;
-        normal_exit();
+        normal_leave(!wheel); // (the pane left keeps its place: back on it, NORMAL mode is where it was)
         if (wheel)
         { // (scrolled back from TERMINAL mode: that pane only)
             app.mode = MODE_TERMINAL;
@@ -325,39 +332,78 @@ static bool normal_on_pane(const Pane *p)
     return normal_state.on && p && p->gen == normal_state.gen;
 }
 
-// NORMAL mode holds still, as tmux's copy mode: output that arrives (Claude writing
-// its answer) doesn't scroll the text from under you, and the cursor stays where it is.
-// libghostty follows output while the view is on the live screen, so it goes back.
+// NORMAL mode holds still, as tmux's copy mode: output that arrives (Claude writing its answer) doesn't scroll the
+// text from under you, and the cursor stays on its text. libghostty follows output while the view is on the live
+// screen, so it goes back. The cursor, the selection's other end and the top of the view are tracked across the
+// output (normal_hold), so they stay on their text when old rows go. When the program clears the scrollback (as
+// Claude Code does when it draws itself again, and `clear`: the screen and the scrollback together), there are fewer
+// rows than before, and the text the cursor was on is gone or blank: it goes back on the program's cursor.
 static void normal_on_output(Pane *p, bool done)
 {
-    static bool held;
-    static u64 top;
     if (!normal_on_pane(p) || !normal_begin())
     {
-        held = false;
+        normal_hold_drop();
         return;
     }
     if (!done)
     {
-        held = view_off + view_len >= (u64)normal_rows; // (in the scrollback, libghostty keeps it there)
-        top = view_off;
+        normal_hold_drop();                                         // (one left by a read that ended early)
+        normal_hold.held = view_off + view_len >= (u64)normal_rows; // (in the scrollback, libghostty keeps it there)
+        normal_hold.cur = normal_state.cur;
+        normal_hold.rows = normal_rows;
+        normal_hold.cursor = normal_track_point(normal_state.cur);
+        if (normal_state.vmode)
+        {
+            normal_hold.anchor = normal_track_point(normal_state.anchor);
+        }
+        if (normal_hold.held)
+        {
+            normal_hold.top = normal_track_point((Point){0, (s32)view_off});
+        }
         return;
     }
     // Just after a reflow with the view at the bottom, the output is the program's redraw for its new size (it can
     // come in the same read as the resize, or the next): shown, as the view stays at the bottom, and a cursor on the
-    // program's stays on it.
+    // program's stays on it. (A reflow in this output let go of the tracked points: normal_resize_begin.)
     bool redraw = normal_reflow.at_bottom_at && time_now_ms() - normal_reflow.at_bottom_at < NORMAL_REDRAW_MS;
     bool changing = normal_edit_on_output();
-    if (!redraw && !changing)
+    bool following = normal_state.follow && normal_state.follow_output;
+    if (!redraw && !changing && !following)
     {
         normal_state.follow = false; // (the program's cursor moves on; ours stays, but on a change being drawn)
     }
-    if (held && !redraw && view_off != top)
+    bool cursor_tracked = normal_hold.cursor != NULL;
+    bool cursor_lost = cursor_tracked && (!normal_track_take(&normal_hold.cursor, &normal_state.cur) ||
+                                          normal_rows < normal_hold.rows); // (rows trimmed at the limit: as many)
+    normal_track_take(&normal_hold.anchor, &normal_state.anchor);
+    Point top = {0, -1};
+    if (normal_track_take(&normal_hold.top, &top) && !redraw && !following && (u64)top.y != view_off)
     {
-        normal_scroll_to(top);
-        app.bar_dirty = true;
+        normal_scroll_to((u64)top.y); // (its text went: the view stays at the bottom)
     }
-    held = false;
+    if (cursor_lost)
+    { // (the program draws itself again: the view goes with it, as when NORMAL starts, till a key moves the cursor)
+        GhosttyTerminalScrollViewport bottom = {.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM};
+        ghostty_terminal_scroll_viewport(normal_term, bottom);
+        normal_begin(); // (view_off)
+        normal_cursor_to_program();
+        normal_state.follow = normal_state.follow_output = !normal_state.vmode;
+    }
+    normal_clamp(&normal_state.cur);
+    normal_clamp(&normal_state.anchor);
+    if (cursor_lost)
+    {
+        normal_show_cursor();
+    }
+    if (normal_state.vmode && cursor_tracked)
+    {
+        normal_update_selection();
+    }
+    if (normal_rows != normal_hold.rows || normal_point_compare(normal_state.cur, normal_hold.cur) != 0)
+    {
+        app.bar_dirty = true; // (the bar's line and count)
+    }
+    normal_hold.held = false;
 }
 
 static void normal_search_start(bool backward)

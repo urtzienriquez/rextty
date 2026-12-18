@@ -58,16 +58,69 @@ static f64 pane_contrast(void)
     return app_theme_known() ? app.opt.minimum_contrast : 1;
 }
 
+// The cursor a pane without the focus shows, in its view (false: none), as Ghostty's unfocused splits: in NORMAL mode,
+// where NORMAL's cursor was kept there (normal_place_in_view: it is there again when the pane has the focus); else,
+// or when the kept one is on the program's or out of a view at the bottom, the program's cursor if it shows one.
+static bool pane_cursor_unfocused(Pane *p, s32 *x, s32 *y)
+{
+    if (!p->term || !p->rs || p->in_other_tab || !strcmp(p->block_id, app.focused))
+    {
+        return false;
+    }
+    GhosttyTerminalScrollbar rows = {0};
+    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &rows);
+    if (app.mode == MODE_NORMAL && p->normal_kept && !p->normal_follow && rows.total >= (u64)p->normal_rows)
+    {
+        if (normal_place_in_view(p, x, y))
+        {
+            return *x < p->w && *y < p->h;
+        }
+        if (rows.offset + rows.len < rows.total)
+        {
+            return false; // (in the scrollback: NORMAL comes back on the view's nearest row, not the program's)
+        }
+    }
+    GhosttyRenderStateCursor cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
+    if (ghostty_render_state_get(p->rs, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor) != GHOSTTY_SUCCESS ||
+        !cursor.visible || !cursor.viewport_has_value)
+    {
+        return false;
+    }
+    *x = cursor.viewport_x - (cursor.wide_tail && cursor.viewport_x > 0 ? 1 : 0);
+    *y = cursor.viewport_y;
+    return *x < p->w && *y < p->h;
+}
+
+// a pane without the focus: its cursor painted in its cell, where the front end draws in cells (the host terminal has
+// one cursor, the focused pane's)
+static void pane_cursor_paint(Pane *p)
+{
+    s32 x, y;
+    if (!frontend_draws_pane_cursors() && pane_cursor_unfocused(p, &x, &y))
+    {
+        screen_mark(&app.scr, p, p->x + x, p->y + y, app_theme_known() ? theme_color(app.theme.cursor) : COLOR_DEFAULT);
+    }
+}
+
 // compose what changed into app.scr; true if anything did. *held: a pane is in
 // a synchronized update (compose again soon).
 static bool app_compose(bool *held_out)
 {
-    normal_sync();                           // (NORMAL mode follows the focus)
+    normal_sync(); // (NORMAL mode follows the focus)
+    bool marks = !frontend_draws_pane_cursors();
     for (s32 i = 0; i < app.pane_count; i++) // (the focus moved: the panes that fade or come back)
     {
-        if ((pane_dim(app.panes[i]) > 0) != app.panes[i]->dimmed)
+        Pane *p = app.panes[i];
+        if ((pane_dim(p) > 0) != p->dimmed)
         {
-            app.panes[i]->dirty = true;
+            p->dirty = true;
+        }
+        s32 x, y, marked_x, marked_y;
+        bool wanted = marks && pane_cursor_unfocused(p, &x, &y);
+        bool marked = marks && screen_marked(&app.scr, p, &marked_x, &marked_y);
+        if (wanted != marked || (wanted && (p->x + x != marked_x || p->y + y != marked_y)))
+        {
+            p->dirty = true; // (its cursor came, went or moved without new output: the focus, NORMAL's place)
         }
     }
     link_check();
@@ -89,6 +142,7 @@ static bool app_compose(bool *held_out)
     if (full)
     {
         screen_fill(&app.scr, 0, 0, app.scr.cols, app.scr.rows, COLOR_DEFAULT, COLOR_DEFAULT);
+        app.scr.mark_count = 0; // (every pane is drawn whole, where it may not have been)
     }
     bool floats_dirty = false;
     for (s32 i = 0; i < app.pane_count; i++)
@@ -112,12 +166,18 @@ static bool app_compose(bool *held_out)
         {
             continue;
         }
-        if (screen_draw_pane(&app.scr, p, full || p->redraw, pane_dim(p), pane_contrast()))
+        bool unmarked = screen_unmark(&app.scr, p); // (what was under its cursor, before it's drawn again)
+        bool drawn = screen_draw_pane(&app.scr, p, full || p->redraw, pane_dim(p), pane_contrast());
+        if (drawn)
+        {
+            normal_after_draw(p);
+            link_after_draw(p);
+        }
+        if (drawn || unmarked)
         {
             any = true;
             floats_dirty = true;
-            normal_after_draw(p);
-            link_after_draw(p);
+            pane_cursor_paint(p);
         }
         p->dirty = p->redraw = false;
     }
@@ -137,9 +197,11 @@ static bool app_compose(bool *held_out)
                 {
                     continue;
                 }
+                screen_unmark(&app.scr, p);
                 screen_draw_pane(&app.scr, p, true, pane_dim(p), pane_contrast());
                 normal_after_draw(p);
                 link_after_draw(p);
+                pane_cursor_paint(p);
                 p->dirty = p->redraw = false;
             }
             draw_dividers(f + 1);

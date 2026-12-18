@@ -75,8 +75,16 @@ typedef struct Pane
     bool redraw;         // draw all of it next frame (NORMAL mode's highlights moved)
     bool dimmed;         // drawn dimmed (not the focused pane) last time
     bool seen;           // still in the view (cleared while re-reading it)
-    s32 z;               // 0 in the layout, 1+ in a floating layer (front: higher)
-    bool in_other_tab;   // in a tab not shown: kept, at no size, so going back to it needs no new stream
+    // NORMAL mode's place in it while another pane has the focus (modes/normal_text.c), as a Neovim window keeps its
+    // cursor: its cursor on its text (NULL: none, or it was on the program's: normal_follow), and the column j and k
+    // keep. Its view stays where it was: libghostty keeps a view in the scrollback on its text.
+    bool normal_kept;
+    GhosttyTrackedGridRef normal_cursor;
+    bool normal_follow;
+    s32 normal_want_x;
+    s32 normal_rows;   // the rows there were (fewer now: the program cleared the scrollback, and the screen with it)
+    s32 z;             // 0 in the layout, 1+ in a floating layer (front: higher)
+    bool in_other_tab; // in a tab not shown: kept, at no size, so going back to it needs no new stream
     // its images (see images.h), re-read when the render state's list changes
     GhosttyRenderStateImageIterator img_it;
     struct PaneImage *imgs; // (in the pane's arena: emptied, never given back, so it doesn't grow again)

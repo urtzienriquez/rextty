@@ -26,6 +26,7 @@ static void normal_enter(bool by_wheel)
     normal_state.gen = p->gen;
     normal_state.by_wheel = by_wheel;
     normal_state.follow = !by_wheel;
+    normal_state.follow_output = false;
     normal_state.vmode = V_NONE;
     normal_state.want_x = 0;
     normal_state.last_find = -1;
@@ -33,25 +34,34 @@ static void normal_enter(bool by_wheel)
     normal_reset_keys();
     normal_row_text.valid = false;
     normal_begin();
-    // start on the terminal's cursor (or the bottom of the screen when it's scrolled away)
-    u16 cx = 0, cy = 0;
-    ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_CURSOR_X, &cx);
-    ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cy);
-    u16 rows = 0;
-    ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_ROWS, &rows);
-    normal_state.cur = (Point){cx, normal_rows - rows + cy};
-    normal_cursor_into_view();
-    normal_state.want_x = normal_state.cur.x;
-    if (!by_wheel)
+    if (by_wheel)
     {
-        normal_edit_entered(true); // (as Neovim's cursor when insert mode ends)
+        normal_place_drop(p);
+    }
+    if (by_wheel || !normal_place_restore()) // (back on a pane it left: where it was)
+    {
+        // start on the terminal's cursor (or the bottom of the screen when it's scrolled away)
+        u16 cx = 0, cy = 0;
+        ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_CURSOR_X, &cx);
+        ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cy);
+        u16 rows = 0;
+        ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_ROWS, &rows);
+        normal_state.cur = (Point){cx, normal_rows - rows + cy};
+        normal_cursor_into_view();
+        normal_state.want_x = normal_state.cur.x;
+        if (!by_wheel)
+        {
+            normal_edit_entered(true); // (as Neovim's cursor when insert mode ends)
+        }
     }
     ghostty_terminal_set(normal_term, GHOSTTY_TERMINAL_OPT_SELECTION, NULL);
     normal_pane->dirty = true;
     app.bar_dirty = true;
 }
 
-static void normal_exit(void)
+// NORMAL mode off its pane. keep_place: another pane takes the focus, and this one keeps its cursor and its view for
+// when NORMAL mode comes back (normal_place_keep); else the view goes back to the bottom, where the program writes.
+static void normal_leave(bool keep_place)
 {
     if (!normal_state.on)
     {
@@ -66,8 +76,15 @@ static void normal_exit(void)
         normal_visual_marks();
         mark_set_at('"', normal_pane, normal_state.cur); // ('" : where NORMAL mode left the pane, as Neovim's)
         ghostty_terminal_set(normal_term, GHOSTTY_TERMINAL_OPT_SELECTION, NULL);
-        GhosttyTerminalScrollViewport s = {.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM};
-        ghostty_terminal_scroll_viewport(normal_term, s);
+        if (keep_place)
+        {
+            normal_place_keep();
+        }
+        else
+        {
+            GhosttyTerminalScrollViewport s = {.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM};
+            ghostty_terminal_scroll_viewport(normal_term, s);
+        }
         normal_pane->dirty = normal_pane->redraw = true;
     }
     if (normal_state.search)
@@ -83,8 +100,14 @@ static void normal_exit(void)
     app.bar_dirty = true;
 }
 
+static void normal_exit(void)
+{
+    normal_leave(false);
+}
+
 static void normal_pane_gone(Pane *p)
 {
+    normal_place_drop(p);
     if (!normal_state.on || p->gen != normal_state.gen)
     {
         return;
@@ -189,7 +212,7 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
     s32 kind = normal_commands[cmd].kind, flags = normal_commands[cmd].flags;
     if (cmd != A_ESCAPE && cmd != A_TERMINAL)
     {
-        normal_state.follow = false;
+        normal_state.follow = normal_state.follow_output = false;
     }
     normal_edit_begin(cmd, count, ch);
     if (kind == MOTION)
