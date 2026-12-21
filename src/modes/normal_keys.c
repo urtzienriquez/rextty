@@ -326,7 +326,7 @@ static void normal_wheel(s32 lines)
         normal_update_selection();
     }
     app.bar_dirty = true;
-    normal_state.follow = false;
+    normal_state.follow = normal_state.follow_bottom = false;
     // entered by scrolling back, and scrolled to the bottom again: done
     if (normal_state.by_wheel && !normal_state.vmode && !normal_state.match_count &&
         view_off + view_len >= (u64)normal_rows)
@@ -375,7 +375,7 @@ static void normal_on_output(Pane *p, bool done)
     // program's stays on it. (A reflow in this output let go of the tracked points: normal_resize_begin.)
     bool redraw = normal_reflow.at_bottom_at && time_now_ms() - normal_reflow.at_bottom_at < NORMAL_REDRAW_MS;
     bool changing = normal_edit_on_output();
-    bool following = normal_state.follow && normal_state.follow_output;
+    bool following = (normal_state.follow && normal_state.follow_output) || normal_state.follow_bottom;
     if (!redraw && !changing && !following)
     {
         normal_state.follow = false; // (the program's cursor moves on; ours stays, but on a change being drawn)
@@ -389,7 +389,11 @@ static void normal_on_output(Pane *p, bool done)
     {
         normal_scroll_to((u64)top.y); // (its text went: the view stays at the bottom)
     }
-    if (cursor_lost)
+    if (normal_state.follow_bottom)
+    {
+        normal_cursor_to_bottom();
+    }
+    else if (cursor_lost)
     { // (the program draws itself again: the view goes with it, as when NORMAL starts, till a key moves the cursor)
         GhosttyTerminalScrollViewport bottom = {.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM};
         ghostty_terminal_scroll_viewport(normal_term, bottom);

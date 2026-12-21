@@ -33,6 +33,8 @@ static struct
     bool follow;        // the cursor sits on the program's (until it moves)
     bool follow_output; // and the view follows the output too, until a key moves the cursor (the program cleared
                         // the text the cursor was on: normal_on_output)
+    bool follow_bottom; // G: the cursor stays on the last line and the view at the bottom as output comes, until a
+                        // key moves the cursor (other panes, tabs and sessions in between don't: Pane.normal_bottom)
     // keys
     Key seq[NORMAL_MAX_KEYS];
     s32 sequence_count;
@@ -240,6 +242,17 @@ static bool normal_empty_row(s32 y)
     return normal_load_row(y) && normal_first_char(y) == 0 && normal_is_blank(normal_row_text.cp[0]);
 }
 
+// the last line with something on it, in the screen at the bottom (G without a count)
+static s32 normal_last_line(void)
+{
+    s32 y = normal_rows - 1;
+    while (y > 0 && y > normal_rows - (s32)view_len - 1 && normal_empty_row(y))
+    {
+        y--;
+    }
+    return y;
+}
+
 static bool normal_step_forward(Point *p)
 { // one cell on (across rows); false at the very end
     if (p->x + 1 < normal_width)
@@ -342,6 +355,20 @@ static void normal_cursor_to_program(void)
     normal_state.want_x = normal_state.cur.x;
 }
 
+// on the last line with something on it, the view at the bottom (normal_begin first): where G puts it, again as
+// output comes while it follows the bottom
+static void normal_cursor_to_bottom(void)
+{
+    GhosttyTerminalScrollViewport bottom = {.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM};
+    ghostty_terminal_scroll_viewport(normal_term, bottom);
+    normal_begin(); // (view_off, view_len)
+    normal_pane->dirty = true;
+    normal_row_text.valid = false; // (the output changed the rows)
+    s32 y = normal_last_line();
+    normal_state.cur = (Point){normal_first_char(y), y};
+    normal_state.want_x = normal_state.cur.x;
+}
+
 // A pane's terminal reflows (a new width): NORMAL mode's cursor, its selection's other end and the top of its view
 // keep to their text, as Ghostty's selection does (libghostty's tracked references move with it). A view at the
 // bottom stays there, and a cursor on the program's stays on it. The matches of a search are cells that moved: they
@@ -408,7 +435,7 @@ static void normal_resize_begin(Pane *p)
     // Only what needs it is tracked: a row with a tracked reference isn't trimmed in the reflow (a blank one stays).
     normal_reflow.at_bottom = view_off + view_len >= (u64)normal_rows;
     normal_reflow.cursor_follows = normal_state.follow && !normal_state.vmode && normal_reflow.at_bottom;
-    if (!normal_reflow.cursor_follows)
+    if (!normal_reflow.cursor_follows && !normal_state.follow_bottom)
     {
         normal_reflow.cursor = normal_track_point(normal_state.cur);
     }
@@ -445,7 +472,11 @@ static void normal_resize_end(Pane *p)
     {
         normal_scroll_to((u64)top.y);
     }
-    if (normal_reflow.cursor_follows)
+    if (normal_state.follow_bottom)
+    {
+        normal_cursor_to_bottom();
+    }
+    else if (normal_reflow.cursor_follows)
     {
         normal_cursor_to_program();
     }
@@ -472,9 +503,10 @@ static void normal_place_keep(void)
     normal_place_drop(p);
     p->normal_kept = true;
     p->normal_follow = normal_state.follow;
+    p->normal_bottom = normal_state.follow_bottom;
     p->normal_want_x = normal_state.want_x;
     p->normal_rows = normal_rows;
-    if (!normal_state.follow)
+    if (!normal_state.follow && !normal_state.follow_bottom)
     {
         p->normal_cursor = normal_track_point(normal_state.cur); // (NULL: not there, and it goes on the program's)
     }
@@ -490,6 +522,14 @@ static bool normal_place_restore(void)
     if (!p->normal_kept)
     {
         return false;
+    }
+    if (p->normal_bottom)
+    { // (G: still at the bottom, with what came meanwhile)
+        normal_place_drop(p);
+        normal_state.follow = normal_state.follow_output = false;
+        normal_state.follow_bottom = true;
+        normal_cursor_to_bottom();
+        return true;
     }
     Point at = {0};
     bool tracked = !p->normal_follow && normal_track_take(&p->normal_cursor, &at) && normal_rows >= p->normal_rows;
@@ -534,7 +574,7 @@ static void normal_view_row(Pane *p, s32 top, Point cursor)
         normal_state.cur = cursor;
         normal_clamp(&normal_state.cur);
         normal_state.want_x = normal_state.cur.x;
-        normal_state.follow = false;
+        normal_state.follow = normal_state.follow_bottom = false;
         normal_scroll_to((u64)MAX(top, 0));
         normal_cursor_into_view();
         app.bar_dirty = true;

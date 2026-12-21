@@ -341,12 +341,8 @@ static bool normal_motion(s32 cmd, Point p, s32 count, u32 ch, Point *out)
                 t.y = MIN(count - 1, normal_rows - 1);
             }
             else
-            { // (the last line with something on it)
-                t.y = normal_rows - 1;
-                while (t.y > 0 && t.y > normal_rows - (s32)view_len - 1 && normal_empty_row(t.y))
-                {
-                    t.y--;
-                }
+            {
+                t.y = normal_last_line();
             }
             t.x = normal_first_char(t.y);
             break;

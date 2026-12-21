@@ -27,6 +27,7 @@ static void normal_enter(bool by_wheel)
     normal_state.by_wheel = by_wheel;
     normal_state.follow = !by_wheel;
     normal_state.follow_output = false;
+    normal_state.follow_bottom = false;
     normal_state.vmode = V_NONE;
     normal_state.want_x = 0;
     normal_state.last_find = -1;
@@ -203,7 +204,7 @@ static void normal_go_to(Point at, bool first_char)
     }
     normal_state.cur = at;
     normal_state.want_x = at.x;
-    normal_state.follow = false;
+    normal_state.follow = normal_state.follow_bottom = false;
     normal_moved();
 }
 
@@ -212,7 +213,7 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
     s32 kind = normal_commands[cmd].kind, flags = normal_commands[cmd].flags;
     if (cmd != A_ESCAPE && cmd != A_TERMINAL)
     {
-        normal_state.follow = normal_state.follow_output = false;
+        normal_state.follow = normal_state.follow_output = normal_state.follow_bottom = false;
     }
     normal_edit_begin(cmd, count, ch);
     if (kind == MOTION)
@@ -283,6 +284,11 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
             normal_state.cur.x =
                 normal_state.want_x == INT_MAX ? normal_line_end(t.y) : MIN(normal_state.want_x, normal_width - 1),
             normal_clamp(&normal_state.cur);
+        }
+        if (cmd == M_BOTTOM && count < 1 && !normal_state.vmode)
+        { // G: it stays there as output comes, till a key moves it
+            normal_state.follow_bottom = true;
+            normal_cursor_to_bottom();
         }
         normal_moved();
         return;

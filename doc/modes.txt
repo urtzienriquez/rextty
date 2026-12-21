@@ -12,7 +12,9 @@ starts on the program's cursor, and the pane holds still: output that keeps
 coming (an agent writing, a build) doesn't scroll the text away while you
 read or select. TERMINAL mode shows what came meanwhile. When the program
 clears its scrollback to draw itself again (as Claude Code does), the cursor
-goes back on the program's, and the view follows it until you move.
+goes back on the program's, and the view follows it until you move. After
+|G| the cursor stays on the last line as output comes, like `tail -f`,
+until a key moves it; going to another pane and back doesn't end it.
 
 Each pane keeps its own place, as Neovim's windows do: go to another pane and
 back, and the cursor and the view are where you left them. Typing in a pane

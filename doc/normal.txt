@@ -43,7 +43,9 @@ spaces; a WORD is anything between spaces.
 $  <End>         the end of the line                  `line-end`       *$* *<End>*
 gg               the top of the scrollback; [N]gg     `top`                  *gg*
                  line N
-G                the last line; [N]G line N           `bottom`                *G*
+G                the last line, and it stays there    `bottom`                *G*
+                 as output comes, until you move;
+                 [N]G line N
 H  M  L          the top, middle and bottom of the    `screen-top`      *H* *M* *L*
                  screen                               `screen-middle`
                                                       `screen-bottom`

@@ -81,6 +81,7 @@ typedef struct Pane
     bool normal_kept;
     GhosttyTrackedGridRef normal_cursor;
     bool normal_follow;
+    bool normal_bottom; // on the last line after G, as output comes (normal_cursor_to_bottom)
     s32 normal_want_x;
     s32 normal_rows;   // the rows there were (fewer now: the program cleared the scrollback, and the screen with it)
     s32 z;             // 0 in the layout, 1+ in a floating layer (front: higher)
