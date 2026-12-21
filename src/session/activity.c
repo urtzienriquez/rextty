@@ -342,11 +342,7 @@ static void activity_mark(Activity *a, const char *word, const char *detail_in)
 // version ("2.1.345"), so it is "claude" by the rule that saves and restores it.
 static void activity_program_name(const Json *foreground, char *out, u64 size)
 {
-    if (saved_is_claude(foreground))
-    {
-        copy_text(out, size, "claude");
-    }
-    else if (!watch_agent_name(foreground, out, size))
+    if (!watch_agent_name(foreground, out, size))
     { // (an agent that runs in node or python goes by its own name)
         copy_text(out, size, json_get_str(foreground, "name", out));
     }

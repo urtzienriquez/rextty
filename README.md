@@ -345,7 +345,8 @@ end
 ```
 
 When a pane in a session you aren't looking at finishes, errors or waits for you, a note
-appears at the bottom. The terminal title shows `● N` and you get a desktop notification.
+appears at the bottom. The terminal title shows `● N` and you get a desktop
+notification (`rextty.opt.notify_desktop = false`: only rextty's own notes and marks).
 A program's progress (OSC 9;4) fills its tab from the left and a `42%` in the title, and a long command
 can notify when it ends (`notify_command_seconds`). Pasting lines into a program that would run
 them one by one asks first (`paste_protection`).

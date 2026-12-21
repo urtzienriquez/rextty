@@ -115,8 +115,8 @@ failed, or waiting for you, and why: "needs permission", "has a question" or
 When a pane out of sight finishes, fails or waits for you, rextty
   - shows a note at the bottom of the screen;
   - marks its tab with ● (|tab|) and the title with `● N` (|titles|);
-  - sends a desktop notification (|'notify_desktop'|), at most a few at a
-    time.
+  - sends a desktop notification, at most a few at a time
+    (|'notify_desktop'|: false for none).
 A bell (BEL) from a pane out of sight marks it the same way, and a desktop
 notification a program sends (OSC 9 or OSC 777) shows as a message and a
 desktop notification. Marks go when you see the pane. A command that ran

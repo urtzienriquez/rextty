@@ -109,6 +109,11 @@ static bool watch_agent_of(const char *name, u64 size, char *out, u64 out_size)
 
 static bool watch_agent_name(const Json *process, char *out, u64 size)
 {
+    if (saved_is_claude(process))
+    { // (its file is named by its version)
+        copy_text(out, size, "claude");
+        return true;
+    }
     static const char *const keys[] = {"name", "argv0", "invoked_path", "script"};
     static const char *const endings[] = {".js", ".mjs", ".cjs", ".py", ".exe"};
     for (u64 i = 0; i < array_count(keys); i++)

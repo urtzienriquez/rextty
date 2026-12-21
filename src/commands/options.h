@@ -22,7 +22,7 @@ typedef struct
     bool mouse;
     s32 bar;             // 0 off (the default), 1 top, 2 bottom
     bool title;          // set the terminal's title (session, program, activity)
-    bool notify_desktop; // notify-send when a program out of sight needs you
+    bool notify_desktop; // notify-send too for what happens out of sight (false: told in rextty only)
     s32 remote_control;  // REMOTE_VIEW (the default), REMOTE_ALL or REMOTE_OFF
     s32 undo_seconds;    // how long a closed pane, window or session can be undone
     s32 tab_base_index;  // first window's number

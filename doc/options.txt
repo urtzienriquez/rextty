@@ -158,8 +158,10 @@ PANES AND SESSIONS
 OTHER PROGRAMS
 
 'notify_desktop'        boolean (default true)                   *'notify_desktop'*
-        A desktop notification when a pane out of sight needs you
-        (|activity|).
+        What happens in a pane out of sight goes to the desktop's
+        notifications too: agents, programs' own notifications and the
+        commands of |'notify_command_seconds'|. false: nothing does, and
+        rextty's notes and marks tell it (|activity|).
 
 'notify_command_seconds' seconds, or false (default false)
                                                     *'notify_command_seconds'*
