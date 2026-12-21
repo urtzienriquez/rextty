@@ -645,6 +645,7 @@ static s32 command_panenavigate(Args *a)
     if (key_focused_runs_vim() && app_pass_key())
     {
         navigation_may_hand_back(pane_focused());
+        normal_follow_answer(app.navigate_until); // (NORMAL mode's cursor goes to the window Neovim goes to)
         return 0;
     }
     return command_panefocus(a);

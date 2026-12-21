@@ -28,6 +28,7 @@ static void normal_enter(bool by_wheel)
     normal_state.follow = !by_wheel;
     normal_state.follow_output = false;
     normal_state.follow_bottom = false;
+    normal_state.answer_until = 0;
     normal_state.vmode = V_NONE;
     normal_state.want_x = 0;
     normal_state.last_find = -1;
@@ -214,6 +215,7 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
     if (cmd != A_ESCAPE && cmd != A_TERMINAL)
     {
         normal_state.follow = normal_state.follow_output = normal_state.follow_bottom = false;
+        normal_state.answer_until = 0;
     }
     normal_edit_begin(cmd, count, ch);
     if (kind == MOTION)

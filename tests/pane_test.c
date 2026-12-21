@@ -212,6 +212,54 @@ static void expect_snapshot(u64 chunk)
     ghostty_terminal_free(source);
 }
 
+static void expect_cursor(const char *what, s32 x, s32 y)
+{
+    normal_begin();
+    if (normal_state.cur.x != x || normal_state.cur.y != y)
+    {
+        printf("FAIL %s: NORMAL's cursor at %d,%d (want %d,%d)\n", what, normal_state.cur.x, normal_state.cur.y, x, y);
+        failures++;
+    }
+}
+
+// NORMAL mode's cursor stays when output moves the program's, but goes with it when the program was just given a key
+// that moves it (alt+h/j/k/l in Neovim), until a key moves it
+static void expect_cursor_follows_answer(void)
+{
+    Pane *pane = pane_new("block:answer"), *list[1] = {pane};
+    app.panes = list, app.pane_count = 1;
+    copy_text(app.focused, sizeof app.focused, pane->block_id);
+    pane->w = 40, pane->h = 5;
+    ghostty_terminal_new(NULL, &pane->term, 40, 5);
+    pane->state = PANE_LIVE;
+#define OUTPUT(text) pane_live(pane, (const u8 *)(text), sizeof(text) - 1)
+    OUTPUT("\x1b[?1049h\x1b[2;3H");
+    app.mode = MODE_NORMAL;
+    normal_enter(false);
+    OUTPUT("\x1b[4;21H");
+    expect_cursor("output by itself", 2, 1);
+    normal_follow_answer(time_now_ms() + 1000);
+    OUTPUT("\x1b]7701;F=left\a");
+    expect_cursor("the focus handed back", 2, 1);
+    OUTPUT("\x1b[1;31H");
+    expect_cursor("the answer", 30, 0);
+    OUTPUT("\x1b[3;11H");
+    expect_cursor("the rest of the answer", 10, 2);
+    normal_key((Key){.cp = 'h'});
+    expect_cursor("a key after it", 9, 2);
+    OUTPUT("\x1b[1;1H");
+    expect_cursor("output after the key", 9, 2);
+    normal_follow_answer(time_now_ms() + 1000);
+    normal_key((Key){.cp = 'v'});
+    OUTPUT("\x1b[5;5H");
+    expect_cursor("a selection", 9, 2);
+#undef OUTPUT
+    normal_leave(false);
+    app.mode = MODE_TERMINAL;
+    app.panes = NULL, app.pane_count = 0, app.focused[0] = 0;
+    pane_free(pane);
+}
+
 // A stream that ends before all of its snapshot came, though its screen shows already (READY came): each try waits
 // longer than the one before, and the bytes that came are let go.
 static void expect_cut_snapshot_backs_off(void)
@@ -315,6 +363,7 @@ int main(void)
     {
         expect_snapshot(chunks[i]);
     }
+    expect_cursor_follows_answer();
     expect_cut_snapshot_backs_off();
     expect_hand_back("neovim's edge", "\x1b]7701;F=left\a", true, 1000, 1);
     expect_hand_back("neovim's edge, ended with ST", "\x1b]7701;F=right\x1b\\", true, 1000, 4);

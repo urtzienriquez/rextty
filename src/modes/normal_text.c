@@ -35,6 +35,8 @@ static struct
                         // the text the cursor was on: normal_on_output)
     bool follow_bottom; // G: the cursor stays on the last line and the view at the bottom as output comes, until a
                         // key moves the cursor (other panes, tabs and sessions in between don't: Pane.normal_bottom)
+    f64 answer_until;   // the program was given a key that may move its cursor (alt+h/j/k/l in Neovim): if it does by
+                        // then, the cursor goes with it (0: no such key, or it was answered, or a key came since)
     // keys
     Key seq[NORMAL_MAX_KEYS];
     s32 sequence_count;
@@ -344,14 +346,19 @@ static void normal_cursor_into_view(void)
     normal_clamp(&normal_state.cur);
 }
 
-// on the program's cursor (normal_begin first)
-static void normal_cursor_to_program(void)
+// where the program's cursor is (normal_begin first)
+static Point normal_program_cursor(void)
 {
     u16 cx = 0, cy = 0, rows = 0;
     ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_CURSOR_X, &cx);
     ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cy);
     ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_ROWS, &rows);
-    normal_state.cur = (Point){MIN(cx, normal_width - 1), normal_rows - rows + cy};
+    return (Point){MIN(cx, normal_width - 1), normal_rows - rows + cy};
+}
+
+static void normal_cursor_to_program(void)
+{
+    normal_state.cur = normal_program_cursor();
     normal_state.want_x = normal_state.cur.x;
 }
 
@@ -412,9 +419,10 @@ static bool normal_track_take(GhosttyTrackedGridRef *ref, Point *p)
 static struct
 {
     GhosttyTrackedGridRef cursor, anchor, top;
-    bool held; // the view was at the bottom: it goes back to top
-    Point cur; // where the cursor was
-    s32 rows;  // the rows there were
+    bool held;     // the view was at the bottom: it goes back to top
+    Point cur;     // where the cursor was
+    Point program; // and the program's
+    s32 rows;      // the rows there were
 } normal_hold;
 
 static void normal_hold_drop(void)

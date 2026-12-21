@@ -30,6 +30,8 @@ static bool normal_key(Key k);
 // the wheel over the copy pane
 static void normal_wheel(s32 lines);
 static bool normal_on_pane(const Pane *p);
+// the focused pane's program was given a key: if it moves its cursor by then, NORMAL mode's goes with it
+static void normal_follow_answer(f64 until);
 // NORMAL mode: output doesn't scroll the pane  // the focused Neovim
 static void normal_on_output(Pane *p, bool done);
 // the / prompt (? backward)

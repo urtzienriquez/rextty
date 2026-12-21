@@ -92,6 +92,9 @@ the focus from there. It counts only from the focused pane, once, within a
 second of <M-h/j/k/l> going to it, so what a program prints can't move your
 focus. It works over ssh too. A script can use |rex-do| instead.
 
+In NORMAL mode the cursor goes to Neovim's in the window it moved to, and
+stays with it until a key moves it. A selection stays as it is.
+
 Borders are |'pane_borders'|; the panes without the focus fade by
 |'pane_dim_unfocused'|.
 

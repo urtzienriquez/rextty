@@ -348,12 +348,24 @@ static bool normal_on_pane(const Pane *p)
     return normal_state.on && p && p->gen == normal_state.gen;
 }
 
+// The focused pane's program was given a key that may move its cursor (alt+h/j/k/l: Neovim goes to another of its
+// windows): if it moves by then, NORMAL mode's cursor goes with it. A Neovim at its edge doesn't move it, and hands the
+// focus back: the pane keeps NORMAL's place.
+static void normal_follow_answer(f64 until)
+{
+    if (normal_state.on && !normal_state.vmode)
+    {
+        normal_state.answer_until = until;
+    }
+}
+
 // NORMAL mode holds still, as tmux's copy mode: output that arrives (Claude writing its answer) doesn't scroll the
 // text from under you, and the cursor stays on its text. libghostty follows output while the view is on the live
 // screen, so it goes back. The cursor, the selection's other end and the top of the view are tracked across the
 // output (normal_hold), so they stay on their text when old rows go. When the program clears the scrollback (as
 // Claude Code does when it draws itself again, and `clear`: the screen and the scrollback together), there are fewer
-// rows than before, and the text the cursor was on is gone or blank: it goes back on the program's cursor.
+// rows than before, and the text the cursor was on is gone or blank: it goes back on the program's cursor. So it does
+// when the program moves its cursor for a key it was just given (normal_follow_answer).
 static void normal_on_output(Pane *p, bool done)
 {
     if (!normal_on_pane(p) || !normal_begin())
@@ -366,6 +378,7 @@ static void normal_on_output(Pane *p, bool done)
         normal_hold_drop();                                         // (one left by a read that ended early)
         normal_hold.held = view_off + view_len >= (u64)normal_rows; // (in the scrollback, libghostty keeps it there)
         normal_hold.cur = normal_state.cur;
+        normal_hold.program = normal_program_cursor();
         normal_hold.rows = normal_rows;
         normal_hold.cursor = normal_track_point(normal_state.cur);
         if (normal_state.vmode)
@@ -391,27 +404,36 @@ static void normal_on_output(Pane *p, bool done)
     bool cursor_tracked = normal_hold.cursor != NULL;
     bool cursor_lost = cursor_tracked && (!normal_track_take(&normal_hold.cursor, &normal_state.cur) ||
                                           normal_rows < normal_hold.rows); // (rows trimmed at the limit: as many)
+    bool answered = time_now_ms() < normal_state.answer_until && !normal_state.vmode &&
+                    normal_point_compare(normal_program_cursor(), normal_hold.program) != 0;
     normal_track_take(&normal_hold.anchor, &normal_state.anchor);
     Point top = {0, -1};
     if (normal_track_take(&normal_hold.top, &top) && !redraw && !following && (u64)top.y != view_off)
     {
         normal_scroll_to((u64)top.y); // (its text went: the view stays at the bottom)
     }
-    if (normal_state.follow_bottom)
+    if (normal_state.follow_bottom && !answered)
     {
         normal_cursor_to_bottom();
     }
-    else if (cursor_lost)
-    { // (the program draws itself again: the view goes with it, as when NORMAL starts, till a key moves the cursor)
+    else if (cursor_lost || answered)
+    { // (the program draws itself again, or answers a key: the view goes with it, as when NORMAL starts, till a key
+        // moves the cursor)
+        normal_state.answer_until = 0;
+        normal_state.follow_bottom = false;
         GhosttyTerminalScrollViewport bottom = {.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM};
         ghostty_terminal_scroll_viewport(normal_term, bottom);
         normal_begin(); // (view_off)
         normal_cursor_to_program();
         normal_state.follow = normal_state.follow_output = !normal_state.vmode;
     }
+    else if (following && !normal_state.vmode)
+    { // (now, not at the next frame: a key may come before it)
+        normal_cursor_to_program();
+    }
     normal_clamp(&normal_state.cur);
     normal_clamp(&normal_state.anchor);
-    if (cursor_lost)
+    if (cursor_lost || answered)
     {
         normal_show_cursor();
     }
