@@ -126,7 +126,8 @@ static void gui_pane_cursors_push(void)
             continue;
         }
         x += p->x, y += p->y;
-        bool hidden = x >= app.scr.cols || y >= app.scr.rows || screen_covers(&app.scr, x, y);
+        // (under the minibuffer, or a box over the panes)
+        bool hidden = x >= app.scr.cols || y >= picker_top() || screen_covers(&app.scr, x, y);
         for (s32 f = p->z; f < app.float_count && !hidden; f++)
         { // (layer f + 1 and those after it are in front)
             const FloatLayer *layer = &app.floats[f];
@@ -259,9 +260,8 @@ static GlImage *gui_rect_push(u32 rgba, s32 x, s32 y, s32 w, s32 h)
 // the shown panes' scrollbars into the frame, over the text
 static void gui_scrollbars_build(void)
 {
-    u32 color = gui_rgba(app.theme.foreground, 0x60); // (the text's colour, faint)
-    s32 bottom =
-        (app.pick.on ? picker_top() : app.scr.rows) * font_metrics()->cell_h; // (the minibuffer covers the rest)
+    u32 color = gui_rgba(app.theme.foreground, 0x60);   // (the text's colour, faint)
+    s32 bottom = picker_top() * font_metrics()->cell_h; // (the minibuffer covers the rest)
     f64 next = 0;
     for (s32 i = 0; i < app.pane_count; i++)
     {
@@ -315,7 +315,7 @@ static void gui_progress_build(void)
     {
         ProgressState state = app.tab_progress_state[i];
         s32 percent = app.tab_progress[i];
-        if (state == PROGRESS_NONE || row < 0 || row >= app.scr.rows)
+        if (state == PROGRESS_NONE || row < 0 || row >= picker_top()) // (a bar at the bottom: under the minibuffer)
         {
             continue;
         }

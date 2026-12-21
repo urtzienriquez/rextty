@@ -40,7 +40,7 @@ static bool gui_scrollbar_at(Pane *p, f64 x, f64 y)
     s32 pad_left, pad_top;
     gui_grid_padding(&pad_left, &pad_top);
     f64 px = x * gui.scale - pad_left, py = y * gui.scale - pad_top;
-    if (app.pick.on && py >= picker_top() * font_metrics()->cell_h)
+    if (py >= picker_top() * font_metrics()->cell_h)
     {
         return false; // (the minibuffer covers it)
     }
@@ -92,6 +92,11 @@ static const char *const gui_pointer_names[] = {
 static void gui_set_pointer(f64 x, f64 y, s32 cx, s32 cy, bool ctrl)
 {
     const char *want = "text";
+    bool covered = cy >= picker_top(); // (the minibuffer: nothing under it shows through, links and borders neither)
+    if (covered)
+    {
+        cx = cy = -1;
+    }
     Pane *pane = pane_at(cx, cy);
     GhosttyMouseShape shape = GHOSTTY_MOUSE_SHAPE_TEXT;
     if (pane && pane->term &&

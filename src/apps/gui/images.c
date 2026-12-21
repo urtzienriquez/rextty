@@ -78,7 +78,7 @@ static void gui_images_build(s32 cw, s32 ch)
     {
         gui_image_textures[i].used = false;
     }
-    s32 bottom = app.pick.on ? picker_top() : app.scr.rows; // (the minibuffer covers the rest)
+    s32 bottom = picker_top(); // (the minibuffer covers the rest)
     for (s32 i = 0; i < app.pane_count; i++)
     {
         Pane *p = app.panes[i];

@@ -232,19 +232,19 @@ static bool app_compose(bool *held_out)
     {
         overlay_draw(otext, oerr);
     }
-    if (app.pick.on)
-    {
-        picker_draw();
-    }
-    else
-    {
-        normal_compose();
-    }
     app.overlay_count = 0;
     clue_draw();
     if (toast)
     {
-        toast_draw(); // (over everything: it goes by itself)
+        toast_draw(); // (over the panes: it goes by itself)
+    }
+    if (app.pick.on)
+    {
+        picker_draw(); // (last: nothing is over the minibuffer)
+    }
+    else
+    {
+        normal_compose();
     }
     draw_overlay_shown = overlay;
     toast_shown = toast;
