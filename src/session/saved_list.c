@@ -4,21 +4,24 @@ typedef struct
 {
     char name[256], desc[300];
     s64 at;
+    bool is_open; // (a live session has its name: restoring it switches there; saved_mark_open)
 } SavedInfo;
 
-static s32 saved_count_panes(const Json *node, s32 depth, char *progs, u64 n)
+#define SAVED_OPEN_MARK "\u25CF open" // ● (the restore list shows it as a badge)
+
+static s32 saved_count_panes(const Json *node, s32 depth, char *progs, u64 progs_size)
 {
-    const Json *sp = json_get(node, "split");
-    if (sp && depth < 64)
+    const Json *split = json_get(node, "split");
+    if (split && depth < 64)
     {
-        return saved_count_panes(json_get(sp, "before"), depth + 1, progs, n) +
-               saved_count_panes(json_get(sp, "after"), depth + 1, progs, n);
+        return saved_count_panes(json_get(split, "before"), depth + 1, progs, progs_size) +
+               saved_count_panes(json_get(split, "after"), depth + 1, progs, progs_size);
     }
-    const char *p = json_get_str(json_get(node, "block"), "program", "");
-    if (*p && !text_list_has(progs, p))
+    const char *program = json_get_str(json_get(node, "block"), "program", "");
+    if (*program && !text_list_has(progs, program))
     {
-        u64 l = strlen(progs);
-        snprintf(progs + l, n - l, "%s%s", l ? " " : "", p);
+        u64 length = strlen(progs);
+        snprintf(progs + length, progs_size - length, "%s%s", length ? " " : "", program);
     }
     return 1;
 }
@@ -32,31 +35,31 @@ static s32 saved_list(Arena *arena, SavedInfo **out)
     {
         return -1;
     }
-    DIR *d = opendir(dir);
-    if (!d)
+    DIR *folder = opendir(dir);
+    if (!folder)
     {
         return 0;
     }
-    s32 n = 0, capacity = 0;
-    SavedInfo *v = NULL;
-    struct dirent *e;
-    while ((e = readdir(d)))
+    s32 save_count = 0, capacity = 0;
+    SavedInfo *saves = NULL;
+    struct dirent *entry;
+    while ((entry = readdir(folder)))
     {
-        if (e->d_name[0] == '.')
+        if (entry->d_name[0] == '.')
         {
             continue;
         }
-        char d2[1000];
-        Json *s = saved_load(e->d_name, d2, sizeof d2);
-        if (!s)
+        char save_dir[1000];
+        Json *saved = saved_load(entry->d_name, save_dir, sizeof save_dir);
+        if (!saved)
         {
             clear_error(); // (not a saved session: not listed, and nothing to report)
             continue;
         }
-        SavedInfo *x = arena_array_push(arena, v, n, capacity);
-        copy_text(x->name, sizeof x->name, e->d_name);
-        x->at = json_get_int(s, "saved_at", 0, 0, (s64)1 << 50);
-        const Json *tabs = json_get(s, "windows");
+        SavedInfo *save = arena_array_push(arena, saves, save_count, capacity);
+        copy_text(save->name, sizeof save->name, entry->d_name);
+        save->at = json_get_int(saved, "saved_at", 0, 0, (s64)1 << 50);
+        const Json *tabs = json_get(saved, "windows");
         s32 saved_tabs = json_len(tabs), panes = 0;
         char progs[160] = "", when[64] = "";
         for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
@@ -68,48 +71,91 @@ static s32 saved_list(Arena *arena, SavedInfo **out)
                 panes += saved_count_panes(json_get(f, "layout"), 0, progs, sizeof progs);
             }
         }
-        time_t t = (time_t)x->at;
+        time_t t = (time_t)save->at;
         struct tm tm;
         if (localtime_r(&t, &tm))
         {
             strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm);
         }
-        snprintf(x->desc, sizeof x->desc, "%s  %d tab%s, %d pane%s%s%s", when, saved_tabs, saved_tabs == 1 ? "" : "s",
-                 panes, panes == 1 ? "" : "s", *progs ? "  " : "", progs);
-        json_free(s);
+        snprintf(save->desc, sizeof save->desc, "%s  %d tab%s, %d pane%s%s%s", when, saved_tabs,
+                 saved_tabs == 1 ? "" : "s", panes, panes == 1 ? "" : "s", *progs ? "  " : "", progs);
+        json_free(saved);
     }
-    closedir(d);
-    for (s32 i = 1; i < n; i++) // (newest first)
+    closedir(folder);
+    for (s32 i = 1; i < save_count; i++) // (newest first)
     {
-        for (s32 k = i; k > 0 && v[k].at > v[k - 1].at; k--)
+        for (s32 k = i; k > 0 && saves[k].at > saves[k - 1].at; k--)
         {
-            SavedInfo t = v[k];
-            v[k] = v[k - 1], v[k - 1] = t;
+            SavedInfo t = saves[k];
+            saves[k] = saves[k - 1], saves[k - 1] = t;
         }
     }
-    *out = v;
-    return n;
+    *out = saves;
+    return save_count;
+}
+
+// the live session named as the save (by label only: a session id is no save's name): its id, or false
+static bool saved_open_session(const char *name, char *session_id, u64 session_id_size)
+{
+    ArenaTemp scratch = scratch_begin(NULL);
+    SessionInfo *sessions;
+    s32 session_count = session_list(scratch.arena, &sessions);
+    session_id[0] = 0;
+    for (s32 i = 0; i < session_count; i++)
+    {
+        if (!strcmp(sessions[i].label, name))
+        {
+            copy_text(session_id, session_id_size, sessions[i].id);
+            break;
+        }
+    }
+    scratch_end(scratch);
+    clear_error(); // (no answer: nothing is open, and the restore says what is wrong)
+    return session_id[0] != 0;
+}
+
+// marks the saves whose session is open, and says so first in their description
+static void saved_mark_open(SavedInfo *saves, s32 save_count)
+{
+    ArenaTemp scratch = scratch_begin(NULL);
+    SessionInfo *sessions;
+    s32 session_count = session_list(scratch.arena, &sessions); // (one call for the whole list)
+    for (s32 i = 0; i < save_count; i++)
+    {
+        for (s32 j = 0; j < session_count && !saves[i].is_open; j++)
+        {
+            saves[i].is_open = !strcmp(sessions[j].label, saves[i].name);
+        }
+        if (saves[i].is_open)
+        {
+            char desc[sizeof saves[i].desc + sizeof SAVED_OPEN_MARK + 2]; // (copy_text cuts it back to the field)
+            snprintf(desc, sizeof desc, SAVED_OPEN_MARK "  %s", saves[i].desc);
+            copy_text(saves[i].desc, sizeof saves[i].desc, desc);
+        }
+    }
+    scratch_end(scratch);
+    clear_error(); // (no answer: nothing is marked)
 }
 
 static inline s32 saved_print(void)
 {
     ArenaTemp scratch = scratch_begin(NULL);
-    SavedInfo *v;
-    s32 n = saved_list(scratch.arena, &v);
-    if (n < 0)
+    SavedInfo *saves;
+    s32 save_count = saved_list(scratch.arena, &saves);
+    if (save_count < 0)
     {
         scratch_end(scratch);
         fprintf(stderr, "rextty: no HOME\n");
         return 1;
     }
-    if (!n)
+    if (!save_count)
     {
         printf("no saved sessions (save one in rextty with :sessionsave NAME, or space s s)\n");
     }
-    for (s32 i = 0; i < n; i++)
+    for (s32 i = 0; i < save_count; i++)
     {
-        text_drop_controls(v[i].desc); // (a program's name is its own choice: it could hold escapes)
-        printf("%-24s %s\n", v[i].name, v[i].desc);
+        text_drop_controls(saves[i].desc); // (a program's name is its own choice: it could hold escapes)
+        printf("%-24s %s\n", saves[i].name, saves[i].desc);
     }
     scratch_end(scratch);
     return 0;
@@ -118,11 +164,12 @@ static inline s32 saved_print(void)
 static void saved_complete(void)
 {
     ArenaTemp scratch = scratch_begin(NULL);
-    SavedInfo *v;
-    s32 n = saved_list(scratch.arena, &v);
-    for (s32 i = 0; i < n; i++)
+    SavedInfo *saves;
+    s32 save_count = saved_list(scratch.arena, &saves);
+    saved_mark_open(saves, save_count);
+    for (s32 i = 0; i < save_count; i++)
     {
-        picker_complete_add(v[i].name, v[i].desc);
+        picker_complete_add(saves[i].name, saves[i].desc);
     }
     scratch_end(scratch);
 }
@@ -130,14 +177,24 @@ static void saved_complete(void)
 // ---------------------------------------------------------------------------
 // the commands
 
-static s32 saved_restore_and_switch(const char *name)
+// brings the save back and shows it; when its session is open, shows that one instead, unless `copy`
+static s32 saved_restore_and_switch(const char *name, bool copy)
 {
-    char label[160], sid[96];
-    if (saved_restore(name, label, sizeof label, sid, sizeof sid))
+    char label[160], session_id[96];
+    if (!copy && saved_open_session(name, session_id, sizeof session_id))
+    {
+        if (strcmp(session_id, app.session_id) && session_switch(session_id))
+        {
+            return -1;
+        }
+        notify(false, "%s is open: switched to it (:sessionrestore! %s makes a copy)", name, name);
+        return 0;
+    }
+    if (saved_restore(name, label, sizeof label, session_id, sizeof session_id))
     {
         return -1;
     }
-    if (session_switch(sid))
+    if (session_switch(session_id))
     {
         return -1;
     }
@@ -147,13 +204,13 @@ static s32 saved_restore_and_switch(const char *name)
 
 static void saved_on_pick(void *context, s32 idx, const char *query, const char *key)
 {
-    SavedInfo *v = *(SavedInfo **)context; // (in the minibuffer's arena)
+    SavedInfo *saves = *(SavedInfo **)context; // (in the minibuffer's arena)
     if (idx < 0)
     {
         return;
     }
     char name[256];
-    copy_text(name, sizeof name, v[idx].name);
+    copy_text(name, sizeof name, saves[idx].name);
     if (key && !strcmp(key, "ctrl-x"))
     {
         char q[300];
@@ -164,7 +221,7 @@ static void saved_on_pick(void *context, s32 idx, const char *query, const char 
         }
         return;
     }
-    if (saved_restore_and_switch(name))
+    if (saved_restore_and_switch(name, false))
     {
         notify_failure("sessionrestore");
     }
@@ -187,29 +244,31 @@ static s32 command_sessionrestore(Args *a)
 {
     if (a->rest && *a->rest)
     {
-        return saved_restore_and_switch(a->rest);
+        return saved_restore_and_switch(a->rest, a->bang);
     }
     Arena *arena = arena_create(16 * 1024);
-    SavedInfo *v;
-    s32 n = saved_list(arena, &v);
-    if (n <= 0)
+    SavedInfo *saves;
+    s32 save_count = saved_list(arena, &saves);
+    if (save_count <= 0)
     {
         arena_release(arena);
         notify(false, "no saved sessions: :sessionsave NAME saves this one");
         return 0;
     }
     ArenaTemp scratch = scratch_begin(arena);
-    const char **items = arena_push_array(scratch.arena, const char *, 2 * n);
-    for (s32 i = 0; i < n; i++)
+    saved_mark_open(saves, save_count);
+    const char **items = arena_push_array(scratch.arena, const char *, 2 * save_count);
+    for (s32 i = 0; i < save_count; i++)
     {
-        items[i] = v[i].name, items[n + i] = v[i].desc;
+        items[i] = saves[i].name, items[save_count + i] = saves[i].desc;
     }
     PickerOptions o = {.prompt = "restore ",
-                       .hint = "enter restores · ctrl-x deletes",
+                       .hint = "enter restores (open: switches) · ctrl-x deletes",
+                       .badge = SAVED_OPEN_MARK,
                        .keys = "ctrl-x",
                        .keep_order = true,
                        .arena = arena};
-    picker_open_desc(items, items + n, n, &o, saved_on_pick, &v, sizeof v);
+    picker_open_desc(items, items + save_count, save_count, &o, saved_on_pick, &saves, sizeof saves);
     scratch_end(scratch);
     return 0;
 }

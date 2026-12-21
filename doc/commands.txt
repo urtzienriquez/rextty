@@ -143,8 +143,9 @@ See |sessions.txt|.
 :sessionsave [name]     Save this session to disk, to restore any time        *:sessionsave*
                         later; the name is the session's unless given.
                         <leader>ss.
-:sessionrestore [name]  Bring back a saved session; none: choose one.      *:sessionrestore*
-                        <leader>fs.
+:sessionrestore[!] [name]  Bring back a saved session; none: choose one.  *:sessionrestore*
+                        Its session open already: switch to it (`!`: a
+                        second copy). <leader>fs.
 :sessiondelete[!] {name}  Delete a saved session.                         *:sessiondelete*
 
 ==============================================================================

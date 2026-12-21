@@ -23,7 +23,11 @@ static s32 app_start(const char *name)
     app.mode = app.opt.start_mode;
     shell_bash_integration_file(); // (after init.lua: shell_integration comes from it)
     char label[160], sid[96] = "";
-    if (app_restore)
+    if (app_restore && saved_open_session(app_restore, sid, sizeof sid))
+    { // (open already: attach to it, not to a second copy)
+        name = sid;
+    }
+    else if (app_restore)
     { // (after init.lua: the shell to start comes from it)
         if (saved_restore(app_restore, label, sizeof label, sid, sizeof sid))
         {

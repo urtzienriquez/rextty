@@ -21,6 +21,7 @@ typedef struct
 {
     const char *prompt; // "session "
     const char *hint;   // a short help, shown dim on the right
+    const char *badge;  // a list: a description that starts with this word shows it bold, in the `ok` colour
     const char *keys;   // extra keys that end it, e.g. "ctrl-x,ctrl-r" or "tab" (passed as key)
     bool keep_order;    // filter only: don't sort by how well they match
     // a line of text instead of a choice (done gets idx -1 and the text)
@@ -39,6 +40,7 @@ typedef struct
 {
     bool on, dirty;
     char prompt[96], hint[200], keys[96];
+    char badge[32];   // PickerOptions.badge
     char refresh[32]; // PickerOptions.refresh
     bool keep_order, input, confirm;
     CompleteFn complete;

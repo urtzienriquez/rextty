@@ -311,7 +311,7 @@ static const Command commands[] = {
     {"sessionrename",   command_sessionrename,   NULL,                                 "[NAME] rename this session"},
     {"sessionclose",    command_sessionclose,    "@session",                           "[NAME] end a session and its programs (! skips the question)"},
     {"sessionsave",     command_sessionsave,     "@saved",                             "[NAME] save this session to disk, to restore it any time later"},
-    {"sessionrestore",  command_sessionrestore,  "@saved",                             "[NAME] bring back a saved session (none: choose one)"},
+    {"sessionrestore",  command_sessionrestore,  "@saved",                             "[NAME] bring back a saved session, or show it if open (none: choose one; ! a copy)"},
     {"sessiondelete",   command_sessiondelete,   "@saved",                             "NAME delete a saved session (! skips the question)"},
     // tabs
     {"tabs",            command_tabs,            NULL,                                 "the tabs, to go to one (as Neovim's :tabs)"},

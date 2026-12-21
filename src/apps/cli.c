@@ -12,7 +12,7 @@ static void cli_usage(FILE *f)
           "                                     ssh://[USER@]HOST (also $REX_SERVER)\n"
           "       rextty sessions               list the sessions\n"
           "       rextty sessionrestore [NAME]  bring back a saved session and attach to it\n"
-          "                                     (no NAME: list the saved sessions)\n"
+          "                                     (open already: attach; no NAME: list them)\n"
           "       rextty sessionclose NAME      end a session and its programs\n"
           "       rextty serverstop [-y]        stop the Rex server and every program in it\n"
           "       rextty events [N]             print the server's events for N seconds (10)\n"

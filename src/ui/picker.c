@@ -468,6 +468,7 @@ static s32 picker_start(const char *const *items, const char *const *descs, s32 
     app.pick.on = true;
     snprintf(app.pick.prompt, sizeof app.pick.prompt, "%s", o && o->prompt ? o->prompt : "> ");
     snprintf(app.pick.hint, sizeof app.pick.hint, "%s", o && o->hint ? o->hint : "");
+    snprintf(app.pick.badge, sizeof app.pick.badge, "%s", o && o->badge ? o->badge : "");
     snprintf(app.pick.keys, sizeof app.pick.keys, "%s", o && o->keys ? o->keys : "");
     snprintf(app.pick.refresh, sizeof app.pick.refresh, "%s", o && o->refresh ? o->refresh : "");
     app.pick.keep_order = o && o->keep_order;
@@ -1118,7 +1119,18 @@ static void picker_draw(void)
         const char *d = app.pick.descs[idx];
         if (d && 2 + dcol < s->cols - 1)
         {
-            screen_text(s, 2 + dcol, y, s->cols - 3 - dcol, d, o->c_bar_fg, bg, 0);
+            s32 desc_x = 2 + dcol;
+            u64 badge_length = strlen(app.pick.badge);
+            if (badge_length && !strncmp(d, app.pick.badge, badge_length))
+            {
+                desc_x += screen_text(s, desc_x, y, s->cols - 1 - desc_x, app.pick.badge, o->c_ok, bg,
+                                      GHOSTTY_STYLE_FLAG_BOLD);
+                d += badge_length;
+            }
+            if (desc_x < s->cols - 1)
+            {
+                screen_text(s, desc_x, y, s->cols - 1 - desc_x, d, o->c_bar_fg, bg, 0);
+            }
         }
     }
     if (!app.pick.match_count && list > 0 && !app.pick.input)
