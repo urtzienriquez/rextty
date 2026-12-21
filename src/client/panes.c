@@ -114,11 +114,12 @@ static void pane_request_ticket(Pane *p)
     buffer_free(&b);
 }
 
-static void pane_block_method_payload(Buffer *b, const char *block_id, const char *method, const char *args_json)
+static void pane_block_method_payload(Buffer *b, const char *session_id, const char *block_id, const char *method,
+                                      const char *args_json)
 {
     buffer_append_text(b, "{\"method\":");
     json_quote_str(b, method);
-    json_kv(b, "session_id", app.session_id);
+    json_kv(b, "session_id", session_id);
     json_kv(b, "block_id", block_id);
     buffer_printf(b, ",\"args\":%s}", args_json);
 }
@@ -128,11 +129,7 @@ static Json *pane_block_method_sync(const char *session_id, const char *block_id
                                     const char *args_json, s32 timeout_ms)
 {
     Buffer b = {0};
-    buffer_append_text(&b, "{\"method\":");
-    json_quote_str(&b, method);
-    json_kv(&b, "session_id", session_id);
-    json_kv(&b, "block_id", block_id);
-    buffer_printf(&b, ",\"args\":%s}", args_json);
+    pane_block_method_payload(&b, session_id, block_id, method, args_json);
     Json *reply = rex_call_sync(&app.rex, "block.method", (char *)b.p, timeout_ms);
     buffer_free(&b);
     return reply;
@@ -180,7 +177,7 @@ static void pane_block_method(const char *block_id, const char *method, const ch
                               void *context)
 {
     Buffer b = {0};
-    pane_block_method_payload(&b, block_id, method, args_json);
+    pane_block_method_payload(&b, app.session_id, block_id, method, args_json);
     rex_call(&app.rex, "block.method", (char *)b.p, cb, context);
     buffer_free(&b);
 }
@@ -189,7 +186,7 @@ static void pane_block_method_with(const char *block_id, const char *method, con
                                    const void *context, u64 context_size)
 {
     Buffer b = {0};
-    pane_block_method_payload(&b, block_id, method, args_json);
+    pane_block_method_payload(&b, app.session_id, block_id, method, args_json);
     rex_call_with(&app.rex, "block.method", (char *)b.p, cb, NULL, context, context_size);
     buffer_free(&b);
 }

@@ -7,6 +7,15 @@
 #define SHELL_FLAVOR "com.superlogical.terminal.shell"
 #define TERMINAL_CREATOR "com.superlogical.terminal"
 
+// another session's agents beside the session's name in the bar (draw_activity_sessions): its columns, and the pane a
+// click goes to
+typedef struct
+{
+    s32 x, w;
+    char session_id[96];
+    char block_id[96];
+} BarSession;
+
 typedef struct
 {
     Arena *arena; // app_arena()
@@ -57,6 +66,8 @@ typedef struct
     s32 tab_x[32], tab_w[32], bar_tab_count;
     ProgressState tab_progress_state[32]; // each tab's program's progress (draw_tab_progress), for the window's bar
     s32 tab_progress[32];                 // (percent, -1 unsaid)
+    BarSession bar_sessions[16];          // the other sessions with agents the bar shows, where to click
+    s32 bar_session_count;
     // the bar's message
     char message[256];
     MessageLevel message_level;

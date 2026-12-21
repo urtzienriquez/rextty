@@ -250,6 +250,20 @@ static void copy_text(char *dst, u64 n, const char *src)
     dst[length] = 0;
 }
 
+static s32 text_cut(const char *text, s32 max)
+{
+    s32 length = 0;
+    while (text[length] && length < max)
+    {
+        length++;
+    }
+    while (length > 0 && text[length] && ((u8)text[length] & 0xC0) == 0x80)
+    {
+        length--;
+    }
+    return length;
+}
+
 // separator and word after the *used bytes of out (size bytes), cut at its end: *used counts what was cut too, so a
 // full text stays full
 static void text_append(char *out, u64 size, u64 *used, const char *separator, const char *word)

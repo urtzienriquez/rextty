@@ -47,7 +47,22 @@ typedef struct
     ProgressState progress_state;
     s32 progress;    // percent, -1 if the program didn't say
     f64 progress_at; // when it last said (a report goes after PROGRESS_STALE_MS without another)
+    bool unseen;     // done or failed since its pane last had the focus in TERMINAL mode: its marks stay until it has
+    // its session's name and its tab, 1 for the first (0: not known yet), from its session's view: the shown session's
+    // as it changes, another's asked for (activity_session_changed)
+    char session_label[64];
+    s32 tab_position;
 } Activity;
+
+// another session whose agents need you, as the bar shows it beside the session's name
+typedef struct
+{
+    char session_id[96];
+    char label[64];
+    s32 state;         // the most urgent shown state of its terminals that need you (activity_urgency)
+    s32 count;         // how many are in that state
+    char block_id[96]; // the first of them: where a click goes
+} ActivitySession;
 
 // a tab muted (no bells, marks or notifications from it) or marked unread (• until it is shown again), for this run
 typedef struct
@@ -60,6 +75,30 @@ typedef struct
 } TabMark;
 
 static const Activity *activity_get(const char *block_id);
+// who reports a terminal's state: the program's name it gives, else the foreground program's ("" if neither)
+static const char *activity_who(const Activity *a);
+// What the marks show of a terminal (activity_marks): ACT_WORKING, ACT_BLOCKED, or ACT_DONE and ACT_ERROR until its
+// pane has the focus; else ACT_IDLE
+static s32 activity_shown_state(const Activity *a);
+// you see what the pane's agent says: it has the focus, in TERMINAL mode (in NORMAL mode the view stays where you put
+// it)
+static bool activity_is_seen(const char *block_id);
+// a shown state that asks something of you: waiting for you, done or failed (not working: it is busy on its own)
+static bool activity_needs_you(s32 state);
+// a state's mark: ? waiting, ✓ done, ✗ failed, ✻ working ("" idle)
+static const char *activity_state_mark(s32 state);
+// a session's agents by state, the most urgent first ("? 1  ✻ 2"; "" for none)
+static void activity_session_marks(const char *session_id, char *out, u64 size);
+// how much a shown state asks of you, to pick among several: waiting for you, then done or failed, then working
+static s32 activity_urgency(s32 state);
+// the most urgent shown state of a tab of the session shown (ACT_IDLE: none)
+static s32 activity_tab_state(const char *window_id);
+// the other sessions with agents that need you, the most urgent first, then by name; at most max
+static s32 activity_sessions(ActivitySession *out, s32 max);
+// ask every pane of every session what its programs last reported (at attach: rextty may have started since)
+static void activity_fetch(void);
+// another session's view changed: its closed panes' records go and the others' tabs are known again
+static void activity_session_changed(const char *session_id);
 // a foreground program's name as a person knows it ("claude", not Claude Code's version)
 static void activity_program_name(const Json *foreground, char *out, u64 size);
 static const char *activity_state_word(const char *block_id);
@@ -71,9 +110,11 @@ static void activity_command_finished(const Pane *p, f64 took_ms, bool has_exit_
 static const Activity *activity_tab_progress_of(const char *window_id);
 // the progress a tab's programs report ("42%", "…" busy, "‖ 42%" paused, "✗ 42%" failed), "" if none
 static void activity_tab_progress(const char *window_id, char *out, u64 size);
-// reports that are stale go (as Ghostty's, after 15 s); *wake: when the next one would
+// the working marks' turn (activity_tick moves it while one is shown)
+static s32 activity_spin_frame(void);
+// reports that are stale go (as Ghostty's, after 15 s), working marks turn; *wake: when the next one would
 static void activity_tick(f64 now, f64 *wake);
-// the visible terminals are seen
+// the visible terminals are seen (bells and marks go), and the focused one's agent's end, in TERMINAL mode
 static void activity_seen(void);
 static void activity_forget_session(const char *session_id);
 static void activity_forget_closed(const Json *view);
@@ -81,6 +122,10 @@ static void activity_forget_closed(const Json *view);
 static s32 activity_attention(void);
 static void activity_free(void);
 static s32 command_activity(Args *a);
+// the focus to the next (previous) agent that needs you, in every session: waiting first, then done and failed, by
+// session name and tab; past the last, the first again
+static s32 command_activitynext(Args *a);
+static s32 command_activityprevious(Args *a);
 static bool activity_tab_is_muted(const char *window_id);
 static bool activity_tab_is_unread(const char *window_id);
 static s32 command_tabmute(Args *a);

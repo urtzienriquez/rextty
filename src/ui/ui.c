@@ -187,8 +187,9 @@ static void ui_pick_session(void)
     for (s32 i = 0; i < l.n; i++)
     {
         bool cur = !strcmp(l.v[i].id, app.session_id);
-        char line[200];
-        snprintf(line, sizeof line, "%s%s", l.v[i].label, cur ? "  (current)" : "");
+        char line[300], agents[96]; // (its agents by state: what works elsewhere shows here, not in the bar)
+        activity_session_marks(l.v[i].id, agents, sizeof agents);
+        snprintf(line, sizeof line, "%-24s%s%s", l.v[i].label, agents, cur ? "  (current)" : "");
         items[i] = arena_copy_text(scratch.arena, line);
     }
     PickerOptions o = {.prompt = "session ",

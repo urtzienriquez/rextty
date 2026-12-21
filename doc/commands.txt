@@ -90,9 +90,10 @@ Each opens a list in the minibuffer (|minibuffer.txt|): type to filter,
                         <leader>fk.
 :commands               Every command, with its keys: yours too.    *:commands*
                         <Enter> puts it on the command line. <leader><Space>.
-:sessions               The sessions: <Enter> switches to one (or makes a      *:sessions*
-                        new one with the name typed), <C-x> closes it, <C-r>
-                        renames it. <leader>ff.
+:sessions               The sessions, each with its agents (`? 1  ✻ 2`,         *:sessions*
+                        |activity-marks|): <Enter> switches to one (or makes
+                        a new one with the name typed), <C-x> closes it,
+                        <C-r> renames it. <leader>ff.
 :servers                This machine's Rex server and those of `rex hosts`:     *:servers*
                         <Enter> attaches to one (|remote|).
 :clients                The Rex server's clients: other rextty, `rex`, the       *:clients*
@@ -105,6 +106,10 @@ Each opens a list in the minibuffer (|minibuffer.txt|): type to filter,
 :normalcommands         NORMAL mode's text commands (|index-normal|).    *:normalcommands*
 :activity               What programs are doing in every session: working,     *:activity*
                         done, failed, waiting for you, and why. <leader>fa.
+:activitynext           The next agent that needs you, in every          *:activitynext*
+                        session: waiting first, then done and failed
+                        (|activity-marks|). ]a.
+:activityprevious       The previous one. [a.                        *:activityprevious*
 :resumes                What Rex would start again in this pane after a         *:resumes*
                         restart, or why not (|program-resume|). <leader>fr.
 :themes                 The themes, each shown as you move to it; <Enter>        *:themes*

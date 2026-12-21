@@ -233,6 +233,7 @@ static void normal_sync(void)
         if (wheel)
         { // (scrolled back from TERMINAL mode: that pane only)
             app.mode = MODE_TERMINAL;
+            activity_seen(); // (the pane focused now, in TERMINAL mode)
             return;
         }
     }

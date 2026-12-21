@@ -219,6 +219,9 @@ rextty.pane.list([{opts}])                                *rextty.pane.list()*
           `session`, `tab`  their ids
           `program`         the program in front ("nvim"), `panetype`
                             (|panetype|), `cwd`, `title`
+          `status`          what its programs last reported (|activity|):
+                            `"working"`, `"blocked"` (waits for you),
+                            `"done"`, `"error"`, or `""`
           `focused`, `shown`, `floating`
           `exited`, `exit_code`  its program ended, and how
           `at_prompt`       its shell waits at its prompt (a pane shown, with

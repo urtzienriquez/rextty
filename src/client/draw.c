@@ -247,8 +247,107 @@ static void draw_tab_progress(s32 tab, const char *window_id, s32 x, s32 row, s3
     }
 }
 
-// the bar: the mode, the session and the tabs at the left; the keys of a sequence so far, NORMAL's line and
-// rextty.opt.bar_right's text at the right
+// clang-format off
+// each shown state's colour (an Options field) on the bar and the borders; its mark is activity_state_mark's
+static const struct
+{
+    u64 color;
+    bool bold;
+} draw_activity_looks[] = {
+    [ACT_IDLE]    = {offsetof(Options, c_border), false},
+    [ACT_DONE]    = {offsetof(Options, c_ok),     false},
+    [ACT_WORKING] = {offsetof(Options, c_match),  false}, // (its mark turns on the bar: draw_working_frames)
+    [ACT_ERROR]   = {offsetof(Options, c_error),  false},
+    [ACT_BLOCKED] = {offsetof(Options, c_warn),   true},
+};
+// working's mark as it turns, as Claude Code's own spinner
+static const char *const draw_working_frames[] = {"\u2722", "\u2733", "\u2736", "\u273B", "\u273D", "\u273B", "\u2736", "\u2733"};
+// clang-format on
+
+static const char *draw_activity_mark(s32 state)
+{
+    if (state == ACT_WORKING)
+    {
+        return draw_working_frames[activity_spin_frame() % (s32)array_count(draw_working_frames)];
+    }
+    return activity_state_mark(state);
+}
+
+static u32 draw_activity_color(s32 state)
+{
+    return *(const u32 *)((const u8 *)&app.opt + draw_activity_looks[state].color);
+}
+
+// A state's mark drawn inside other text (a tab's, in its pill): the last cell of columns [x, x + width) that holds
+// it takes the state's colour, readable on the cell's background
+static void draw_activity_recolor(s32 x, s32 row, s32 width, s32 state)
+{
+    const char *mark = draw_activity_mark(state);
+    for (s32 i = MIN(x + width, app.scr.cols) - 1; i >= x; i--)
+    {
+        ScreenCell *c = &app.scr.cur[(u64)row * (u64)app.scr.cols + (u64)i];
+        if (!strcmp(c->text, mark))
+        {
+            c->fg = draw_readable(draw_activity_color(state), c->bg);
+            c->attrs |= draw_activity_looks[state].bold ? GHOSTTY_STYLE_FLAG_BOLD : 0;
+            return;
+        }
+    }
+}
+
+// The other sessions with agents that need you, after the session's name, waiting ones first: each a badge tinted
+// with its state's colour, its name and mark (" work ? ", with how many when more than one: " api ✓2 "), where a click
+// goes; the columns they took. When the names don't fit in max, only the marks; past max even so, "+N" for the rest.
+// (Working ones elsewhere ask nothing of you: :sessions shows them.)
+static s32 draw_activity_sessions(s32 x, s32 row, s32 max, u32 fg, u32 bg)
+{
+    ActivitySession sessions[array_count(app.bar_sessions)];
+    s32 count = activity_sessions(sessions, (s32)array_count(sessions));
+    char badges[array_count(app.bar_sessions)][2][128]; // (with the name, and without)
+    s32 named_columns = 0;
+    for (s32 i = 0; i < count; i++)
+    {
+        const ActivitySession *session = &sessions[i];
+        char how_many[16] = "";
+        if (session->count > 1)
+        {
+            snprintf(how_many, sizeof how_many, "%d", session->count);
+        }
+        const char *mark = activity_state_mark(session->state);
+        snprintf(badges[i][0], sizeof badges[i][0], " %.*s %s%s ", text_cut(session->label, 20), session->label, mark,
+                 how_many);
+        snprintf(badges[i][1], sizeof badges[i][1], " %s%s ", mark, how_many);
+        named_columns += screen_text_columns(badges[i][0]) + 1;
+    }
+    s32 form = named_columns <= max ? 0 : 1;
+    s32 used = 0;
+    for (s32 i = 0; i < count; i++)
+    {
+        s32 width = screen_text_columns(badges[i][form]) + 1;
+        s32 room = i + 1 < count ? max - 4 : max; // (with more to come: room for "+N ")
+        if (used + width > room)
+        {
+            char rest[16];
+            snprintf(rest, sizeof rest, "+%d ", count - i);
+            used += screen_text(&app.scr, x + used, row, max - used, rest, fg, bg, 0);
+            break;
+        }
+        const ActivitySession *session = &sessions[i];
+        u32 color = draw_activity_color(session->state), badge = color_mix(bg, color, 0.22);
+        BarSession *drawn = &app.bar_sessions[app.bar_session_count++];
+        drawn->x = x + used;
+        drawn->w = screen_text(&app.scr, x + used, row, max - used, badges[i][form], draw_readable(color, badge), badge,
+                               draw_activity_looks[session->state].bold ? GHOSTTY_STYLE_FLAG_BOLD : 0);
+        used += drawn->w;
+        used += screen_text(&app.scr, x + used, row, max - used, " ", fg, bg, 0);
+        copy_text(drawn->session_id, sizeof drawn->session_id, session->session_id);
+        copy_text(drawn->block_id, sizeof drawn->block_id, session->block_id);
+    }
+    return used;
+}
+
+// the bar: the mode, the session, the other sessions' agents and the tabs at the left; the keys of a sequence so far,
+// NORMAL's line and rextty.opt.bar_right's text at the right
 static void draw_bar(void)
 {
     if (!app.opt.bar)
@@ -306,8 +405,14 @@ static void draw_bar(void)
     s32 x = screen_text(s, 0, row, s->cols, " ", mode_fg, bg, 0);
     x += draw_pill(s, x, row, s->cols - x, mode, mode_name_fg, mode_bg, bg, GHOSTTY_STYLE_FLAG_BOLD);
     char session[160];
-    snprintf(session, sizeof session, " %s  ", app.session_label);
+    snprintf(session, sizeof session, " %s ", app.session_label);
     x += screen_text(s, x, row, s->cols - x, session, session_fg, bg, GHOSTTY_STYLE_FLAG_BOLD);
+    app.bar_session_count = 0;
+    if (o->activity_marks)
+    { // (a third of the bar at most, 8 columns at least: the tabs keep the rest)
+        x += draw_activity_sessions(x, row, MAX(s->cols / 3 - x, 8), other_tab_fg, bg);
+    }
+    x += screen_text(s, x, row, s->cols - x, " ", session_fg, bg, 0);
 
     char keys[80] = "", where[48] = "";
     if (shown && status.keys[0])
@@ -330,24 +435,19 @@ static void draw_bar(void)
         char name[160], tab[220];
         char *title = o->tab_title_ref ? config_call_string(scratch.arena, o->tab_title_ref, w->id) : NULL;
         const char *wn = title ? title : tab_name(w, name, sizeof name);
-        s32 wl = 0; // (40 bytes at most, not half a character)
-        while (wn[wl] && wl < 40)
-        {
-            wl++;
-        }
-        while (wl > 0 && wn[wl] && ((u8)wn[wl] & 0xC0) == 0x80)
-        {
-            wl--;
-        }
+        s32 wl = text_cut(wn, 40);
         char minimized[24] = ""; // (its floating panes that are minimized: easy to forget otherwise)
         s32 minimized_count = view_tab_minimized_count(w->id);
         if (minimized_count)
         {
             snprintf(minimized, sizeof minimized, " " DRAW_ICON_MINIMIZED " %d", minimized_count);
         }
-        char marks[64];
-        snprintf(marks, sizeof marks, "%s%s%s%s", view_tab_zoomed(w->id) ? " " DRAW_ICON_ZOOMED : "", minimized,
-                 activity_tab_is_muted(w->id) ? " " DRAW_ICON_MUTED : "", tab_needs_attention(w->id) ? " ●" : "");
+        // what its agents do, the most urgent (activity_marks), in place of the ● of a tab that needs you
+        s32 state = o->activity_marks ? activity_tab_state(w->id) : ACT_IDLE;
+        const char *attention = state != ACT_IDLE ? draw_activity_mark(state) : tab_needs_attention(w->id) ? "●" : "";
+        char marks[80];
+        snprintf(marks, sizeof marks, "%s%s%s%s%s", view_tab_zoomed(w->id) ? " " DRAW_ICON_ZOOMED : "", minimized,
+                 activity_tab_is_muted(w->id) ? " " DRAW_ICON_MUTED : "", *attention ? " " : "", attention);
         // the focused tab a pill, the others its text on the bar with the number quieter
         bool active = !strcmp(w->id, app.active_tab);
         s32 used = 0;
@@ -365,6 +465,10 @@ static void draw_bar(void)
             used += screen_text(s, x + used, row, max - x - used, tab, other_tab_fg, bg, 0);
         }
         draw_tab_progress(app.bar_tab_count, w->id, x, row, used);
+        if (state != ACT_IDLE)
+        {
+            draw_activity_recolor(x, row, used, state); // (after the progress: readable on its fill)
+        }
         app.tab_x[app.bar_tab_count] = x;
         app.tab_w[app.bar_tab_count++] = used;
         x += used;
@@ -414,16 +518,41 @@ static const char *const draw_border_glyphs[2][16] = {
 // border of the other direction beside it. The focused pane's outline (its ring: the cells around it) is in the
 // active colour and keeps only its own lines, so it reads as a box: a straight line past a join, its corners
 // rounded (only an outline turns a corner: the thin table's two-arm glyphs are round).
-// (x, y) is one of the cells around the focused pane f, on layer z
+// A pane out of the focus whose agent waits for you, is done or failed (activity_marks) has its outline in that
+// state's colour, the same way: you see it beside the pane you're on. Where outlines meet, the most urgent one's is
+// drawn, and the focused pane's after them: two panes side by side share their one border, and the focused pane is
+// told apart by its cursor and the others' fading, while the one that needs you has nothing else.
+// (x, y) is one of the cells around pane f, on layer z
 static bool draw_on_ring(const Pane *f, s32 z, s32 x, s32 y)
 {
     return f && f->z == z && x >= f->x - 1 && x <= f->x + f->w && y >= f->y - 1 && y <= f->y + f->h;
+}
+
+// the state a pane's outline shows: one that asks something of you, out of the focus (ACT_IDLE: none)
+static s32 draw_outline_state(const Pane *p)
+{
+    const Activity *a = app.opt.activity_marks ? activity_get(p->block_id) : NULL;
+    s32 state = a ? activity_shown_state(a) : ACT_IDLE;
+    return activity_needs_you(state) && strcmp(p->block_id, app.focused) != 0 ? state : ACT_IDLE;
 }
 
 static void draw_dividers(s32 z)
 {
     Pane *f = pane_focused();
     bool thin = app.opt.pane_borders == BORDERS_THIN;
+    // the panes of this layer with an outline of their state (found once, not for each cell)
+    const Pane *outlined[16];
+    s32 outlined_state[16], outlined_count = 0;
+    for (s32 i = 0; i < app.pane_count && outlined_count < (s32)array_count(outlined); i++)
+    {
+        const Pane *p = app.panes[i];
+        s32 state = p->z == z && !p->in_other_tab ? draw_outline_state(p) : ACT_IDLE;
+        if (state != ACT_IDLE)
+        {
+            outlined[outlined_count] = p;
+            outlined_state[outlined_count++] = state;
+        }
+    }
     for (s32 i = 0; i < app.divider_count; i++)
     {
         const Divider *d = &app.divs[i];
@@ -445,17 +574,30 @@ static void draw_dividers(s32 z)
                 arms |= (draw_divider_kind(x, y - 1, z) == DIVIDER_VERTICAL ? 1 : 0) |
                         (draw_divider_kind(x, y + 1, z) == DIVIDER_VERTICAL ? 2 : 0);
             }
-            bool ring = draw_on_ring(f, z, x, y);
+            const Pane *ring = NULL;
+            u32 color = app.opt.c_border;
+            for (s32 j = 0, urgency = 0; j < outlined_count; j++)
+            {
+                if (activity_urgency(outlined_state[j]) > urgency && draw_on_ring(outlined[j], z, x, y))
+                {
+                    urgency = activity_urgency(outlined_state[j]);
+                    color = draw_activity_color(outlined_state[j]);
+                    ring = outlined[j];
+                }
+            }
+            if (!ring && draw_on_ring(f, z, x, y))
+            {
+                ring = f, color = app.opt.c_border_active;
+            }
             if (ring)
             { // (an arm stays where the outline goes on)
-                arms = (draw_on_ring(f, z, x, y - 1) && draw_divider_kind(x, y - 1, z) ? 1 : 0) |
-                       (draw_on_ring(f, z, x, y + 1) && draw_divider_kind(x, y + 1, z) ? 2 : 0) |
-                       (draw_on_ring(f, z, x - 1, y) && draw_divider_kind(x - 1, y, z) ? 4 : 0) |
-                       (draw_on_ring(f, z, x + 1, y) && draw_divider_kind(x + 1, y, z) ? 8 : 0);
+                arms = (draw_on_ring(ring, z, x, y - 1) && draw_divider_kind(x, y - 1, z) ? 1 : 0) |
+                       (draw_on_ring(ring, z, x, y + 1) && draw_divider_kind(x, y + 1, z) ? 2 : 0) |
+                       (draw_on_ring(ring, z, x - 1, y) && draw_divider_kind(x - 1, y, z) ? 4 : 0) |
+                       (draw_on_ring(ring, z, x + 1, y) && draw_divider_kind(x + 1, y, z) ? 8 : 0);
                 arms = arms ? arms : d->vertical ? 1 | 2 : 4 | 8; // (a one-cell piece: its own line)
             }
-            screen_put(&app.scr, x, y, draw_border_glyphs[thin][arms],
-                       ring ? app.opt.c_border_active : app.opt.c_border, COLOR_DEFAULT);
+            screen_put(&app.scr, x, y, draw_border_glyphs[thin][arms], color, COLOR_DEFAULT);
         }
     }
 }
@@ -488,6 +630,11 @@ static void draw_frame(const FloatLayer *f, s32 z)
     Pane *focus = pane_focused();
     bool active = focus && focus->z == z;
     u32 c = active ? app.opt.c_border_active : app.opt.c_border;
+    for (s32 i = 0; i < app.pane_count && !active; i++)
+    { // (its agent waits for you, is done or failed: the frame in that colour, as a tiled pane's outline)
+        s32 state = app.panes[i]->z == z ? draw_outline_state(app.panes[i]) : ACT_IDLE;
+        c = state != ACT_IDLE ? draw_activity_color(state) : c;
+    }
     Screen *s = &app.scr;
     for (s32 x = f->x + 1; x < f->x + f->w - 1; x++)
     {

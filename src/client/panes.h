@@ -11,6 +11,9 @@ static Pane *pane_focused(void);
 static Pane *pane_at(s32 x, s32 y);
 static s32 pane_float_at(s32 x, s32 y);
 static void pane_request_ticket(Pane *p);
+// a block.method request of a pane in any session, in b
+static void pane_block_method_payload(Buffer *b, const char *session_id, const char *block_id, const char *method,
+                                      const char *args_json);
 static void pane_block_method_with(const char *block_id, const char *method, const char *args_json, RexReply cb,
                                    const void *context, u64 context_size);
 // a block method of a pane in any session, waited for: its reply, or NULL with an error

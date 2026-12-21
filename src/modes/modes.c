@@ -38,6 +38,7 @@ static void mode_set(s32 mode)
     if (mode == MODE_TERMINAL)
     {
         normal_exit();
+        activity_seen(); // (an agent that ended while you were in NORMAL mode on its pane: seen now)
     }
     else
     {

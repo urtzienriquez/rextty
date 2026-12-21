@@ -47,6 +47,7 @@ static const Option options[] = {
     {"scrollbar",             OPTION_BOOL,     FIELD(scrollbar),                0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"minimum_contrast",      OPTION_NUMBER,   FIELD(minimum_contrast),         1,    21,     NULL,                   true,  OPTION_CHANGES_SCREEN},
     {"bar",                   OPTION_WORDS,    FIELD(bar),                      0,    0,      "off top bottom",       true,  OPTION_CHANGES_LAYOUT},
+    {"activity_marks",        OPTION_BOOL,     FIELD(activity_marks),           0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"bar_right",             OPTION_FUNCTION, FIELD(bar_right_ref),            0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"tab_title",             OPTION_FUNCTION, FIELD(tab_title_ref),            0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"tab_base_index",        OPTION_INTEGER,  FIELD(tab_base_index),           0,    9,      NULL,                   false, OPTION_CHANGES_SCREEN},
@@ -87,6 +88,7 @@ static void options_default(void)
     o->paste_protection = true;
     o->resize_overlay = true;
     o->scrollbar = true;
+    o->activity_marks = true;
     o->minimum_contrast = 1; // (off: Ghostty's default)
     o->bar = 0;
     o->title = true;
@@ -123,6 +125,7 @@ static void options_default_colors(Options *o)
     o->c_message = COLOR_HEX(0xe6e6e6);
     o->c_warn = COLOR_HEX(0xe0904a); // (orange: messages' own accent, c_border_active, is already gold)
     o->c_error = COLOR_HEX(0xe06c75);
+    o->c_ok = COLOR_HEX(0x98c379);
     o->c_select = COLOR_HEX(0x1f2127);
     o->c_match = COLOR_HEX(0x6fc6c5);
     o->c_search = COLOR_HEX(0x4a4430);

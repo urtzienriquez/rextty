@@ -2,6 +2,16 @@
 
 static const char *const state_names[] = {"idle", "done", "working", "error", "blocked"};
 
+// a terminal's shown state changed: the tabs and sessions in the bar, the panes' borders (activity_marks), the title,
+// :sessions
+static void activity_marks_changed(void)
+{
+    app.bar_dirty = true;
+    app.layout_dirty = true;
+    app_title_mark_dirty();
+    picker_refresh("sessions"); // (an open :sessions shows each session's agents)
+}
+
 static s32 activity_state_of(const char *s)
 {
     for (s32 i = 0; i < (s32)array_count(state_names); i++)
@@ -73,12 +83,15 @@ static bool activity_any_muted(void)
     return false;
 }
 
-// the tab a block is in, from a session's view: the window whose layers hold it ("" if none)
-static const char *activity_window_in(const Json *view, const char *block_id)
+// the tab a block is in, from a session's view: the window whose layers hold it ("" if none); *position (if not NULL):
+// that tab's place, 1 for the first (0 if none)
+static const char *activity_window_in(const Json *view, const char *block_id, s32 *position)
 {
     const Json *tabs = json_get(view, "windows");
+    s32 tab_position = 0;
     for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
     {
+        tab_position++;
         const Json *layers = json_get(w, "layers");
         for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
         {
@@ -87,10 +100,18 @@ static const char *activity_window_in(const Json *view, const char *block_id)
             {
                 if (!strcmp(json_get_str(b, "block_id", ""), block_id))
                 {
+                    if (position)
+                    {
+                        *position = tab_position;
+                    }
                     return json_get_str(w, "window_id", "");
                 }
             }
         }
+    }
+    if (position)
+    {
+        *position = 0;
     }
     return "";
 }
@@ -115,7 +136,7 @@ static bool activity_is_muted(const char *block_id)
         char window_id[96];
         if (!strcmp(a->session_id, app.session_id))
         {
-            copy_text(window_id, sizeof window_id, activity_window_in(app.view, block_id));
+            copy_text(window_id, sizeof window_id, activity_window_in(app.view, block_id, NULL));
         }
         else
         {
@@ -126,7 +147,7 @@ static bool activity_is_muted(const char *block_id)
             Json *view = rex_call_sync(&app.rex, "session.view", (char *)request.p, 1000);
             buffer_free(&request);
             clear_error(); // (no view: not muted, as before)
-            copy_text(window_id, sizeof window_id, activity_window_in(view, block_id));
+            copy_text(window_id, sizeof window_id, activity_window_in(view, block_id, NULL));
             json_free(view);
         }
         if (!(a = activity_find(block_id, false))) // (events handled while waiting can grow the list)
@@ -150,7 +171,7 @@ static s32 command_tabmute(Args *a)
     mark->muted = !mark->muted;
     for (s32 i = 0; mark->muted && i < app.activity_count; i++)
     { // (what it rang already goes quiet too)
-        if (!strcmp(activity_window_in(app.view, app.activities[i].block_id), app.active_tab))
+        if (!strcmp(activity_window_in(app.view, app.activities[i].block_id, NULL), app.active_tab))
         {
             app.activities[i].bell = app.activities[i].attention = false;
         }
@@ -206,6 +227,19 @@ static const char *activity_state_word(const char *block_id)
 static const Activity *activity_get(const char *block_id)
 {
     return activity_find(block_id, false);
+}
+
+static const char *activity_who(const Activity *a)
+{
+    const char *who = a->record_count && a->rec[0].app[0] ? a->rec[0].app : a->program;
+    for (s32 i = 0; i < a->record_count; i++)
+    {
+        if (a->rec[i].state == a->state && a->rec[i].app[0])
+        {
+            who = a->rec[i].app;
+        }
+    }
+    return who;
 }
 
 static void activity_fold(Activity *a)
@@ -287,14 +321,7 @@ static void activity_mark(Activity *a, const char *word, const char *detail_in)
     {
         return;
     }
-    const char *who = a->rec[0].app[0] ? a->rec[0].app : a->program[0] ? a->program : "a program";
-    for (s32 i = 0; i < a->record_count; i++)
-    {
-        if (a->rec[i].state == a->state && a->rec[i].app[0])
-        {
-            who = a->rec[i].app;
-        }
-    }
+    const char *who = *activity_who(a) ? activity_who(a) : "a program";
     snprintf(title, sizeof title, "%s · %s", who, word);
     notify(a->state == ACT_ERROR || a->state == ACT_BLOCKED, "%s in %s%s%s", title, where,
            detail && *detail ? ": " : "", detail ? detail : "");
@@ -392,7 +419,7 @@ static const Activity *activity_tab_progress_of(const char *window_id)
     for (s32 i = 0; i < app.activity_count; i++)
     {
         const Activity *a = &app.activities[i];
-        if (a->progress_state != PROGRESS_NONE && !strcmp(activity_window_in(app.view, a->block_id), window_id))
+        if (a->progress_state != PROGRESS_NONE && !strcmp(activity_window_in(app.view, a->block_id, NULL), window_id))
         {
             return a; // (the first: a tab has one program that reports, as a rule)
         }
@@ -431,8 +458,32 @@ static void activity_tab_progress(const char *window_id, char *out, u64 size)
     }
 }
 
+#define ACTIVITY_SPIN_MS 250.0 // (a working mark turns 4 times a second: it says alive without drawing the eye)
+
+static s32 activity_spin; // the working marks' turn, while one is shown
+
+static s32 activity_spin_frame(void)
+{
+    return activity_spin;
+}
+
 static void activity_tick(f64 now, f64 *wake)
 {
+    bool spinning = false;
+    for (s32 i = 0; i < app.activity_count && app.opt.activity_marks && app.opt.bar && !spinning; i++)
+    {
+        spinning = activity_shown_state(&app.activities[i]) == ACT_WORKING;
+    }
+    if (spinning)
+    {
+        s32 frame = (s32)(now / ACTIVITY_SPIN_MS);
+        if (frame != activity_spin)
+        {
+            activity_spin = frame;
+            app.bar_dirty = true;
+        }
+        *wake = MIN(*wake, (frame + 1) * ACTIVITY_SPIN_MS);
+    }
     for (s32 i = 0; i < app.activity_count; i++)
     {
         Activity *a = &app.activities[i];
@@ -450,6 +501,33 @@ static void activity_tick(f64 now, f64 *wake)
             *wake = MIN(*wake, a->progress_at + PROGRESS_STALE_MS);
         }
     }
+}
+
+// a record as Rex gives it (program_status_changed's, program_status's): it replaces the one of its id
+static void activity_set_record(Activity *a, const char *id, const Json *record)
+{
+    s32 i = 0;
+    while (i < a->record_count && strcmp(a->rec[i].id, id) != 0)
+    {
+        i++;
+    }
+    if (i == a->record_count)
+    {
+        if (a->record_count == (s32)array_count(a->rec))
+        {
+            i = a->record_count - 1; // (full: the last goes)
+        }
+        else
+        {
+            a->record_count++;
+        }
+    }
+    ActivityRecord *rec = &a->rec[i];
+    copy_text(rec->id, sizeof rec->id, id);
+    rec->state = activity_state_of(json_get_str(record, "state", "idle"));
+    copy_text(rec->app, sizeof rec->app, json_get_str(record, "effective_app", json_get_str(record, "app", "")));
+    copy_text(rec->msg, sizeof rec->msg, json_get_str(record, "msg", ""));
+    copy_text(rec->kind, sizeof rec->kind, json_get_str(record, "kind", ""));
 }
 
 static void activity_event(const char *session_id, const char *block_id, const char *name, const Json *pl)
@@ -489,6 +567,13 @@ static void activity_event(const char *session_id, const char *block_id, const c
             a->progress_state = PROGRESS_NONE; // (its program is gone: so is what it reported)
             activity_progress_changed();
         }
+        if (a->state != ACT_IDLE || a->unseen)
+        { // (what its programs said ended with them)
+            a->record_count = 0;
+            a->state = ACT_IDLE;
+            a->unseen = false;
+            activity_marks_changed();
+        }
         a->exited = true;
         a->exit_code = (s32)json_get_int(pl, "exit_code", 0, INT32_MIN, INT32_MAX);
         args.exit_code = a->exit_code, args.has_exit_code = true;
@@ -521,51 +606,57 @@ static void activity_event(const char *session_id, const char *block_id, const c
     {
         return;
     }
-    const char *id = json_get_str(pl, "id", "");
-    s32 i = 0;
-    while (i < a->record_count && strcmp(a->rec[i].id, id) != 0)
-    {
-        i++;
-    }
     s32 before = a->state;
     if (removed)
-    {
-        if (i < a->record_count)
+    { // (the records' ids: a shell back at its prompt takes its program's, Rex's "reason": "prompt")
+        const Json *ids = json_get(pl, "ids");
+        for (const Json *id = ids ? ids->child : NULL; id; id = id->next)
         {
-            a->rec[i] = a->rec[--a->record_count];
+            for (s32 i = 0; i < a->record_count; i++)
+            {
+                if (id->type == J_STR && !strcmp(a->rec[i].id, id->s))
+                {
+                    a->rec[i] = a->rec[--a->record_count];
+                    break;
+                }
+            }
         }
     }
     else
     {
-        if (i == a->record_count)
-        {
-            if (a->record_count == (s32)array_count(a->rec))
-            {
-                i = a->record_count - 1; // (full: the last goes)
-            }
-            else
-            {
-                a->record_count++;
-            }
-        }
-        const Json *r = json_get(pl, "record");
-        ActivityRecord *rec = &a->rec[i];
-        copy_text(rec->id, sizeof rec->id, id);
-        rec->state = activity_state_of(json_get_str(r, "state", "idle"));
-        copy_text(rec->app, sizeof rec->app, json_get_str(r, "effective_app", json_get_str(r, "app", "")));
-        copy_text(rec->msg, sizeof rec->msg, json_get_str(r, "msg", ""));
-        copy_text(rec->kind, sizeof rec->kind, json_get_str(r, "kind", ""));
+        activity_set_record(a, json_get_str(pl, "id", ""), json_get(pl, "record"));
     }
     activity_fold(a);
-    if (a->state == before)
+    // a program that says it is done (or failed) again ended again, though nothing changed in between (Rex keeps a
+    // record until its shell's next prompt): its pane is not seen since
+    bool ended_again = a->state == before && !removed && (a->state == ACT_DONE || a->state == ACT_ERROR) &&
+                       !a->unseen && !activity_is_seen(block_id);
+    if (a->state == before && !ended_again)
     {
         return;
     }
     a->at = time_now_ms();
-    app_title_mark_dirty();
-    if (visible || removed || activity_is_muted(block_id))
+    a->unseen = false;
+    activity_marks_changed();
+    if (a->state != ACT_IDLE && !a->tab_position && strcmp(a->session_id, app.session_id) != 0)
+    {
+        activity_session_changed(a->session_id); // (where it is, for the bar)
+    }
+    if (removed)
     {
         return;
+    }
+    bool muted = activity_is_muted(block_id);
+    if (!(a = activity_find(block_id, false))) // (activity_is_muted may wait on the server: the list can grow)
+    {
+        return;
+    }
+    // done or failed where you don't see it: its marks stay until you do (activity_is_seen; being shown isn't enough:
+    // in NORMAL mode, on this pane or another, its end is easy to miss)
+    a->unseen = (a->state == ACT_DONE || a->state == ACT_ERROR) && !muted && !activity_is_seen(block_id);
+    if (visible || muted || ended_again)
+    {
+        return; // (again: the mark, not another notification)
     }
     const char *msg = a->record_count ? a->rec[0].msg : "", *kind = "";
     for (s32 k = 0; k < a->record_count; k++)
@@ -611,6 +702,11 @@ static void activity_seen(void)
             a->bell = a->attention = false;
             changed = true;
         }
+        if (a->unseen && activity_is_seen(a->block_id))
+        {
+            a->unseen = false;
+            activity_marks_changed();
+        }
     }
     if (changed)
     {
@@ -648,8 +744,14 @@ static void activity_forget_closed(const Json *view)
         else if (view_has_block(view, a->block_id))
         {
             a->window_id[0] = 0;
+            activity_window_in(view, a->block_id, &a->tab_position);
+            copy_text(a->session_label, sizeof a->session_label, json_get_str(view, "label", ""));
             app.activities[k++] = *a;
         }
+    }
+    if (app.activity_count != k)
+    {
+        activity_marks_changed();
     }
     app.activity_count = k;
     k = 0;
@@ -668,6 +770,330 @@ static void activity_forget_closed(const Json *view)
         }
     }
     app.tab_mark_count = k;
+}
+
+static s32 activity_shown_state(const Activity *a)
+{
+    switch (a->state)
+    {
+        case ACT_WORKING:
+        case ACT_BLOCKED:
+            return a->state;
+        case ACT_DONE:
+        case ACT_ERROR:
+            return a->unseen ? a->state : ACT_IDLE;
+        case ACT_IDLE:
+            break;
+    }
+    return ACT_IDLE;
+}
+
+// You see what a pane's agent says: it has the focus in TERMINAL mode. In NORMAL mode the view stays where you
+// put it (scrolled back, reading, searching), so an agent that ends there is not seen, even in the focused pane.
+static bool activity_is_seen(const char *block_id)
+{
+    return app.mode == MODE_TERMINAL && !strcmp(block_id, app.focused);
+}
+
+static bool activity_needs_you(s32 state)
+{
+    return state == ACT_BLOCKED || state == ACT_DONE || state == ACT_ERROR;
+}
+
+static const char *activity_state_mark(s32 state)
+{
+    // clang-format off
+    static const char *const marks[] = {
+        [ACT_IDLE] = "", [ACT_DONE] = "\u2713", [ACT_WORKING] = "\u273B", [ACT_ERROR] = "\u2717", [ACT_BLOCKED] = "?",
+    }; // ✓ ✻ ✗
+    // clang-format on
+    return marks[state];
+}
+
+static void activity_session_marks(const char *session_id, char *out, u64 size)
+{
+    static const s32 order[] = {ACT_BLOCKED, ACT_ERROR, ACT_DONE, ACT_WORKING};
+    out[0] = 0;
+    u64 used = 0;
+    for (u64 k = 0; k < array_count(order); k++)
+    {
+        s32 count = 0;
+        for (s32 i = 0; i < app.activity_count; i++)
+        {
+            const Activity *a = &app.activities[i];
+            count += !strcmp(a->session_id, session_id) && activity_shown_state(a) == order[k];
+        }
+        if (count && used < size)
+        {
+            used += (u64)snprintf(out + used, size - used, "%s%s %d", used ? "  " : "", activity_state_mark(order[k]),
+                                  count);
+        }
+    }
+}
+
+static s32 activity_urgency(s32 state)
+{
+    // clang-format off
+    static const s32 urgency[] = {[ACT_IDLE] = 0, [ACT_WORKING] = 1, [ACT_DONE] = 2, [ACT_ERROR] = 2, [ACT_BLOCKED] = 3};
+    // clang-format on
+    return urgency[state];
+}
+
+static s32 activity_tab_state(const char *window_id)
+{
+    s32 state = ACT_IDLE;
+    const Json *tabs = json_get(app.view, "windows");
+    for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
+    {
+        if (strcmp(json_get_str(w, "window_id", ""), window_id) != 0)
+        {
+            continue;
+        }
+        const Json *layers = json_get(w, "layers");
+        for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+        {
+            const Json *blocks = json_get(l, "blocks");
+            for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+            {
+                const Activity *a = activity_get(json_get_str(b, "block_id", ""));
+                s32 shown = a ? activity_shown_state(a) : ACT_IDLE;
+                if (activity_urgency(shown) > activity_urgency(state))
+                {
+                    state = shown;
+                }
+            }
+        }
+    }
+    return state;
+}
+
+static s32 activity_compare_sessions(const void *x, const void *y)
+{
+    const ActivitySession *a = x, *b = y;
+    if (activity_urgency(a->state) != activity_urgency(b->state))
+    {
+        return activity_urgency(b->state) - activity_urgency(a->state); // (in a short bar, the waiting ones stay)
+    }
+    return strcmp(a->label, b->label);
+}
+
+static s32 activity_sessions(ActivitySession *out, s32 max)
+{
+    s32 count = 0;
+    for (s32 i = 0; i < app.activity_count; i++)
+    {
+        const Activity *a = &app.activities[i];
+        s32 shown = activity_shown_state(a);
+        if (!activity_needs_you(shown) || !a->session_id[0] || !a->session_label[0] ||
+            !strcmp(a->session_id, app.session_id))
+        {
+            continue; // (a session not named yet is asked for: it shows once its view comes)
+        }
+        ActivitySession *session = NULL;
+        for (s32 k = 0; k < count && !session; k++)
+        {
+            session = !strcmp(out[k].session_id, a->session_id) ? &out[k] : NULL;
+        }
+        if (!session)
+        {
+            if (count == max)
+            {
+                continue;
+            }
+            session = &out[count++];
+            *session = (ActivitySession){0};
+            copy_text(session->session_id, sizeof session->session_id, a->session_id);
+            copy_text(session->label, sizeof session->label, a->session_label);
+        }
+        if (activity_urgency(shown) > activity_urgency(session->state))
+        {
+            session->state = shown, session->count = 0;
+        }
+        if (activity_urgency(shown) == activity_urgency(session->state))
+        {
+            if (!session->count++)
+            {
+                copy_text(session->block_id, sizeof session->block_id, a->block_id);
+            }
+        }
+    }
+    qsort(out, (u64)count, sizeof *out, activity_compare_sessions);
+    return count;
+}
+
+// a terminal in the order ]a goes through them: the same from wherever it starts (were the session shown first, the
+// order would change with each switch, and ]a go back and forth between two sessions)
+typedef struct
+{
+    const Activity *activity;
+    s32 urgency;
+    s32 tab_position;
+} ActivityStop;
+
+static s32 activity_compare_stops(const void *x, const void *y)
+{
+    const ActivityStop *a = x, *b = y;
+    if (a->urgency != b->urgency)
+    {
+        return b->urgency - a->urgency;
+    }
+    s32 by_session = strcmp(a->activity->session_label, b->activity->session_label);
+    if (by_session)
+    {
+        return by_session;
+    }
+    if (a->tab_position != b->tab_position)
+    {
+        return a->tab_position - b->tab_position;
+    }
+    return strcmp(a->activity->block_id, b->activity->block_id);
+}
+
+// the focus to the terminal step places from the focused one in ]a's order, among those that need you (from outside it:
+// the first, or the last)
+static s32 activity_step(s32 step)
+{
+    ArenaTemp scratch = scratch_begin(NULL);
+    ActivityStop *stops = arena_push_array(scratch.arena, ActivityStop, app.activity_count);
+    s32 count = 0, working = 0;
+    for (s32 i = 0; i < app.activity_count; i++)
+    {
+        const Activity *a = &app.activities[i];
+        s32 shown = activity_shown_state(a);
+        working += shown == ACT_WORKING;
+        if (!activity_needs_you(shown) || !a->session_id[0])
+        {
+            continue;
+        }
+        ActivityStop *stop = &stops[count++];
+        stop->activity = a;
+        stop->urgency = activity_urgency(shown);
+        stop->tab_position = a->tab_position;
+        if (!strcmp(a->session_id, app.session_id))
+        {
+            activity_window_in(app.view, a->block_id, &stop->tab_position); // (as it is now)
+        }
+    }
+    if (!count)
+    {
+        scratch_end(scratch);
+        if (working)
+        {
+            notify(false, "no agent needs you (%d working: :activity lists them)", working);
+        }
+        else
+        {
+            notify(false, "no agent needs you");
+        }
+        return 0;
+    }
+    qsort(stops, (u64)count, sizeof *stops, activity_compare_stops);
+    s32 here = -1;
+    for (s32 i = 0; i < count && here < 0; i++)
+    {
+        here = !strcmp(stops[i].activity->block_id, app.focused) ? i : -1;
+    }
+    s32 next = here < 0 ? (step > 0 ? 0 : count - 1) : ((here + step) % count + count) % count;
+    char session_id[96], block_id[96]; // (copies: the scratch goes before the switch)
+    copy_text(session_id, sizeof session_id, stops[next].activity->session_id);
+    copy_text(block_id, sizeof block_id, stops[next].activity->block_id);
+    scratch_end(scratch);
+    navigation_defer_switch(session_id, block_id);
+    return 0;
+}
+
+static s32 command_activitynext(Args *a)
+{
+    return activity_step(1);
+}
+
+static s32 command_activityprevious(Args *a)
+{
+    return activity_step(-1);
+}
+
+// what a pane's programs last reported, asked for by activity_fetch: where the pane was, then
+typedef struct
+{
+    char block_id[96];
+    char session_id[96];
+    char session_label[64];
+    s32 tab_position;
+} ActivityAsked;
+
+static void activity_on_status(void *context, const Json *payload, const Json *error)
+{
+    const ActivityAsked *asked = context;
+    const Json *records = json_get(payload, "records");
+    if (error || !records || !records->child)
+    {
+        return; // (no record: nothing to show; a pane without an Activity still asks for its program when shown)
+    }
+    Activity *a = activity_find(asked->block_id, true);
+    copy_text(a->session_id, sizeof a->session_id, asked->session_id);
+    copy_text(a->session_label, sizeof a->session_label, asked->session_label);
+    a->tab_position = asked->tab_position;
+    s32 before = a->state;
+    a->record_count = 0;
+    for (const Json *record = records->child; record; record = record->next)
+    {
+        activity_set_record(a, json_get_str(record, "id", ""), record);
+    }
+    activity_fold(a); // (no note or mark: what happened before rextty attached is not known)
+    if (a->state != before)
+    {
+        a->at = time_now_ms();
+        activity_marks_changed();
+    }
+}
+
+static void activity_fetch(void)
+{
+    ArenaTemp scratch = scratch_begin(NULL);
+    PaneInfo *panes;
+    s32 count = target_pane_list(scratch.arena, true, &panes);
+    clear_error(); // (no list: the marks come as the programs report)
+    for (s32 i = 0; i < count; i++)
+    {
+        ActivityAsked asked = {0};
+        copy_text(asked.block_id, sizeof asked.block_id, panes[i].block_id);
+        copy_text(asked.session_id, sizeof asked.session_id, panes[i].session_id);
+        copy_text(asked.session_label, sizeof asked.session_label, panes[i].session_name);
+        asked.tab_position = panes[i].tab_index - app.opt.tab_base_index + 1;
+        Buffer request = {.arena = scratch.arena};
+        pane_block_method_payload(&request, asked.session_id, asked.block_id, "program_status", "{}");
+        rex_call_with(&app.rex, "block.method", (char *)request.p, activity_on_status, NULL, &asked, sizeof asked);
+    }
+    scratch_end(scratch);
+}
+
+static void activity_on_session_view(void *context, const Json *view, const Json *error)
+{
+    if (!error && view && strcmp(json_get_str(view, "session_id", ""), app.session_id) != 0)
+    { // (the shown session's own view is app.view, kept by view_apply)
+        activity_forget_closed(view);
+        activity_marks_changed();
+    }
+}
+
+static void activity_session_changed(const char *session_id)
+{
+    bool shown = false; // (only a session whose panes the bar shows is worth asking)
+    for (s32 i = 0; i < app.activity_count && !shown; i++)
+    {
+        const Activity *a = &app.activities[i];
+        shown = !strcmp(a->session_id, session_id) && (a->state != ACT_IDLE || a->unseen);
+    }
+    if (!shown || !strcmp(session_id, app.session_id))
+    {
+        return;
+    }
+    Buffer request = {0};
+    buffer_append_text(&request, "{\"session_id\":");
+    json_quote_str(&request, session_id);
+    buffer_append_byte(&request, '}');
+    rex_call(&app.rex, "session.view", (char *)request.p, activity_on_session_view, NULL);
+    buffer_free(&request);
 }
 
 static s32 activity_attention(void)
@@ -744,15 +1170,11 @@ static s32 command_activity(Args *a)
                 sess = s[k].label;
             }
         }
-        const char *who = x->program[0] ? x->program : "", *msg = "", *kind = "";
+        const char *who = activity_who(x), *msg = "", *kind = "";
         for (s32 k = 0; k < x->record_count; k++)
         {
             if (x->rec[k].state == x->state)
             {
-                if (x->rec[k].app[0])
-                {
-                    who = x->rec[k].app;
-                }
                 msg = x->rec[k].msg, kind = x->rec[k].kind;
             }
         }

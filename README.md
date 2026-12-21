@@ -417,7 +417,16 @@ an image pasted with ctrl+shift+v (a screenshot) is kept in `~/.cache/rextty/pas
 path typed: how a screenshot reaches Claude Code.
 
 When an agent waits, its mark and `:activity` say why: "needs permission", "has a question"
-or "needs a sign-in" (OSC 7501's kind). `:panes` lists every pane of every session, as Neovim's
+or "needs a sign-in" (OSC 7501's kind). What agents do shows where they are: `✻` works (it
+turns while it does), `?` waits for you, `✓` is done and `✗` failed until you are on its pane in TERMINAL mode (in NORMAL mode, even on that
+pane, the mark stays: you may be scrolled back, reading).
+A tab carries its most urgent agent's mark (`2 docs ?`), and a pane out of the focus that waits
+or finished has its outline in that colour. Another session shows only when an agent there needs
+you, as a tinted badge after the session's name (`default  work ?`, a click goes there);
+`:sessions` lists each session's agents, working ones too. `]a` and `[a` go to the next and
+previous agent that needs you in every session, the waiting ones first, and `<C-o>` comes back: you can stay
+in NORMAL mode and still see, and answer, what needs you (`rextty.opt.activity_marks = false`
+leaves only the tab's ●). `:panes` lists every pane of every session, as Neovim's
 `:ls`: its id, marks (`%` focused, `#` the one before, `a` shown, `h` hidden, `R` running, `F`
 finished, `>` at its prompt), where it is, its program and state: type `claude` or `blocked` and
 enter goes there. A pane is named as `rex` names it, so one name works in rextty, in Lua and in a
@@ -562,6 +571,7 @@ r.opt.pane_dim_unfocused = 0.25    -- fade the panes without the focus, text and
 r.opt.minimum_contrast = 4.5       -- text too faint for its background made readable (default: 1, as the program set it)
 r.opt.notify_command_seconds = 30  -- notify when a command that ran 30 s ends out of sight (default: false)
 r.opt.bar = "bottom"               -- or "top"; false: no bar (the default)
+r.opt.activity_marks = false       -- no agents' marks on tabs, sessions and outlines (default: shown)
 r.opt.shell = "/usr/bin/fish"      -- for new shells (default: your login shell)
 r.opt.scroll_enters_normal = false -- the wheel just scrolls (default: it goes to NORMAL mode)
 r.opt.yank_highlight_ms = false    -- a yank's text not lit (default: lit for 150 ms, as vim.hl.on_yank)

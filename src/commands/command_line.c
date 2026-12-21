@@ -294,6 +294,8 @@ static const Command commands[] = {
     {"servers",         command_servers,         NULL,                                 "this machine's Rex server and those of `rex hosts`, to attach to one"},
     {"normalcommands",  command_normalcommands,  NULL,                                 "what NORMAL mode's text keys can do"},
     {"activity",        command_activity,        NULL,                                 "what programs are doing, in every session"},
+    {"activitynext",    command_activitynext,    NULL,                                 "go to the next agent that needs you, in every session"},
+    {"activityprevious", command_activityprevious, NULL,                               "go to the previous agent that needs you, in every session"},
     {"resumes",         command_resumes,         NULL,                                 "what Rex would start again here after a restart"},
     {"themes",          command_themes,          NULL,                                 "the themes, each shown as you move to it (enter keeps it)"},
     {"panes",           command_panes,           NULL,                                 "every pane of every session, with its id and marks, to go to one (as :ls)"},

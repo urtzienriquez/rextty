@@ -74,6 +74,11 @@ THE SCREEN
         NORMAL's line at the right (|mode-bar|). false gives every cell to
         the panes.
 
+'activity_marks'        boolean (default true)                   *'activity_marks'*
+        What agents do, on the tabs, beside the session's name and on the
+        panes' outlines (|activity-marks|). false: only the ● of a tab
+        that needs you.
+
 'bar_right'             function (default none)                       *'bar_right'*
         Text of your own at the bar's right end, asked for each time the bar
         is drawn: >

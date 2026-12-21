@@ -108,6 +108,8 @@ static const struct
     {N, "L f f", "sessions", "sessions"},
     {N, "L f k", "keys", "keys"},
     {N, "L f a", "activity", "activity of every terminal"},
+    {N, "] a", "activitynext", "next agent that needs you"},
+    {N, "[ a", "activityprevious", "previous agent that needs you"},
     {N, "L f r", "resumes", "what Program Resume brings back"},
     {N, "L s n", "sessionnew", "new session"},
     {N, "L s s", "sessionsave", "save the session (to restore any time)"},

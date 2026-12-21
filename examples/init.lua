@@ -22,6 +22,7 @@ r.opt.paste_protection = true       -- ask before pasting lines into a program t
 r.opt.resize_overlay = true         -- each pane's size in its middle while resizing
 r.opt.minimum_contrast = 1          -- the least contrast of text (WCAG: 1 any, 4.5 easy to read; needs a theme)
 r.opt.bar = false                   -- false (all space for panes), "top" or "bottom" (in a window: "top")
+r.opt.activity_marks = true         -- agents on tabs, sessions and outlines: ✻ working, ? waiting, ✓ done until focused
 r.opt.shell = nil                   -- the shell for new panes, e.g. "/usr/bin/fish" (nil: your login shell)
 r.opt.shell_integration = true      -- new bash shells get rextty's prompt marks (clean resizes)
 r.opt.minibuffer_lines = 10         -- choices the minibuffer shows at once (1-50)

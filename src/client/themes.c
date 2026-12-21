@@ -125,6 +125,7 @@ static void theme_ui_colors(Options *o, const Theme *t)
     o->c_mode_text = theme_color(t->foreground);
     o->c_warn = theme_color(t->palette[3]);
     o->c_error = theme_color(t->palette[1]);
+    o->c_ok = theme_color(t->palette[2]);
     o->c_select = theme_color(theme_mix(bar, t->foreground, luma < 0.5 ? 0.07 : 0.12)); // (dark: a quieter lift)
     o->c_match = theme_color(t->palette[4]);
     o->c_search = theme_color(theme_mix(t->palette[3], t->background, 0.65));
@@ -217,6 +218,7 @@ static const struct
     {"message",        offsetof(Options, c_message)},
     {"warn",           offsetof(Options, c_warn)},
     {"error",          offsetof(Options, c_error)},
+    {"ok",             offsetof(Options, c_ok)},
     {"select",         offsetof(Options, c_select)},
     {"match",          offsetof(Options, c_match)},
     {"search",         offsetof(Options, c_search)},

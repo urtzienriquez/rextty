@@ -120,6 +120,30 @@ A bell (BEL) from a pane out of sight marks it the same way, and a desktop
 notification a program sends (OSC 9 or OSC 777) shows as a message and a
 desktop notification. Marks go when you see the pane. A command that ran
 longer than |'notify_command_seconds'| notifies too when it ends out of sight.
+                                                             *activity-marks*
+What agents do shows where they are (|'activity_marks'|):
+  ✻ works (the `match` colour; on the bar it turns while it works, so a
+    still one has stopped saying),
+  ? waits for you (`warn`),
+  ✓ is done, ✗ failed (`ok`, `error`), until you are on its pane in
+    TERMINAL mode: shown isn't seen. In NORMAL mode the view stays where
+    you put it, so an agent that ends there keeps its mark, on another
+    pane or on the one you're on; `i` on it clears it.
+A tab shows the most urgent of its panes' (`2 docs ?`), in place of ●. A
+pane out of the focus that waits, is done or failed has its outline (a
+float: its frame) in that colour, beside the pane you're on.
+
+Another session shows only when an agent there needs you (waits, is done
+or failed): a badge tinted with that colour after the session's name, with
+how many when more than one: `default  work ?  api ✓2`; a click goes there.
+An agent at work elsewhere asks nothing of you: |:sessions| shows each
+session's agents (`api   ✓ 2  ✻ 1`).
+                                                                 *]a* *[a*
+]a and [a go to the next and previous agent that needs you, in every
+session: the ones that wait for you first, then done and failed, by
+session and tab (|:activitynext|); working ones are skipped. Each focus
+change is a jump, so <C-o> brings you back: see `?`, `]a`, answer, <C-o>.
+|:activity| lists them all, working ones too.
                                                                   *progress*
 A program that reports how far it is (OSC 9;4: systemd, winget, some build
 tools) fills its tab in the bar with the accent's colour from the left, as

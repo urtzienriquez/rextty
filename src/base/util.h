@@ -41,6 +41,8 @@ static f64 time_now_ms(void);
 static bool random_fill(void *p, u64 n);
 static bool text_list_has(const char *list, const char *word);
 static void copy_text(char *dst, u64 n, const char *src);
+// the length of text cut to at most max bytes, not in the middle of a character ("%.*s")
+static s32 text_cut(const char *text, s32 max);
 static void text_append(char *out, u64 size, u64 *used, const char *separator, const char *word);
 static s32 utf8_encode(u32 cp, char *out);
 static s32 utf8_len(u8 c);

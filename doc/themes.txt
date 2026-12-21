@@ -72,6 +72,7 @@ palette number or `"default"`:
   `border`                 the borders between panes
   `border_active`          the focused pane's border
   `message` `warn` `error` messages, warnings and errors (|messages|)
+  `ok`                     an agent done (|activity-marks|)
   `select` `match`         the minibuffer's chosen line, the letters matched
   `search` `search_current`  NORMAL's search: every match, the current one
   `mode_text`              the mode's name in the bar

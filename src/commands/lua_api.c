@@ -774,6 +774,7 @@ static void lua_api_push_pane(lua_State *l, const PaneInfo *info)
     char panetype[64]; // (a pane not shown: its program's name, as it would be shown)
     panetype_of(p, panetype, sizeof panetype);
     lua_pushstring(l, p ? panetype : program), lua_setfield(l, -2, "panetype");
+    lua_pushstring(l, activity_state_word(info->block_id)), lua_setfield(l, -2, "status");
     lua_pushboolean(l, !strcmp(info->block_id, app.focused)), lua_setfield(l, -2, "focused");
     bool shown = view_block_visible(info->block_id);
     lua_pushboolean(l, shown), lua_setfield(l, -2, "shown");

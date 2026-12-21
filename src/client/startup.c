@@ -105,6 +105,7 @@ static s32 app_attach(const char *name, s32 depth)
     json_free(r);
     rex_call(&app.rex, "client.set_label", "{\"label\":\"rextty\"}", NULL, NULL); // (rex do -C rextty ...)
     keymap_fetch();
+    activity_fetch();
     return 0;
 }
 

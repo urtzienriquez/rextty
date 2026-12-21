@@ -285,7 +285,7 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
 Named object first, then what they set, with the unit where there is one:
 `tab_base_index`, `pane_resize_step`, `pane_borders`, `pane_dim_unfocused`,
 `undo_seconds`, `clue_delay_ms`, `minibuffer_lines`, `scroll_enters_normal`,
-`yank_enters_terminal`, `yank_highlight_ms`, `bar`, `bar_right`, `tab_title`, `notify_desktop`,
+`yank_enters_terminal`, `yank_highlight_ms`, `bar`, `activity_marks`, `bar_right`, `tab_title`, `notify_desktop`,
 `notify_command_seconds`, `remote_control`, `shell`, `shell_integration`, `start_mode`, `leader`, `mouse`,
 `mouse_hide_while_typing`, `paste_protection`, `resize_overlay`, `scrollbar`, `minimum_contrast`, `title`,
 `confirm_kill`, `theme`, `font_family`, `font_size`, `font_features`.

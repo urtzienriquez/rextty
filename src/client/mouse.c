@@ -312,6 +312,14 @@ static void mouse_handle(const Mouse *m)
                     command_run(cmd);
                 }
             }
+            for (s32 i = 0; i < app.bar_session_count; i++)
+            { // (another session's agents: the first of the most urgent)
+                const BarSession *item = &app.bar_sessions[i];
+                if (m->x >= item->x && m->x < item->x + item->w)
+                {
+                    navigation_defer_switch(item->session_id, item->block_id);
+                }
+            }
         }
         else if (wheel)
         {

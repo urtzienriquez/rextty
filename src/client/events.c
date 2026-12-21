@@ -223,6 +223,10 @@ static void event_on_rex(void *context, const Json *ev)
     }
     if (strcmp(json_get_str(pl, "session_id", ""), app.session_id) != 0)
     {
+        if (!strcmp(et, "session_view_changed") || !strcmp(et, "session_label_changed"))
+        {
+            activity_session_changed(json_get_str(pl, "session_id", "")); // (the bar's places for its panes)
+        }
         return;
     }
     if (!strcmp(et, "session_view_changed") || !strcmp(et, "session_label_changed"))
