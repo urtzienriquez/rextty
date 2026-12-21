@@ -383,11 +383,13 @@ static gboolean gui_on_render(GtkGLArea *area, GdkGLContext *ctx, gpointer user_
     }
     const Metrics *m = font_metrics();
     f64 t0 = time_now_ms();
+    f64 switch_at = app.switch_shown ? app.switch_at : 0; // (composing the frame that shows a change ends its timing)
     bool held = false;
     if (gui.started)
     {
         app_compose(&held);
     }
+    f64 composed_at = time_now_ms();
     app.scr.repaint = false;
     char title[400];
     if (gui.started && app_title(title, sizeof title))
@@ -480,11 +482,13 @@ static gboolean gui_on_render(GtkGLArea *area, GdkGLContext *ctx, gpointer user_
         .images = gui_frame_images,
         .image_count = frame_image_count,
     };
+    f64 built_at = time_now_ms();
     gl_draw(&f);
-    if (app.switch_at && time_now_ms() - app.switch_at < 3000)
-    { // (a pane or tab change: each frame's cost, before the GPU)
-        LOG("switch: frame +%.0fms, %.1f ms to make, %d glyphs", time_now_ms() - app.switch_at, time_now_ms() - t0,
-            gui.frame_count);
+    if (switch_at && !app.switch_at)
+    { // (a pane, tab or session change: its frame's cost, before the GPU)
+        f64 now = time_now_ms();
+        LOG("switch: frame +%.1fms, %.2f ms to make, %d glyphs (compose %.2f, rows %.2f, GL %.2f)", now - switch_at,
+            now - t0, gui.frame_count, composed_at - t0, built_at - composed_at, now - built_at);
     }
     static bool stats_checked, stats;
     static s32 frames;

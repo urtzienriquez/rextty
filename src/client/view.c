@@ -423,15 +423,10 @@ static void view_relayout(void)
     }
     app.pane_count = k;
     pane_own_blocks();
-    f64 now = time_now_ms();
+    pane_open_all();
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        Pane *p = app.panes[i];
-        if (p->state == PANE_CLOSED && !p->exited && !p->ticket_pending && now >= p->retry_at)
-        {
-            pane_request_ticket(p);
-        }
-        pane_send_resize(p); // (a new pane, or a border moved: its size at once; nothing if it is the one asked)
+        pane_send_resize(app.panes[i]); // (a new pane, or a border moved: at once; nothing if it is the one asked)
     }
     app.layout_dirty = true;
 }
@@ -496,22 +491,31 @@ static void view_new_tab_default(void)
     command_run("tabnew");
 }
 
+static bool view_tab_has_block(const Json *tab, const char *id)
+{
+    const Json *layers = json_get(tab, "layers");
+    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+    {
+        const Json *blocks = json_get(l, "blocks");
+        for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+        {
+            if (!strcmp(json_get_str(b, "block_id", ""), id))
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 static bool view_has_block(const Json *view, const char *id)
 {
     const Json *tabs = json_get(view, "windows");
     for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
     {
-        const Json *layers = json_get(w, "layers");
-        for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+        if (view_tab_has_block(w, id))
         {
-            const Json *blocks = json_get(l, "blocks");
-            for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
-            {
-                if (!strcmp(json_get_str(b, "block_id", ""), id))
-                {
-                    return true;
-                }
-            }
+            return true;
         }
     }
     return false;
@@ -523,7 +527,12 @@ static void title_forget(const Json *view)
     s32 k = 0;
     for (s32 i = 0; i < app.title_count; i++)
     {
-        if (view_has_block(view, app.titles[i].block_id))
+        bool keep = view_has_block(view, app.titles[i].block_id);
+        for (s32 j = 0; j < app.kept_count && !keep; j++)
+        { // (the session gone back to has its names at once)
+            keep = !strcmp(app.kept_panes[j]->block_id, app.titles[i].block_id);
+        }
+        if (keep)
         {
             app.titles[k++] = app.titles[i];
         }
@@ -566,8 +575,92 @@ static void view_emit_opened_closed(const Json *old_view, const Json *new_view)
     }
 }
 
+// The focus went to app.active_tab and app.focused, from these: what follows it. queue_events: the autocmds run from
+// app_tick (a command, maybe one of Lua's, moved it), else now.
+static void view_focus_moved(const char *left_tab, const char *left_block, bool queue_events)
+{
+    Pane *focused = pane_focused();
+    if (focused && (!focused->focus_order || strcmp(left_block, app.focused)))
+    {
+        focused->focus_order = ++app.focus_count;
+    }
+    if (strcmp(left_block, app.focused))
+    { // both panes whole (dimming, NORMAL's matches and cursor), the borders and the bar; nothing else changed
+        Pane *left = left_block[0] ? pane_by_id(left_block) : NULL;
+        if (left)
+        {
+            left->dirty = left->redraw = true;
+        }
+        if (focused)
+        {
+            focused->dirty = focused->redraw = true;
+        }
+        app.borders_dirty = app.bar_dirty = true;
+        app.layout_dirty |= app.float_count > 0;
+    }
+    title_fetch_names();
+    activity_seen();
+    app_title_mark_dirty();
+    if (strcmp(left_tab, app.active_tab))
+    {
+        AutocmdArgs args = {0};
+        copy_text(args.tab, sizeof args.tab, app.active_tab);
+        queue_events ? config_emit_later("tab_changed", &args) : config_emit_with("tab_changed", &args);
+    }
+    if (strcmp(left_block, app.focused))
+    {
+        if (left_block[0])
+        {
+            jump_focus_left(left_block);
+            copy_text(app.previous_focused, sizeof app.previous_focused, left_block);
+        }
+        tutor_on_view();
+        help_on_focus();
+        AutocmdArgs args = {0};
+        copy_text(args.pane, sizeof args.pane, app.focused);
+        queue_events ? config_emit_later("pane_changed", &args) : config_emit_with("pane_changed", &args);
+    }
+    paneplugin_update();
+}
+
+// Whether a view has the focus where Rex's last word is: not while a focus request of ours is unanswered, nor in a view
+// from before the last answered one. (Then the focus shown here stays, if its tab and pane are still there.)
+static bool view_focus_is_old(const Json *view)
+{
+    return app.focus_pending > 0 || json_get_int(view, "revision", INT64_MAX, 0, INT64_MAX) < app.focus_revision;
+}
+
+// what the layout on screen is made of, in one number: the same after a view that changed nothing in it
+static u64 view_layout_hash(void)
+{
+    u64 hash = 14695981039346656037ull; // (FNV-1a)
+#define VIEW_HASH(value) hash = (hash ^ (u64)(value)) * 1099511628211ull
+    for (const char *c = app.active_tab; *c; c++)
+    {
+        VIEW_HASH(*c);
+    }
+    VIEW_HASH(app.top), VIEW_HASH(app.height), VIEW_HASH(app.cols), VIEW_HASH(app.zoomed);
+    VIEW_HASH(app.float_count), VIEW_HASH(app.divider_count);
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        const Pane *p = app.panes[i];
+        if (!p->in_other_tab)
+        {
+            VIEW_HASH(p->gen), VIEW_HASH(p->x), VIEW_HASH(p->y), VIEW_HASH(p->w), VIEW_HASH(p->h), VIEW_HASH(p->z);
+        }
+    }
+    for (s32 i = 0; i < app.divider_count; i++)
+    {
+        const Divider *d = &app.divs[i];
+        VIEW_HASH(d->x), VIEW_HASH(d->y), VIEW_HASH(d->len), VIEW_HASH(d->vertical), VIEW_HASH(d->z);
+    }
+#undef VIEW_HASH
+    return hash;
+}
+
 static void view_apply(Json *view)
 {
+    u64 layout_before = view_layout_hash();
     view_emit_opened_closed(app.view, view);
     json_free(app.view);
     app.view = view;
@@ -578,10 +671,6 @@ static void view_apply(Json *view)
     copy_text(prev_focus, sizeof prev_focus, app.focused);
     copy_text(app.session_label, sizeof app.session_label, json_get_str(view, "label", ""));
     copy_text(app.active_tab, sizeof app.active_tab, json_get_str(view, "active_window_id", ""));
-    if (prev_win[0] && strcmp(prev_win, app.active_tab))
-    {
-        copy_text(app.previous_tab, sizeof app.previous_tab, prev_win);
-    }
     const Json *tabs = json_get(view, "windows");
     app.tab_count = json_len(tabs);
     app.tabs = arena_push_array(view->arena, Tab, app.tab_count); // (they go with the view)
@@ -604,6 +693,24 @@ static void view_apply(Json *view)
         copy_text(app.active_tab, sizeof app.active_tab, app.tabs[0].id);
         copy_text(app.focused, sizeof app.focused, app.tabs[0].focused);
     }
+    if (prev_focus[0] && view_focus_is_old(view) &&
+        (strcmp(app.focused, prev_focus) || strcmp(app.active_tab, prev_win)))
+    {
+        app.focus_unsure = app.focus_pending > 0;
+        for (i = 0; i < app.tab_count; i++)
+        {
+            if (!strcmp(app.tabs[i].id, prev_win) && view_tab_has_block(view_tab_json(prev_win), prev_focus))
+            {
+                copy_text(app.tabs[i].focused, sizeof app.tabs[i].focused, prev_focus);
+                copy_text(app.active_tab, sizeof app.active_tab, prev_win);
+                copy_text(app.focused, sizeof app.focused, prev_focus);
+            }
+        }
+    }
+    if (prev_win[0] && strcmp(prev_win, app.active_tab))
+    {
+        copy_text(app.previous_tab, sizeof app.previous_tab, prev_win);
+    }
     picker_refresh("tabs"); // (an open :tabs follows the tabs)
     if (!app.tab_count)
     {
@@ -622,35 +729,19 @@ static void view_apply(Json *view)
     {
         app.had_windows = true;
     }
+    bool redraw = app.layout_dirty;
     view_relayout();
-    title_fetch_names();
-    activity_seen();
-    app_title_mark_dirty();
-    if (strcmp(prev_win, app.active_tab))
-    {
-        AutocmdArgs args = {0};
-        copy_text(args.tab, sizeof args.tab, app.active_tab);
-        config_emit_with("tab_changed", &args);
-    }
-    if (strcmp(prev_focus, app.focused))
-    {
-        if (prev_focus[0])
-        {
-            jump_focus_left(prev_focus);
-            copy_text(app.previous_focused, sizeof app.previous_focused, prev_focus);
-        }
-        tutor_on_view();
-        help_on_focus();
-        AutocmdArgs args = {0};
-        copy_text(args.pane, sizeof args.pane, app.focused);
-        config_emit_with("pane_changed", &args);
-    }
-    paneplugin_update();
+    // (most views change nothing on screen: Rex's word on a focus already moved here, a name. A float's frame has
+    // names)
+    app.layout_dirty = redraw || app.float_count || view_layout_hash() != layout_before;
+    app.bar_dirty = true;
+    view_focus_moved(prev_win, prev_focus, false);
 }
 
 static void view_on_reply(void *context, const Json *payload, const Json *error);
 
-// how long a focus or tab change takes, stage by stage, in the log ("switch: view +40ms"); notes stop 3s after
+// how long a focus, tab or session change takes, stage by stage, in the log ("switch: view +4.0ms"), until the frame
+// that shows it (or 3 s, for one that never does)
 static void view_switch_note(const char *stage)
 {
     if (!app.switch_at)
@@ -663,14 +754,14 @@ static void view_switch_note(const char *stage)
         app.switch_at = 0;
         return;
     }
-    LOG("switch: %s +%.0fms", stage, elapsed);
-    if (!strcmp(stage, "view") || !strcmp(stage, "snapshot"))
+    LOG("switch: %s +%.1fms", stage, elapsed);
+    if (!strcmp(stage, "view") || !strcmp(stage, "snapshot") || !strcmp(stage, "here"))
     {
         app.switch_shown = true; // (the next frame shows it)
     }
     else if (!strcmp(stage, "drawn"))
     {
-        app.switch_shown = false;
+        app.switch_shown = false, app.switch_at = 0;
     }
 }
 
@@ -713,4 +804,134 @@ static void view_on_reply(void *context, const Json *payload, const Json *error)
         app.view_again = false;
         view_request();
     }
+}
+
+// ---------------------------------------------------------------------------
+// focusing: here at once, and in Rex
+
+static void view_on_focused(void *context, const Json *payload, const Json *error)
+{
+    if (*(u32 *)context != app.focus_run)
+    {
+        return; // (of a session left since)
+    }
+    app.focus_pending--;
+    if (error)
+    {
+        LOG("focus: %s", json_get_str(error, "message", "?"));
+        app.focus_unsure = true;
+    }
+    app.focus_revision = MAX(app.focus_revision, json_get_int(payload, "revision", 0, 0, INT64_MAX));
+    if (!app.focus_pending && app.focus_unsure)
+    { // (Rex didn't do it, or another client moved the focus meanwhile: as Rex has it)
+        app.focus_unsure = false;
+        view_request();
+    }
+}
+
+static void view_focus_forget(void)
+{
+    app.focus_run++; // (replies to them may still come)
+    app.focus_pending = 0, app.focus_revision = 0, app.focus_unsure = false;
+}
+
+// a tab with a layer that isn't its layout: a floating pane (its focus can raise it or end its zoom, as Rex decides)
+static bool view_tab_has_floats(const Json *tab)
+{
+    const Json *layers = json_get(tab, "layers");
+    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+    {
+        if (strcmp(json_get_str(l, "kind", ""), "tiled"))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void view_focus(const char *window_id, const char *block_id)
+{
+    // where it goes, if what Rex will do is only that: no zoom to end, no floating pane
+    Tab *tab = NULL;
+    for (s32 i = 0; i < app.tab_count && !tab; i++)
+    {
+        Tab *at = &app.tabs[i];
+        bool here = block_id ? view_tab_has_block(view_tab_json(at->id), block_id) : !strcmp(at->id, window_id);
+        tab = here ? at : NULL;
+    }
+    const Json *tab_json = tab ? view_tab_json(tab->id) : NULL;
+    bool same_pane = tab && (!block_id || !strcmp(tab->focused, block_id));
+    bool known = tab && tab->focused[0] && app.focused[0] &&
+                 (same_pane || (!view_zoomed_block(tab_json) && !view_tab_has_floats(tab_json)));
+    Buffer b = {0};
+    buffer_append_text(&b, block_id ? "\"block_id\":" : "\"window_id\":");
+    json_quote_str(&b, block_id ? block_id : window_id);
+    const char *method = block_id ? "session.focus_block" : "session.focus_window";
+    if (!known)
+    {
+        session_call(method, (char *)b.p);
+    }
+    else if (!session_call_with(method, (char *)b.p, view_on_focused, &app.focus_run, sizeof app.focus_run))
+    {
+        app.focus_pending++;
+        char left_tab[96], left_block[96];
+        copy_text(left_tab, sizeof left_tab, app.active_tab);
+        copy_text(left_block, sizeof left_block, app.focused);
+        if (block_id)
+        {
+            copy_text(tab->focused, sizeof tab->focused, block_id);
+        }
+        copy_text(app.active_tab, sizeof app.active_tab, tab->id);
+        copy_text(app.focused, sizeof app.focused, tab->focused);
+        view_switch_note("here");
+        if (strcmp(left_tab, app.active_tab))
+        {
+            copy_text(app.previous_tab, sizeof app.previous_tab, left_tab);
+            view_relayout();
+        }
+        if (strcmp(left_tab, app.active_tab) || strcmp(left_block, app.focused))
+        {
+            view_focus_moved(left_tab, left_block, true);
+        }
+    }
+    buffer_free(&b);
+}
+
+// the layout's panes in order (a split's first side, then its second)
+static void view_blocks_in_order(const Json *node, const char **ids, s32 *count, s32 capacity, s32 depth)
+{
+    if (!node || depth > 64)
+    {
+        return;
+    }
+    const char *id = json_get_str(node, "block_id", NULL);
+    if (id && *count < capacity)
+    {
+        ids[(*count)++] = id;
+        return;
+    }
+    const Json *split = json_get(node, "split");
+    view_blocks_in_order(json_get(split, "before"), ids, count, capacity, depth + 1);
+    view_blocks_in_order(json_get(split, "after"), ids, count, capacity, depth + 1);
+}
+
+static const char *view_block_after(s32 steps)
+{
+    const Json *tab = view_active_tab_json();
+    if (!tab || view_tab_has_floats(tab) || view_zoomed_block(tab))
+    {
+        return NULL;
+    }
+    const char *ids[256];
+    s32 count = 0;
+    const Json *layers = json_get(tab, "layers");
+    view_blocks_in_order(json_get(layers ? layers->child : NULL, "layout"), ids, &count, (s32)array_count(ids), 0);
+    for (s32 i = 0; i < count && count < (s32)array_count(ids); i++)
+    {
+        if (!strcmp(ids[i], app.focused))
+        {
+            return ids[((i + steps) % count + count) % count];
+        }
+    }
+    return NULL;
 }

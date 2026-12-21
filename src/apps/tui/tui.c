@@ -577,7 +577,7 @@ static s32 tui_run(const char *name)
     {
         s32 async_pipes[64];
         s32 async_count = async_fds(async_pipes, (s32)array_count(async_pipes));
-        s32 need = 3 + app.pane_count + async_count;
+        s32 need = 3 + pane_count_streams() + async_count;
         if (need > fd_capacity)
         {
             fd_capacity = need + 8;
@@ -588,9 +588,9 @@ static s32 tui_run(const char *name)
         fds[fd_count++] = (struct pollfd){STDIN_FILENO, POLLIN, 0};
         fds[fd_count++] = (struct pollfd){term_signal_fd(), POLLIN, 0};
         fds[fd_count++] = (struct pollfd){app.reconnecting ? -1 : app.rex.ws.fd, POLLIN, 0};
-        for (s32 i = 0; i < app.pane_count; i++)
+        for (s32 i = 0; i < pane_count_streams(); i++)
         {
-            Pane *p = app.panes[i];
+            Pane *p = pane_stream_at(i);
             if (p->ws.fd >= 0 && p->state != PANE_CLOSED)
             {
                 gens[fd_count] = p->gen;

@@ -22,17 +22,18 @@ typedef struct
     Glyph g;
 } Slot;
 
-// A short run already shaped, as Ghostty keeps them (font/shaper/Cache.zig): text from fallback faces (CJK, emoji,
-// accented letters) comes in runs of one or a few characters, and a call to HarfBuzz costs a few microseconds whatever
-// its length, so a screen of it was ~800 calls a frame. The whole key is kept and compared: a hit is the same run.
-#define RUN_MAX 8      // codepoints in a run worth keeping (longer runs rarely repeat)
-#define RUN_SLOTS 4096 // ~1 MiB; one slot per hash, a newer run takes it
+// A run already shaped, as Ghostty keeps them (font/shaper/Cache.zig): a call to HarfBuzz costs a few microseconds and
+// more with length, and the same runs come back all the time (a pane that dims, a tab gone back to, scrolling). The
+// whole key is kept and compared: a hit is the same run. The keys and glyphs are in an arena of their own, which
+// starts again when it is full.
+#define RUN_SLOTS 8192             // one slot per hash, a newer run takes it
+#define RUN_BYTES_MAX (8ull << 20) // of keys and glyphs kept (about 2000 full rows of 120 cells)
 typedef struct
 {
     u64 hash; // 0: empty
     s32 face, count, glyph_count;
-    u32 cps[RUN_MAX], clusters[RUN_MAX];
-    ShapedGlyph glyphs[RUN_MAX];
+    u32 *cps, *clusters;
+    ShapedGlyph *glyphs;
 } RunSlot;
 
 typedef struct
@@ -57,8 +58,10 @@ static struct
     hb_buffer_t *buf;
     hb_feature_t features[16]; // the configured ones, given to every shaping (font_set_features)
     s32 feature_count;
-    RunSlot *runs; // short runs already shaped (font_shape), RUN_SLOTS of them, from the first shaping
-    Arena *arena;  // from font_init to font_free: the atlases, the glyph cache, the fallbacks
+    RunSlot *runs;    // runs already shaped (font_shape), RUN_SLOTS of them, from the first shaping
+    Arena *run_arena; // their keys and glyphs: until it is full, or the features change (font_runs_forget)
+    u64 run_bytes;    // in it
+    Arena *arena;     // from font_init to font_free: the atlases, the glyph cache, the fallbacks
 } font_state;
 
 // ---------------------------------------------------------------------------
@@ -439,6 +442,18 @@ static s32 font_init(const char *family, f64 points, f64 scale)
     return 0;
 }
 
+// the runs already shaped go: their arena is full, or their features changed
+static void font_runs_forget(void)
+{
+    arena_release(font_state.run_arena); // (NULL: nothing)
+    font_state.run_arena = NULL;
+    font_state.run_bytes = 0;
+    if (font_state.runs)
+    {
+        memset(font_state.runs, 0, RUN_SLOTS * sizeof *font_state.runs);
+    }
+}
+
 static void font_free(void)
 {
     for (s32 i = 0; i < font_state.face_count; i++)
@@ -450,6 +465,7 @@ static void font_free(void)
     {
         hb_buffer_destroy(font_state.buf);
     }
+    font_runs_forget();
     arena_release(font_state.arena);
     if (font_state.lib)
     {
@@ -860,37 +876,42 @@ static s32 font_shape(s32 face, const u32 *cps, const u32 *clusters, s32 n, Shap
     {
         return 0;
     }
-    RunSlot *slot = NULL;
-    u64 hash = 0;
-    if (n <= RUN_MAX)
+    u64 hash = font_hash64((u64)face + 1);
+    for (s32 i = 0; i < n; i++)
     {
-        hash = font_hash64((u64)face + 1);
-        for (s32 i = 0; i < n; i++)
-        {
-            hash = font_hash64(hash ^ ((u64)cps[i] << 8 | clusters[i]));
-        }
-        hash |= 1; // (0 is an empty slot)
-        if (!font_state.runs)
-        {
-            font_state.runs = arena_push_array(font_state.arena, RunSlot, RUN_SLOTS);
-        }
-        slot = &font_state.runs[hash % RUN_SLOTS];
-        if (slot->hash == hash && slot->face == face && slot->count == n && slot->glyph_count <= cap &&
-            !memcmp(slot->cps, cps, (u64)n * sizeof *cps) &&
-            !memcmp(slot->clusters, clusters, (u64)n * sizeof *clusters))
-        {
-            memcpy(out, slot->glyphs, (u64)slot->glyph_count * sizeof *out);
-            return slot->glyph_count;
-        }
+        hash = font_hash64(hash ^ ((u64)cps[i] << 32 | clusters[i]));
+    }
+    hash |= 1ull << 63; // (0 is an empty slot)
+    if (!font_state.runs)
+    {
+        font_state.runs = arena_push_array(font_state.arena, RunSlot, RUN_SLOTS);
+    }
+    RunSlot *slot = &font_state.runs[hash % RUN_SLOTS];
+    u64 key_size = (u64)n * sizeof *cps;
+    if (slot->hash == hash && slot->face == face && slot->count == n && slot->glyph_count <= cap &&
+        !memcmp(slot->cps, cps, key_size) && !memcmp(slot->clusters, clusters, key_size))
+    {
+        memcpy(out, slot->glyphs, (u64)slot->glyph_count * sizeof *out);
+        return slot->glyph_count;
     }
     s32 glyph_count = font_shape_uncached(face, cps, clusters, n, out, cap);
-    if (slot && glyph_count <= RUN_MAX)
+    u64 glyphs_size = (u64)glyph_count * sizeof *out;
+    if (font_state.run_bytes + 2 * key_size + glyphs_size > RUN_BYTES_MAX)
     {
-        slot->hash = hash, slot->face = face, slot->count = n, slot->glyph_count = glyph_count;
-        memcpy(slot->cps, cps, (u64)n * sizeof *cps);
-        memcpy(slot->clusters, clusters, (u64)n * sizeof *clusters);
-        memcpy(slot->glyphs, out, (u64)glyph_count * sizeof *out);
+        font_runs_forget();
     }
+    if (!font_state.run_arena)
+    {
+        font_state.run_arena = arena_create(256 * 1024);
+    }
+    font_state.run_bytes += 2 * key_size + glyphs_size;
+    *slot = (RunSlot){.hash = hash, .face = face, .count = n, .glyph_count = glyph_count};
+    slot->cps = arena_push(font_state.run_arena, key_size);
+    slot->clusters = arena_push(font_state.run_arena, key_size);
+    slot->glyphs = arena_push(font_state.run_arena, glyphs_size);
+    memcpy(slot->cps, cps, key_size);
+    memcpy(slot->clusters, clusters, key_size);
+    memcpy(slot->glyphs, out, glyphs_size);
     return glyph_count;
 }
 
@@ -899,10 +920,7 @@ static s32 font_shape(s32 face, const u32 *cps, const u32 *clusters, s32 n, Shap
 static void font_set_features(const char *list)
 {
     font_state.feature_count = 0;
-    if (font_state.runs)
-    { // (shaped with the old ones)
-        memset(font_state.runs, 0, RUN_SLOTS * sizeof *font_state.runs);
-    }
+    font_runs_forget(); // (shaped with the old ones)
     char copy[256];
     copy_text(copy, sizeof copy, list);
     char *save = NULL;

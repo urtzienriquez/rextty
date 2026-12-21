@@ -106,6 +106,19 @@ static void pane_cursor_paint(Pane *p)
 // a synchronized update (compose again soon).
 static bool app_compose(bool *held_out)
 {
+    if (app.hold_until)
+    { // (a session just switched to: the old one's picture until there is something to show)
+        const Pane *focused = pane_focused();
+        if (focused && !focused->term && time_now_ms() < app.hold_until)
+        {
+            if (held_out)
+            {
+                *held_out = false;
+            }
+            return false;
+        }
+        app.hold_until = 0;
+    }
     normal_sync(); // (NORMAL mode follows the focus)
     bool marks = !frontend_draws_pane_cursors();
     for (s32 i = 0; i < app.pane_count; i++) // (the focus moved: the panes that fade or come back)
@@ -137,7 +150,7 @@ static bool app_compose(bool *held_out)
         app.layout_dirty = true; // (it may have shrunk: what was under it too)
     }
     bool full = app.layout_dirty || app.scr.repaint;
-    bool any = full || app.bar_dirty;
+    bool any = full || app.bar_dirty || app.borders_dirty;
     bool held = false;
     if (full)
     {
@@ -181,7 +194,7 @@ static bool app_compose(bool *held_out)
         }
         p->dirty = p->redraw = false;
     }
-    if (full)
+    if (full || app.borders_dirty)
     {
         draw_dividers(0);
     }
@@ -248,9 +261,9 @@ static bool app_compose(bool *held_out)
     }
     draw_overlay_shown = overlay;
     toast_shown = toast;
-    app.layout_dirty = app.bar_dirty = false;
-    if (app.switch_shown)
-    {
+    app.layout_dirty = app.bar_dirty = app.borders_dirty = false;
+    if (app.switch_shown && pane_focused() && pane_focused()->term)
+    { // (a pane whose snapshot hasn't come shows nothing yet)
         view_switch_note("drawn");
     }
     return true;

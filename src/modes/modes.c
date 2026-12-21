@@ -109,6 +109,10 @@ static const char *mode_name(void)
 static void mode_key(Key k)
 {
     normal_sync();
+    if (pane_focused())
+    {
+        pane_history_finish(pane_focused()); // (gg, a search, a count: all of its text)
+    }
     paneplugin_update(); // (the help's pane is known as the help once its text is there)
     s32 count = normal_count_alone();
     if ((normal_busy() && !count) || (!keymap_waiting() && normal_pane_key_starts(k)))

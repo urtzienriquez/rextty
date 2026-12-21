@@ -58,8 +58,38 @@ static void navigation_defer_switch(const char *session_id, const char *block_id
     copy_text(app.defer_block, sizeof app.defer_block, block_id);
 }
 
+// how long a Neovim given alt+h/j/k/l may take to hand the focus back
+#define NAVIGATE_ANSWER_MS 1000
+
+static void navigation_may_hand_back(const Pane *p)
+{
+    app.navigate_gen = p ? p->gen : 0;
+    app.navigate_until = time_now_ms() + NAVIGATE_ANSWER_MS;
+}
+
+static void navigation_hand_back(const Pane *p, s32 direction)
+{
+    // only an answer to a key just given to it, and once: what a program prints can't move the focus
+    if (p->gen == app.navigate_gen && time_now_ms() < app.navigate_until)
+    {
+        app.navigate_until = 0;
+        app.hand_back = direction + 1;
+    }
+}
+
 static void navigation_run_deferred(void)
 {
+    if (app.hand_back)
+    {
+        static const char *const moves[] = {"panefocus left", "panefocus down", "panefocus up", "panefocus right"};
+        const char *command = moves[app.hand_back - 1];
+        app.hand_back = 0;
+        Pane *focused = pane_focused();
+        if (focused && focused->gen == app.navigate_gen && command_run(command)) // (not if the focus left it since)
+        {
+            notify_failure(NULL);
+        }
+    }
     if (!app.defer_session[0])
     {
         return;

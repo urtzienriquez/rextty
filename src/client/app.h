@@ -27,12 +27,31 @@ typedef struct
     Tab *tabs; // (in the view's arena)
     s32 tab_count;
     char active_tab[96];
+    f64 hold_until;    // the session shown before stays on screen till then, or till the new one has its focused pane
     bool switch_shown; // (a view or a snapshot came since: the next frame shows it)
     f64 switch_at;     // when a focus or tab change was asked of Rex (0: none waits): view_switch_note logs its stages
+    // The focus moves here at once and Rex is told (view_focus): the requests not answered yet, the revision of the
+    // last one answered (a view older than it still has the focus where it was), and whether a view had another focus
+    // meanwhile (Rex is asked again once all are answered). focus_run: a session's requests, told from the next one's.
+    s32 focus_pending;
+    s64 focus_revision;
+    bool focus_unsure;
+    u32 focus_run;
+    u64 focus_count; // the focus changes so far (Pane.focus_order)
+    // A key :panenavigate gave to a Neovim: which pane, and until when it may hand the focus back (OSC 7701;F=left);
+    // hand_back: the direction it gave, + 1, until app_tick moves the focus.
+    u64 navigate_gen;
+    f64 navigate_until;
+    s32 hand_back;
     char previous_tab[96]; // the tab shown before it, in this session (:tabnext #, g<Tab>)
     char focused[96];
     char previous_focused[96]; // the pane focused before it, in any session (:panes marks it #)
     Pane **panes;
+    // The panes of the session shown before this one, their terminals kept up to date (rextty stays attached to it), so
+    // that going back shows them at once (session_switch). Nothing finds them but the loops that read the streams.
+    Pane **kept_panes;
+    s32 kept_count, kept_capacity;
+    char kept_session_id[96];     // ("": none kept)
     PaneInputQueue *input_queues; // (in app_arena(); their parts on the heap, freed when a queue is done)
     s32 input_queue_count, input_queue_capacity;
     s32 pane_count, pane_capacity;
@@ -43,8 +62,11 @@ typedef struct
     s32 title_count, title_capacity;
     Screen scr;
     s32 cols, rows, cell_w, cell_h;
-    s32 top, height; // the panes' area (rows)
+    s32 top, height;   // the panes' area (rows)
+    f64 compressed_at; // when a tick last had time to compress panes' history
+    bool trim_due;     // a pane's history was compressed: its memory goes back to the system after the last one
     bool layout_dirty, bar_dirty;
+    bool borders_dirty; // the borders only: the focus moved, and the layout is the same
     bool view_pending, view_again;
     Key swallow_release; // a key we used whose kitty release must not reach the pane
     bool send_next_key;  // :panesend with no text: the next key goes to the focused pane as it is

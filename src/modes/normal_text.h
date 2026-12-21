@@ -33,5 +33,7 @@ static bool normal_place_in_view(const Pane *p, s32 *x, s32 *y);
 // around a resize of the pane's terminal: NORMAL mode's points follow its text
 static void normal_resize_begin(Pane *p);
 static void normal_resize_end(Pane *p);
+// that many rows of its history were put above the ones it had
+static void normal_history_grew(Pane *p, s32 rows);
 
 #endif

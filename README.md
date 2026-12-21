@@ -338,7 +338,7 @@ for dir, name in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
     local win = vim.fn.winnr()
     vim.cmd("wincmd " .. dir)
     if vim.fn.winnr() == win and vim.env.TERM_PROGRAM == "rex" then
-      vim.system({ "rex", "--autostart=false", "-C", "rextty", "do", "pane.focus", "direction=" .. name })
+      io.stderr:write("\27]7701;F=" .. name .. "\a") -- (to rextty, which takes it as its answer to the key)
     end
   end)
 end
@@ -393,8 +393,10 @@ link): `rextty.opt.remote_control = "all"` takes any of Rex's actions rextty per
 command line or Lua, which stay rextty's own), `false` none. A link never opens a program: an executable or a
 `.desktop` file is refused.
 
-**nvim:** with `TERM_PROGRAM=rex`, nvim can hand off at its edge with
-`rex --autostart=false -C rextty do pane.focus direction=left`.
+**nvim:** with `TERM_PROGRAM=rex`, nvim hands off at its edge by writing `ESC ] 7701 ; F=left BEL` to its
+terminal (the snippet under the keys above): no program to start, and it works over ssh. rextty takes it only
+from the focused pane, once, within a second of `alt+h/j/k/l` going to it.
+`rex --autostart=false -C rextty do pane.focus direction=left` does the same from a script, more slowly.
 
 **Program Resume:** to bring nvim back after a restart, add this to Rex's `init.lua`:
 

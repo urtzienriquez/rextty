@@ -25,6 +25,16 @@ static Pane *pane_by_gen(u64 gen)
     return NULL;
 }
 
+static s32 pane_count_streams(void)
+{
+    return app.pane_count + app.kept_count;
+}
+
+static Pane *pane_stream_at(s32 i)
+{
+    return i < app.pane_count ? app.panes[i] : app.kept_panes[i - app.pane_count];
+}
+
 static s32 pane_count_in_tab(void)
 {
     s32 count = 0;
@@ -112,6 +122,75 @@ static void pane_request_ticket(Pane *p)
         p->ticket_pending = true;
     }
     buffer_free(&b);
+}
+
+static bool pane_needs_stream(const Pane *p)
+{
+    return p->state == PANE_CLOSED && !p->exited && !p->ticket_pending && time_now_ms() >= p->retry_at;
+}
+
+// a shown pane's terminal is on its way
+static bool pane_shown_is_coming(void)
+{
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        const Pane *p = app.panes[i];
+        if (!p->in_other_tab && !p->term && (p->ticket_pending || p->state != PANE_CLOSED))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void pane_open_all(void)
+{
+    Pane *focused = pane_focused(); // (first: it is the one looked at)
+    if (focused && pane_needs_stream(focused))
+    {
+        pane_request_ticket(focused);
+    }
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        Pane *p = app.panes[i];
+        if (!p->in_other_tab && pane_needs_stream(p))
+        {
+            pane_request_ticket(p);
+        }
+    }
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        app.panes[i]->opens_later = app.panes[i]->in_other_tab && pane_needs_stream(app.panes[i]);
+    }
+}
+
+static void pane_open_next(void)
+{
+    if (pane_shown_is_coming())
+    {
+        return;
+    }
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        Pane *p = app.panes[i];
+        if (p->ticket_pending || (p->state != PANE_CLOSED && p->state != PANE_LIVE))
+        {
+            return; // (one at a time: each is a handshake, and all of its history)
+        }
+    }
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        Pane *p = app.panes[i];
+        if (p->opens_later)
+        {
+            p->opens_later = false;
+            if (pane_needs_stream(p))
+            {
+                pane_request_ticket(p);
+                return;
+            }
+        }
+    }
 }
 
 static void pane_block_method_payload(Buffer *b, const char *session_id, const char *block_id, const char *method,

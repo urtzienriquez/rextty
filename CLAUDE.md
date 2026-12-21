@@ -28,6 +28,18 @@ here. When a rule and the code disagree, fix the code or, if the rule is wrong, 
   a subsurface of their own, `GtkGraphicsOffload`, as Ghostty's do). Rows that scrolled are scrolled
   by the host terminal, not sent again (`screen_flush_scroll`); in the GUI they keep the glyphs
   already built for them (`gui_cells_reuse_moved`).
+- The focus moves here before Rex answers (`view_focus`), so that a pane or tab change shows in the next frame and the
+  keys after it reach the new pane. Only where Rex's answer is known: floating panes and zooms wait for it, and a
+  direction with several panes beside goes to the one focused last, as Rex's (`pane_to_focus`). While a request is
+  unanswered, a view doesn't take the focus back (`view_focus_is_old`).
+- A pane shows from its snapshot's READY record on; its history is restored after, a page at a time from `app_tick`
+  (`pane_history_restore`). Rows are then added above: what keeps a row counted from the top moves with them
+  (`app_on_pane_history`). The shown panes' streams open first, the other tabs' one by one after (`pane_open_next`).
+- The session shown before stays attached with its panes in `app.kept_panes` (`session_swap_panes`): going back shows
+  them at once. They are apart from `app.panes` so that no lookup finds a pane that isn't shown; only the loops that
+  read streams see both (`pane_stream_at`), and what a kept pane's output would tell the user is left out (`Pane.kept`).
+- Work that can wait has a budget per tick, for all panes together (`HISTORY_TICK_MS`, `COMPRESS_TICK_MS`);
+  with `REXTTY_LOG` a tick over 4 ms is logged, and how long each focus, tab or session change took.
 - Understand a problem before fixing it. A change that hides a symptom is not a fix.
 - Leave the code at least as sound as you found it.
 

@@ -14,36 +14,58 @@ static s32 pane_direction(const char *d)
     return -1;
 }
 
+// how much of its edge p shares with q, q beside it that way (0: q isn't)
+static s32 pane_shared_edge(const Pane *p, const Pane *q, s32 dir)
+{
+    if (q == p || q->z != 0 || q->w <= 0 || q->h <= 0) // (only the tiled layout's panes that are shown)
+    {
+        return 0;
+    }
+    bool beside;
+    s32 shared;
+    if (dir == 0 || dir == 3)
+    {
+        beside = dir == 0 ? q->x + q->w + 1 == p->x : p->x + p->w + 1 == q->x;
+        shared = MIN(p->y + p->h, q->y + q->h) - MAX(p->y, q->y);
+    }
+    else
+    {
+        beside = dir == 2 ? q->y + q->h + 1 == p->y : p->y + p->h + 1 == q->y;
+        shared = MIN(p->x + p->w, q->x + q->w) - MAX(p->x, q->x);
+    }
+    return beside ? MAX(shared, 0) : 0;
+}
+
 // the pane next to p that way (sharing the most of its edge)
 static Pane *pane_neighbour(Pane *p, s32 dir)
 {
     Pane *best = NULL;
-    s32 best_overlap = 0;
+    s32 best_shared = 0;
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        Pane *q = app.panes[i];
-        if (q == p || q->z != 0 || q->w <= 0 || q->h <= 0) // (only the tiled layout's panes that are shown)
+        s32 shared = pane_shared_edge(p, app.panes[i], dir);
+        if (shared > best_shared)
         {
-            continue;
-        }
-        bool adj;
-        s32 overlap;
-        if (dir == 0 || dir == 3)
-        {
-            adj = dir == 0 ? q->x + q->w + 1 == p->x : p->x + p->w + 1 == q->x;
-            overlap = MIN(p->y + p->h, q->y + q->h) - MAX(p->y, q->y);
-        }
-        else
-        {
-            adj = dir == 2 ? q->y + q->h + 1 == p->y : p->y + p->h + 1 == q->y;
-            overlap = MIN(p->x + p->w, q->x + q->w) - MAX(p->x, q->x);
-        }
-        if (adj && overlap > best_overlap)
-        {
-            best = q, best_overlap = overlap;
+            best = app.panes[i], best_shared = shared;
         }
     }
     return best;
+}
+
+static Pane *pane_to_focus(Pane *p, s32 dir)
+{
+    Pane *best = NULL;
+    s32 count = 0;
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        Pane *q = app.panes[i];
+        if (pane_shared_edge(p, q, dir))
+        {
+            count++;
+            best = !best || q->focus_order > best->focus_order ? q : best;
+        }
+    }
+    return count > 1 && !best->focus_order ? NULL : best; // (none focused since rextty attached: Rex knows)
 }
 
 static s32 command_paneswap(Args *a)
@@ -891,53 +913,60 @@ static s32 command_ports(Args *a)
         return -1;
     }
     const Json *layers = json_get(view_tab_json(view_active_tab_id()), "layers");
-    choice_begin();
+    ArenaTemp scratch = scratch_begin(NULL);
+    const char *block_ids[128], *requests[128];
+    Json *replies[128];
     s32 pane_count = 0, unsupported = 0;
     for (s32 pass = 0; pass < 2; pass++)
     { // (the focused pane's first)
         for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
         {
             const Json *blocks = json_get(l, "blocks");
-            for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+            for (const Json *b = blocks ? blocks->child : NULL; b && pane_count < (s32)array_count(requests);
+                 b = b->next)
             {
                 const char *block_id = json_get_str(b, "block_id", "");
                 if ((strcmp(block_id, app.focused) == 0) != (pass == 0))
                 {
                     continue;
                 }
-                Buffer request = {0};
+                Buffer request = {.arena = scratch.arena};
                 buffer_append_text(&request, "{\"method\":\"ports\",\"args\":{}");
                 json_kv(&request, "session_id", app.session_id);
                 json_kv(&request, "block_id", block_id);
                 buffer_append_byte(&request, '}');
-                Json *reply = rex_call_sync(&app.rex, "block.method", (char *)request.p, 2000);
-                buffer_free(&request);
-                clear_error(); // (a pane that can't answer is left out)
-                pane_count++;
-                unsupported += !strcmp(json_get_str(reply, "status", ""), "unsupported");
-                char name_buffer[160];
-                const char *name = title_of_block(block_id, name_buffer, sizeof name_buffer);
-                s32 last_port = -1;
-                const Json *ports = json_get(reply, "ports");
-                for (const Json *port = ports ? ports->child : NULL; port; port = port->next)
-                {
-                    s32 number = (s32)json_get_int(port, "port", 0, 0, 65535);
-                    if (strcmp(json_get_str(port, "protocol", "tcp"), "tcp") != 0 || number == last_port)
-                    {
-                        continue; // (sorted by port: 127.0.0.1 and ::1 of one port are one row)
-                    }
-                    last_port = number;
-                    char url[64], line[400];
-                    snprintf(url, sizeof url, "http://localhost:%d", number);
-                    snprintf(line, sizeof line, "%-6d %-16.40s %-18.60s %.120s", number,
-                             json_get_str(port, "address", ""), ports_program(reply, json_get_num(port, "pid", -1)),
-                             name);
-                    choice_add(url, line);
-                }
-                json_free(reply);
+                block_ids[pane_count] = block_id;
+                requests[pane_count++] = (char *)request.p;
             }
         }
     }
+    rex_call_sync_many(&app.rex, "block.method", requests, pane_count, 2000, replies);
+    choice_begin();
+    for (s32 i = 0; i < pane_count; i++)
+    { // (a pane that can't answer is left out)
+        const Json *reply = replies[i];
+        unsupported += !strcmp(json_get_str(reply, "status", ""), "unsupported");
+        char name_buffer[160];
+        const char *name = title_of_block(block_ids[i], name_buffer, sizeof name_buffer);
+        s32 last_port = -1;
+        const Json *ports = json_get(reply, "ports");
+        for (const Json *port = ports ? ports->child : NULL; port; port = port->next)
+        {
+            s32 number = (s32)json_get_int(port, "port", 0, 0, 65535);
+            if (strcmp(json_get_str(port, "protocol", "tcp"), "tcp") != 0 || number == last_port)
+            {
+                continue; // (sorted by port: 127.0.0.1 and ::1 of one port are one row)
+            }
+            last_port = number;
+            char url[64], line[400];
+            snprintf(url, sizeof url, "http://localhost:%d", number);
+            snprintf(line, sizeof line, "%-6d %-16.40s %-18.60s %.120s", number, json_get_str(port, "address", ""),
+                     ports_program(reply, json_get_num(port, "pid", -1)), name);
+            choice_add(url, line);
+        }
+        json_free(replies[i]);
+    }
+    scratch_end(scratch);
     if (!choice.count)
     {
         choice_free();

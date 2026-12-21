@@ -23,6 +23,8 @@ static void normal_each_pane_binding(void (*fn)(void *context, const char *keys,
                                      void *context);
 // NORMAL mode: on the focused pane
 static void normal_sync(void);
+// NORMAL mode leaves its pane for another one; true when that ends it (it was only the wheel's)
+static bool normal_leave_pane(void);
 // true if it took it
 static bool normal_key(Key k);
 // the wheel over the copy pane

@@ -137,6 +137,105 @@ static void expect_prompt_clear(const char *what, const char *mark, const char *
     ghostty_terminal_free(pane.term);
 }
 
+// A snapshot in chunks: the screen is there from READY on, live output after it is applied at once, and the history
+// comes above it later (pane_history_restore), with NORMAL's cursor kept on its text.
+static void expect_snapshot(u64 chunk)
+{
+    GhosttyTerminal source = NULL;
+    u8 *bytes = NULL;
+    u64 size = 0;
+    ghostty_terminal_new(NULL, &source, 40, 5);
+    for (s32 i = 1; i <= 3000; i++)
+    {
+        char line[32];
+        s32 length = snprintf(line, sizeof line, "line %d\r\n", i);
+        ghostty_terminal_vt_write(source, (const u8 *)line, (u64)length);
+    }
+    GhosttyTerminalScrollbar want = {0}, rows = {0};
+    ghostty_terminal_get(source, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &want);
+    if (ghostty_snapshot_encode_alloc(source, NULL, &bytes, &size) != GHOSTTY_SUCCESS)
+    {
+        printf("FAIL snapshot: not encoded\n");
+        failures++;
+        return;
+    }
+    Buffer stream = {0};
+    buffer_append(&stream, bytes, size);
+    buffer_append_text(&stream, "live");
+    Pane *pane = pane_new("block:snapshot"), *list[1] = {pane};
+    app.panes = list, app.pane_count = 1;
+    copy_text(app.focused, sizeof app.focused, pane->block_id);
+    pane->w = 40, pane->h = 5;
+    pane->state = PANE_SNAPSHOT;
+    u64 ready_at = 0;
+    for (u64 at = 0; at < stream.len; at += chunk)
+    {
+        pane_on_stream_bytes(pane, stream.p + at, MIN(chunk, stream.len - at));
+        ready_at = !ready_at && pane->term ? at + chunk : ready_at;
+    }
+    char text[12];
+    row_text(pane->term, 4, text, sizeof text);
+    bool shown = !strncmp(text, "live", 4);
+    row_text(pane->term, 3, text, sizeof text);
+    shown &= !strncmp(text, "line 3000", 9);
+    if (!shown || pane->state != PANE_LIVE || !pane_history_pending(pane) || (chunk < 1000 && ready_at > size / 2))
+    {
+        printf("FAIL snapshot in chunks of %" PRIu64 ": shown %d, state %d, ready at byte %" PRIu64 " of %" PRIu64 "\n",
+               chunk, shown, pane->state, ready_at, size);
+        failures++;
+    }
+    app.mode = MODE_NORMAL;
+    normal_enter(false);
+    normal_begin();
+    Point cursor = {0, normal_rows - 2}; // (on "line 3000")
+    normal_state.cur = cursor;
+    s32 before = normal_rows, steps = 0;
+    while (pane_history_restore(pane, 0) && steps < 10000)
+    { // (a page each)
+        steps++;
+    }
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &rows);
+    if (rows.total != want.total || normal_state.cur.y != cursor.y + (s32)rows.total - before || !steps ||
+        pane_history_pending(pane) || pane->snapshot.len ||
+        mark_find_line(pane->term, (s32)rows.total, 0, "line 3000") != normal_state.cur.y)
+    {
+        printf("FAIL history in chunks of %" PRIu64 ": %d rows (want %d), cursor %d (was %d of %d), %d steps\n", chunk,
+               (s32)rows.total, (s32)want.total, normal_state.cur.y, cursor.y, before, steps);
+        failures++;
+    }
+    normal_leave(false);
+    app.mode = MODE_TERMINAL;
+    app.panes = NULL, app.pane_count = 0, app.focused[0] = 0;
+    pane_free(pane);
+    buffer_free(&stream);
+    ghostty_free(NULL, bytes, size);
+    ghostty_terminal_free(source);
+}
+
+// Neovim's edge (OSC 7701;F=left): the focus moves only as an answer to a key it was just given, once, from it
+static void expect_hand_back(const char *what, const char *stream, bool same_pane, f64 left_ms, s32 want)
+{
+    u64 n = strlen(stream);
+    for (u64 cut = 0; cut <= n; cut++)
+    {
+        Pane pane = {.nonce = 1234, .gen = 7}, other = {.gen = 8};
+        ghostty_terminal_new(NULL, &pane.term, 80, 24);
+        app.hand_back = 0;
+        navigation_may_hand_back(same_pane ? &pane : &other);
+        app.navigate_until = time_now_ms() + left_ms;
+        pane_live_write(&pane, (const u8 *)stream, cut);
+        pane_live_write(&pane, (const u8 *)stream + cut, n - cut);
+        if (app.hand_back != want)
+        {
+            printf("FAIL %s, cut at %" PRIu64 ": %d (want %d)\n", what, cut, app.hand_back, want);
+            failures++;
+        }
+        buffer_free(&pane.pre);
+        ghostty_terminal_free(pane.term);
+    }
+    app.hand_back = 0;
+}
+
 // The link at a cell, and where it is: an OSC 8 link's run of cells (across a wrapped row), a URL's own cells
 // without the full stop after it.
 static void expect_link(const char *what, const char *text, s32 x, s32 y, const char *want_url, PaneLinkSpan want)
@@ -165,6 +264,17 @@ static void expect_link(const char *what, const char *text, s32 x, s32 y, const 
 
 int main(void)
 {
+    static const u64 chunks[] = {1, 7, 100, 4096, 65536, 1 << 24};
+    for (s32 i = 0; i < (s32)array_count(chunks); i++)
+    {
+        expect_snapshot(chunks[i]);
+    }
+    expect_hand_back("neovim's edge", "\x1b]7701;F=left\a", true, 1000, 1);
+    expect_hand_back("neovim's edge, ended with ST", "\x1b]7701;F=right\x1b\\", true, 1000, 4);
+    expect_hand_back("only the first answer", "\x1b]7701;F=down\a\x1b]7701;F=up\a", true, 1000, 2);
+    expect_hand_back("too late", "\x1b]7701;F=left\a", true, -1, 0);
+    expect_hand_back("another pane", "\x1b]7701;F=left\a", false, 1000, 0);
+    expect_hand_back("not a direction", "\x1b]7701;F=lefty\a", true, 1000, 0);
     expect_link("osc 8", "see \x1b]8;;https://e.org/x\x1b\\the docs\x1b]8;;\x1b\\ here", 6, 0, "https://e.org/x",
                 (PaneLinkSpan){.is_osc8 = true, .x0 = 4, .y0 = 0, .x1 = 11, .y1 = 0});
     expect_link("osc 8 wrapped", "0123456789012345\x1b]8;;https://e.org/w\x1b\\abcdefgh\x1b]8;;\x1b\\", 2, 1,

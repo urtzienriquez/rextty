@@ -11,6 +11,8 @@ static void app_resize(s32 cols, s32 rows, s32 cell_w, s32 cell_h);
 static void app_on_title(void);
 // a pane's terminal reflows to a new size: before, then after
 static void app_on_pane_resize(Pane *p, bool before);
+// a pane's history was restored: that many rows more, above the ones it had
+static void app_on_pane_history(Pane *p, s32 rows);
 // a pane's terminal is going: nothing may keep pointers into it
 static void app_on_pane_unmirror(Pane *p);
 

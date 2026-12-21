@@ -425,6 +425,23 @@ static void normal_hold_drop(void)
     normal_hold.cursor = normal_hold.anchor = normal_hold.top = NULL;
 }
 
+static void normal_history_grew(Pane *p, s32 rows)
+{
+    if (!normal_state.on || p->gen != normal_state.gen)
+    {
+        return;
+    }
+    normal_state.cur.y += rows, normal_state.anchor.y += rows, normal_state.saved.y += rows;
+    normal_state.saved_off += (u64)rows;
+    normal_state.yank_start.y += rows, normal_state.yank_end.y += rows;
+    for (s32 i = 0; i < normal_state.match_count; i++)
+    {
+        normal_state.match_start[i].y += rows, normal_state.match_end[i].y += rows;
+    }
+    normal_row_text.valid = false;
+    app.bar_dirty = true; // (the bar's line and count)
+}
+
 static void normal_resize_begin(Pane *p)
 {
     if (!normal_state.on || p->gen != normal_state.gen || !normal_begin())

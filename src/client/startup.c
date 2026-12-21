@@ -89,9 +89,9 @@ static s32 app_attach(const char *name, s32 depth)
     {
         Pane *p = pane_by_id(json_get_str(t, "block_id", ""));
         const char *ticket = json_get_str(t, "ticket", NULL);
-        if (!p || !ticket || p->state != PANE_CLOSED || p->ticket_pending)
+        if (!p || !ticket || p->state != PANE_CLOSED || p->ticket_pending || p->in_other_tab)
         {
-            continue;
+            continue; // (the other tabs' streams open after the shown ones have come: pane_open_next)
         }
         if (pane_open(p, &app.rex.address, ticket))
         {
@@ -168,8 +168,8 @@ static void app_finish(void)
     mark_free(); // (after the panes: their marks keep their lines for the next start)
     arena_release(app.arena);
     app.arena = NULL;
-    app.panes = NULL, app.divs = NULL, app.titles = NULL, app.activities = NULL;
-    app.pane_capacity = app.divider_capacity = app.title_capacity = app.activity_capacity = 0;
+    app.panes = app.kept_panes = NULL, app.divs = NULL, app.titles = NULL, app.activities = NULL;
+    app.pane_capacity = app.kept_capacity = app.divider_capacity = app.title_capacity = app.activity_capacity = 0;
     buffer_free(&app.pending_in);
     buffer_free(&key_forward_input);
     screen_free(&app.scr);
@@ -226,6 +226,12 @@ static void app_on_pane_resize(Pane *p, bool before)
     {
         normal_resize_end(p);
     }
+}
+
+// rows of a pane's history were put above the ones it had: what counts rows from the top follows its text
+static void app_on_pane_history(Pane *p, s32 rows)
+{
+    normal_history_grew(p, rows);
 }
 
 // a pane's terminal is going: nothing may keep pointers into it

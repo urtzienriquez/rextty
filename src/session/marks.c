@@ -147,12 +147,26 @@ static bool mark_place_tracked(const MarkPlace *place, Point *at)
 }
 
 // the same place, tracked again on its own
+// a place's pane: of the session shown, or of the one kept, whose terminals hold its places too
+static Pane *mark_pane(const MarkPlace *place)
+{
+    bool kept = app.kept_session_id[0] && !strcmp(place->session_id, app.kept_session_id);
+    for (s32 i = 0; kept && i < app.kept_count; i++)
+    {
+        if (!strcmp(app.kept_panes[i]->block_id, place->block_id))
+        {
+            return app.kept_panes[i];
+        }
+    }
+    return pane_by_id(place->block_id);
+}
+
 static MarkPlace mark_place_copy(const MarkPlace *place)
 {
     MarkPlace copy = *place;
     copy.ref = NULL;
     Point at;
-    Pane *p = pane_by_id(place->block_id);
+    Pane *p = mark_pane(place);
     if (p && p->term && mark_place_tracked(place, &at))
     {
         copy.ref = mark_track(p->term, at);
@@ -261,9 +275,10 @@ static void mark_place_describe(MarkPlace *place, MarkInfo *info)
     copy_text(info->block_id, sizeof info->block_id, place->block_id);
     info->line = 0, info->x = place->x;
     copy_text(info->text, sizeof info->text, place->line);
-    Pane *p = pane_by_id(place->block_id);
+    Pane *p = mark_pane(place);
     Point at;
-    if (p && p->term && !strcmp(place->session_id, app.session_id) && mark_place_point(place, p, false, &at))
+    if (p && p->term && (p->kept || !strcmp(place->session_id, app.session_id)) &&
+        mark_place_point(place, p, false, &at))
     {
         info->line = at.y + 1, info->x = at.x;
         mark_row_text(p->term, at.y, info->text, sizeof info->text);
@@ -322,7 +337,7 @@ static void mark_globals_write(void)
             continue;
         }
         MarkPlace kept = mark->place;
-        Pane *p = pane_by_id(kept.block_id);
+        Pane *p = mark_pane(&kept);
         Point at;
         if (p && p->term && mark_place_tracked(&kept, &at))
         {
@@ -537,6 +552,10 @@ static void jump_tick(void)
     Point at = mark_state.pending.at;
     if (!mark_state.pending.resolved)
     {
+        if (pane_history_pending(p))
+        {
+            return; // (its line may be in the history still coming)
+        }
         s32 rows = mark_rows(p->term);
         if (rows != mark_state.pending.rows)
         {
@@ -568,8 +587,7 @@ static s32 jump_go(const MarkPlace *place, bool first_char)
     mark_state.pending.since = time_now_ms();
     mark_state.pending.rows = -1;
     mark_state.pending.resolved = false;
-    mark_state.pending.place = *place;
-    mark_state.pending.place.ref = NULL;
+    mark_state.pending.place = mark_place_copy(place); // (tracked, or its line's text: to find in a pane shown later)
     MarkPlace source = *place; // (found again in its pane, if it is here: the original keeps its tracking)
     if (p && place->has_point && mark_place_point(&source, p, false, &mark_state.pending.at))
     {

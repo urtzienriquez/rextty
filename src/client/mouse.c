@@ -179,11 +179,7 @@ static void pane_resize_focused(s32 dx, s32 dy)
 
 static void pane_focus_block(const char *id)
 {
-    Buffer b = {0};
-    buffer_append_text(&b, "\"block_id\":");
-    json_quote_str(&b, id);
-    session_call("session.focus_block", (char *)b.p);
-    buffer_free(&b);
+    view_focus(NULL, id);
 }
 
 // Clicking on the line at a shell's prompt moves the cursor there (Ghostty's cursor-click-to-move): the shell gets

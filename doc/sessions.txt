@@ -13,6 +13,11 @@ name typed), <C-x> closes one, <C-r> renames it. `:session {name}`,
 (<leader>sn) makes one; `:sessionclose` (`ZZ` for this one) ends one and its
 programs, after a question. |commands-sessions| has them all.
 
+Going back to the session you showed before is as quick as changing tabs:
+rextty stays attached to it and keeps its terminals up to date, until you show
+a third one. So |:clients| lists rextty on both. Another client that shows it
+meanwhile gets its own sizes; yours come back when you do.
+
 Rex keeps live sessions by itself: after a restart of the server, they come
 back with what Program Resume can restart (|program-resume|). To keep one for
 later, even after you close it, save it.

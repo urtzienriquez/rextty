@@ -82,12 +82,16 @@ with this in its config: >
         local win = vim.fn.winnr()
         vim.cmd("wincmd " .. dir)
         if vim.fn.winnr() == win and vim.env.TERM_PROGRAM == "rex" then
-          vim.system({ "rex", "--autostart=false", "-C", "rextty", "do",
-            "pane.focus", "direction=" .. name })
+          io.stderr:write("\27]7701;F=" .. name .. "\a")
         end
       end)
     end
 <
+The sequence it writes, `ESC ] 7701 ; F=left BEL`, is for rextty: it moves
+the focus from there. It counts only from the focused pane, once, within a
+second of <M-h/j/k/l> going to it, so what a program prints can't move your
+focus. It works over ssh too. A script can use |rex-do| instead.
+
 Borders are |'pane_borders'|; the panes without the focus fade by
 |'pane_dim_unfocused'|.
 

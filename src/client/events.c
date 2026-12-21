@@ -138,6 +138,30 @@ static void event_on_dropped(const Json *payload)
     }
 }
 
+// a pane's program changed, or its title (a block_event): what its tab is called. False for another event.
+static bool event_on_name(const Json *event)
+{
+    const char *name = json_get_str(event, "name", ""), *block_id = json_get_str(event, "block_id", "");
+    if (!strcmp(name, "process_changed"))
+    { // the tab shows the foreground program
+        const Json *foreground = json_get(json_get(event, "payload"), "foreground");
+        if (json_get_str(foreground, "name", NULL))
+        {
+            title_set_program(block_id, foreground);
+            app.bar_dirty = true;
+        }
+        return true;
+    }
+    if (!strcmp(name, "title_changed"))
+    { // the program set its title
+        Title *t = title_entry(block_id);
+        copy_text(t->own, sizeof t->own, json_get_str(json_get(event, "payload"), "title", ""));
+        app_on_title();
+        return true;
+    }
+    return false;
+}
+
 static void event_on_rex(void *context, const Json *ev)
 {
     (void)context;
@@ -147,6 +171,10 @@ static void event_on_rex(void *context, const Json *ev)
     {
         activity_forget_session(json_get_str(pl, "session_id", ""));
         picker_refresh("sessions");
+        if (!strcmp(json_get_str(pl, "session_id", ""), app.kept_session_id))
+        {
+            session_drop_kept();
+        }
         if (!strcmp(json_get_str(pl, "session_id", ""), app.session_id))
         {
             session_gone();
@@ -227,6 +255,10 @@ static void event_on_rex(void *context, const Json *ev)
         {
             activity_session_changed(json_get_str(pl, "session_id", "")); // (the bar's places for its panes)
         }
+        else if (!strcmp(et, "block_event") && !strcmp(json_get_str(pl, "session_id", ""), app.kept_session_id))
+        {
+            event_on_name(ep); // (its tabs' names are right when it is shown again)
+        }
         return;
     }
     if (!strcmp(et, "session_view_changed") || !strcmp(et, "session_label_changed"))
@@ -246,16 +278,11 @@ static void event_on_rex(void *context, const Json *ev)
     else if (!strcmp(et, "block_event"))
     {
         const char *name = json_get_str(ep, "name", "");
-        if (!strcmp(name, "process_changed"))
-        { // the tab shows the foreground program
-            const Json *foreground = json_get(json_get(ep, "payload"), "foreground");
-            if (json_get_str(foreground, "name", NULL))
-            {
-                title_set_program(json_get_str(ep, "block_id", ""), foreground);
-                app.bar_dirty = true;
-            }
+        if (event_on_name(ep))
+        {
+            return;
         }
-        else if (!strcmp(name, "clipboard_written"))
+        if (!strcmp(name, "clipboard_written"))
         { // a program copied text (OSC 52)
             clipboard_on_written(json_get_str(ep, "block_id", ""), json_get(ep, "payload"));
         }
@@ -263,19 +290,13 @@ static void event_on_rex(void *context, const Json *ev)
         { // (an open :ports shows them)
             picker_refresh("ports");
         }
-        else if (!strcmp(name, "title_changed"))
-        { // the program set its title
-            Title *t = title_entry(json_get_str(ep, "block_id", ""));
-            copy_text(t->own, sizeof t->own, json_get_str(json_get(ep, "payload"), "title", ""));
-            app_on_title();
-        }
     }
     else if (!strcmp(et, "block_owner_changed"))
     {
         // another client took a pane: it's theirs until this one is used (app_claim)
         Pane *p = pane_by_id(json_get_str(ep, "block_id", ""));
         const char *owner = json_get_str(ep, "owner", "");
-        if (p && strcmp(owner, app.rex.client_id) != 0)
+        if (p && *owner && strcmp(owner, app.rex.client_id) != 0) // (no owner: this one's, given up in session_keep)
         {
             p->owned = false;
             p->lost = true;

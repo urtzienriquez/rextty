@@ -76,23 +76,29 @@ static s32 session_create(const char *label, char *id, u64 n)
     return id[0] ? 0 : -1;
 }
 
-static void session_drop_state(void)
+static void session_free_pane(Pane *p)
 {
-    if (app.focused[0])
+    normal_pane_gone(p), mark_pane_gone(p), pane_free(p);
+}
+
+static void session_drop_kept(void)
+{
+    for (s32 i = 0; i < app.kept_count; i++)
     {
-        jump_focus_left(app.focused); // (leaving the session: <C-o> comes back to it)
+        session_free_pane(app.kept_panes[i]);
     }
-    for (s32 i = 0; i < app.pane_count; i++)
-    {
-        normal_pane_gone(app.panes[i]), mark_pane_gone(app.panes[i]), pane_free(app.panes[i]);
-    }
-    app.pane_count = 0;
+    app.kept_count = 0;
+    app.kept_session_id[0] = 0;
+}
+
+// what is known of the session shown, except its panes, its name and its tabs' names
+static void session_forget_view(void)
+{
     app.divider_count = 0;
     app.float_count = 0;     // (an empty session draws no old float frames)
     app.hist_moving = false; // (a reply that would have cleared it is lost with the connection)
     app.zoomed = false;
     app.minimized_count = 0;
-    app.title_count = 0;
     app.tabs = NULL; // (in the view's arena)
     app.tab_count = 0;
     json_free(app.view);
@@ -104,8 +110,99 @@ static void session_drop_state(void)
     app.active_tab[0] = app.focused[0] = app.previous_tab[0] = 0;
     app.had_windows = app.made_window = false;
     app.view_pending = app.view_again = false;
+    view_focus_forget();
     app.drag_pane_gen = 0;
     app.drag_div = -1;
+}
+
+static void session_drop_state(void)
+{
+    if (app.focused[0])
+    {
+        jump_focus_left(app.focused); // (leaving the session: <C-o> comes back to it)
+    }
+    session_drop_kept();
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        session_free_pane(app.panes[i]);
+    }
+    app.pane_count = 0;
+    app.title_count = 0;
+    session_forget_view();
+}
+
+// a request about a whole session (session.detach, session.disown_block: every pane)
+static void session_send(const char *method, const char *session_id)
+{
+    Buffer b = {0};
+    buffer_append_text(&b, "{\"session_id\":");
+    json_quote_str(&b, session_id);
+    buffer_append_byte(&b, '}');
+    rex_call(&app.rex, method, (char *)b.p, NULL, NULL);
+    buffer_free(&b);
+}
+
+// a pane put away with its session: out of sight as another tab's, without the mouse's selection
+static void session_keep_pane(Pane *p)
+{
+    if (p->term)
+    {
+        ghostty_terminal_set(p->term, GHOSTTY_TERMINAL_OPT_SELECTION, NULL);
+    }
+    frontend_pane_freed(p); // (the mouse's selection)
+    p->kept = p->in_other_tab = true;
+    p->w = p->h = 0;
+    p->owned = p->lost = false; // (whoever shows it now sets its size)
+    p->asked_w = p->asked_h = 0;
+    p->resize_redraw_until = 0, p->resize_applied = false;
+}
+
+// a pane of the session gone back to, as it is now; view_apply places it, or drops it if it was closed meanwhile
+static void session_restore_pane(Pane *p)
+{
+    p->kept = false;
+    p->dirty = p->redraw = true;
+    p->retry_at = 0;          // (its stream ended meanwhile: another at once)
+    frontend_pane_created(p); // (the colours may have changed)
+    help_on_output(p);
+}
+
+// The panes shown change places with the kept ones: `id`'s come back if they are those, and this session's are kept
+// (keep: rextty stays attached to it, and gives up its panes' sizes) or go, and rextty with them.
+static void session_swap_panes(const char *id, bool keep)
+{
+    if (app.kept_session_id[0] && strcmp(app.kept_session_id, id))
+    {
+        char dropped[96];
+        copy_text(dropped, sizeof dropped, app.kept_session_id);
+        session_drop_kept();
+        session_send("session.detach", dropped);
+    }
+    Pane **panes = app.panes;
+    s32 count = app.pane_count, capacity = app.pane_capacity;
+    app.panes = app.kept_panes, app.pane_count = app.kept_count, app.pane_capacity = app.kept_capacity;
+    app.kept_panes = panes, app.kept_count = 0, app.kept_capacity = capacity;
+    app.kept_session_id[0] = 0;
+    for (s32 i = 0; i < count; i++)
+    {
+        if (keep && panes[i]->term && panes[i]->state == PANE_LIVE)
+        {
+            session_keep_pane(panes[i]);
+            app.kept_panes[app.kept_count++] = panes[i];
+        }
+        else
+        {
+            session_free_pane(panes[i]);
+        }
+    }
+    if (app.kept_count)
+    {
+        copy_text(app.kept_session_id, sizeof app.kept_session_id, app.session_id);
+    }
+    if (app.session_id[0])
+    { // (its panes' sizes pass to the next client in line)
+        session_send(app.kept_count ? "session.disown_block" : "session.detach", app.session_id);
+    }
 }
 
 // A session whose view holds the pane this rextty draws in can't be shown: rextty would draw its own drawing, and
@@ -116,17 +213,16 @@ static bool session_holds_rextty(const char *session_id, const char *label, cons
     {
         return false;
     }
-    Buffer b = {0};
-    buffer_append_text(&b, "{\"session_id\":");
-    json_quote_str(&b, session_id);
-    buffer_append_byte(&b, '}');
-    rex_call(&app.rex, "session.detach", (char *)b.p, NULL, NULL);
-    buffer_free(&b);
+    session_send("session.detach", session_id);
     fail("session %s holds the pane this rextty runs in: name another", label);
     return true;
 }
 
-static s32 session_switch(const char *id)
+// how long the old session's picture stays at most while the new one's focused pane comes (else a blank screen flashes)
+#define SESSION_HOLD_MS 100.0
+
+// keep: this session's terminals stay, for going back (not when it has ended)
+static s32 session_switch_from(const char *id, bool keep)
 {
     if (!strcmp(id, app.session_id) && app.view)
     {
@@ -136,12 +232,15 @@ static s32 session_switch(const char *id)
     buffer_append_text(&b, "{\"session_id\":");
     json_quote_str(&b, id);
     buffer_append_byte(&b, '}');
+    app.switch_at = time_now_ms(), app.switch_shown = false;
+    view_switch_note("session");
     Json *r = rex_call_sync(&app.rex, "session.attach", (char *)b.p, 10000);
     buffer_free(&b);
     if (!r)
     {
         return -1;
     }
+    view_switch_note("attached");
     const Json *view = json_get(r, "view");
     if (!view || view->type != J_OBJ)
     {
@@ -154,22 +253,33 @@ static s32 session_switch(const char *id)
         json_free(r);
         return -1;
     }
-    session_drop_state();
-    if (app.session_id[0])
-    { // leave the one we showed (its panes pass to the next client in line)
-        Buffer d = {0};
-        buffer_append_text(&d, "{\"session_id\":");
-        json_quote_str(&d, app.session_id);
-        buffer_append_byte(&d, '}');
-        rex_call(&app.rex, "session.detach", (char *)d.p, NULL, NULL);
-        buffer_free(&d);
+    if (app.focused[0])
+    {
+        jump_focus_left(app.focused); // (<C-o> comes back to it)
     }
+    normal_leave_pane(); // (while its pane is still one of this session's)
+    app.session_id[0] ? session_swap_panes(id, keep) : session_drop_state();
+    session_forget_view();
     copy_text(app.session_id, sizeof app.session_id, id);
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        session_restore_pane(app.panes[i]); // (they are this session's from here on: requests name it)
+    }
     view_apply(json_clone(view));
     json_free(r);
     app_redraw_all();
+    app.hold_until = time_now_ms() + SESSION_HOLD_MS;
+    if (pane_focused() && pane_focused()->term)
+    {
+        view_switch_note("here"); // (the session shown before this one: the next frame shows it)
+    }
     config_emit("session_changed");
     return 0;
+}
+
+static s32 session_switch(const char *id)
+{
+    return session_switch_from(id, true);
 }
 
 static void session_gone(void)
@@ -192,7 +302,7 @@ static void session_gone(void)
         }
         char old[128];
         copy_text(old, sizeof old, app.session_label);
-        if (!session_switch(v[i].id))
+        if (!session_switch_from(v[i].id, false))
         {
             notify(false, "session %s ended", old);
             scratch_end(scratch);
@@ -209,12 +319,12 @@ static void session_call(const char *method, const char *extra)
     session_call_with(method, extra, NULL, NULL, 0);
 }
 
-static void session_call_with(const char *method, const char *extra, RexReply reply, const void *context,
-                              u64 context_size)
+static s32 session_call_with(const char *method, const char *extra, RexReply reply, const void *context,
+                             u64 context_size)
 {
     if (!strncmp(method, "session.focus_", 14))
     {
-        app.switch_at = time_now_ms();
+        app.switch_at = time_now_ms(), app.switch_shown = false;
         view_switch_note(method + 8);
     }
     Buffer b = {0};
@@ -226,6 +336,7 @@ static void session_call_with(const char *method, const char *extra, RexReply re
         buffer_append_text(&b, extra);
     }
     buffer_append_byte(&b, '}');
-    rex_call_with(&app.rex, method, (char *)b.p, reply, NULL, context, context_size);
+    s32 r = rex_call_with(&app.rex, method, (char *)b.p, reply, NULL, context, context_size);
     buffer_free(&b);
+    return r;
 }

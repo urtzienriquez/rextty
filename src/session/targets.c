@@ -63,7 +63,8 @@ static void target_add_view(Arena *arena, PaneInfo **items, s32 *count, s32 *cap
                 copy_text(info->tab_id, sizeof info->tab_id, json_get_str(w, "window_id", ""));
                 target_tab_name(w, info->tab_name, sizeof info->tab_name);
                 info->tab_index = tab_index;
-                info->tab_active = !strcmp(info->tab_id, json_get_str(view, "active_window_id", ""));
+                info->tab_active = !strcmp(info->tab_id, view == app.view ? app.active_tab
+                                                                          : json_get_str(view, "active_window_id", ""));
                 copy_text(info->label, sizeof info->label, json_get_str(b, "label", ""));
                 const char *own = view_label_of(b);
                 copy_text(info->name, sizeof info->name, own ? own : "");
@@ -88,23 +89,30 @@ static s32 target_pane_list(Arena *arena, bool every_session, PaneInfo **out)
             scratch_end(scratch);
             return -1;
         }
+        const char **requests = arena_push_array(scratch.arena, const char *, session_count);
+        const char **labels = arena_push_array(scratch.arena, const char *, session_count);
+        Json **views = arena_push_array(scratch.arena, Json *, session_count);
+        s32 request_count = 0;
         for (s32 i = 0; i < session_count; i++)
         {
             if (!strcmp(sessions[i].id, app.session_id))
             {
                 continue; // (the shown one: its view is here)
             }
-            Buffer request = {0};
+            Buffer request = {.arena = scratch.arena};
             buffer_append_text(&request, "{\"session_id\":");
             json_quote_str(&request, sessions[i].id);
             buffer_append_byte(&request, '}');
-            Json *view = rex_call_sync(&app.rex, "session.view", (char *)request.p, 2000);
-            buffer_free(&request);
-            clear_error(); // (a session that can't answer is left out)
-            if (view)
+            labels[request_count] = sessions[i].label;
+            requests[request_count++] = (char *)request.p;
+        }
+        rex_call_sync_many(&app.rex, "session.view", requests, request_count, 2000, views);
+        for (s32 i = 0; i < request_count; i++)
+        {
+            if (views[i]) // (a session that can't answer is left out)
             {
-                target_add_view(arena, &items, &count, &capacity, sessions[i].label, view);
-                json_free(view);
+                target_add_view(arena, &items, &count, &capacity, labels[i], views[i]);
+                json_free(views[i]);
             }
         }
         scratch_end(scratch);

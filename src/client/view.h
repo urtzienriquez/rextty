@@ -52,5 +52,13 @@ static void view_apply(Json *view);
 // a stage of a focus or tab change, logged with the time since it was asked (app.switch_at)
 static void view_switch_note(const char *stage);
 static void view_request(void);
+// focus a pane (block_id), or a tab (window_id: block_id NULL): shown at once where rextty knows what Rex will do, and
+// asked of Rex
+static void view_focus(const char *window_id, const char *block_id);
+// the focus requests not answered yet count no more: another session, or the connection they were made on ended
+static void view_focus_forget(void);
+// the pane `steps` after the focused one in the tab's layout, round its ends, as Rex orders them; NULL when only Rex
+// knows (floating panes, a zoom)
+static const char *view_block_after(s32 steps);
 
 #endif

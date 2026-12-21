@@ -16,12 +16,16 @@ static s32 session_find_labeled(const char *name, char *id, u64 n, char *label, 
 static s32 session_find_id(const char *name, char *id, u64 n);
 static s32 session_create(const char *label, char *id, u64 n);
 static void session_drop_state(void);
+// Show another session. The one left stays attached with its terminals up to date (app.kept_panes) until a third is
+// shown, so that going back is as quick as changing tabs.
 static s32 session_switch(const char *id);
+// the kept session's panes go (it ended, or the connection did)
+static void session_drop_kept(void);
 // ours was destroyed: go to another, or quit
 static void session_gone(void);
 static void session_call(const char *method, const char *extra);
 // the same, with a callback for the reply (context: copied, as rex_call_with)
-static void session_call_with(const char *method, const char *extra, RexReply reply, const void *context,
-                              u64 context_size);
+static s32 session_call_with(const char *method, const char *extra, RexReply reply, const void *context,
+                             u64 context_size);
 
 #endif

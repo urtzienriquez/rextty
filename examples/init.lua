@@ -94,7 +94,7 @@ map("", "<C-M-j>", ":tabnext")
 map("", "<C-M-k>", ":tabprevious")
 
 -- alt+h/j/k/l move between panes by default, and go to vim/nvim first (in either
--- mode) (nvim hands back at its edges with `rex -C rextty do pane.focus direction=...`).
+-- mode) (nvim hands back at its edges with an escape sequence: `:help nvim-navigate`).
 -- To have plain pane moves instead: map("", "<M-h>", ":panefocus left"), and so on.
 
 -- A function: pick a project in the minibuffer and open a session for it.

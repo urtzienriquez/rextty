@@ -350,11 +350,7 @@ static s32 command_tabnew(Args *a)
 
 static void tab_focus_id(const char *id)
 {
-    Buffer b = {0};
-    buffer_append_text(&b, "\"window_id\":");
-    json_quote_str(&b, id);
-    session_call("session.focus_window", (char *)b.p);
-    buffer_free(&b);
+    view_focus(id, NULL);
 }
 
 // steps tabs on or back, round from the last to the first (as Vim's gt and N gT)
@@ -617,18 +613,26 @@ static s32 command_panefocus(Args *a)
     }
     if (which && (!strcmp(which, "next") || !strcmp(which, "+")))
     {
-        session_call("session.focus_next_pane", "\"wrap\":true"); // (after the last: the first, as Neovim's <C-w>w)
+        const char *next = view_block_after(1); // (after the last: the first, as Neovim's <C-w>w)
+        next ? pane_focus_block(next) : session_call("session.focus_next_pane", "\"wrap\":true");
         return 0;
     }
     if (which && (!strcmp(which, "previous") || !strcmp(which, "-")))
     {
-        session_call("session.focus_previous_pane", "\"wrap\":true");
+        const char *before = view_block_after(-1);
+        before ? pane_focus_block(before) : session_call("session.focus_previous_pane", "\"wrap\":true");
         return 0;
     }
     s32 d = command_direction_arg(a);
     if (d < 0)
     {
         return -1;
+    }
+    Pane *from = pane_focused(), *to = from && !from->z ? pane_to_focus(from, d) : NULL;
+    if (to)
+    {
+        pane_focus_block(to->block_id);
+        return 0;
     }
     char extra[64];
     snprintf(extra, sizeof extra, "\"direction\":\"%s\",\"wrap\":false", dirs[d]);
@@ -642,6 +646,7 @@ static s32 command_panenavigate(Args *a)
 {
     if (key_focused_runs_vim() && app_pass_key())
     {
+        navigation_may_hand_back(pane_focused());
         return 0;
     }
     return command_panefocus(a);

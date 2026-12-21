@@ -78,12 +78,29 @@ static void app_pane_readable(Pane *p)
 
 static Pane *app_pane_by_gen(u64 gen)
 {
-    return pane_by_gen(gen);
+    for (s32 i = 0; i < pane_count_streams(); i++)
+    {
+        if (pane_stream_at(i)->gen == gen)
+        {
+            return pane_stream_at(i);
+        }
+    }
+    return NULL;
 }
+
+// a tick this long can delay a frame: it is logged with what took the time
+#define SLOW_TICK_MS 4.0
+
+// how long a tick restores panes' histories (all panes together; a page at least for each)
+#define HISTORY_TICK_MS 2.0
+// how long a tick compresses the history of quiet panes (all together), and the longest that frames put it off
+#define COMPRESS_TICK_MS 2.0
+#define ZIP_LATEST_MS 250.0
 
 // the work between events; returns how long until it's due again (ms)
 static s32 app_tick(void)
 {
+    f64 began = time_now_ms();
     f64 edit_due = 0; // (keys waiting for a change to be drawn: when they go on regardless)
     if (app.reconnecting && time_now_ms() >= app.reconnect_at)
     {
@@ -109,6 +126,7 @@ static s32 app_tick(void)
         }
     }
     f64 now = time_now_ms(), wake = now + PING_MS;
+    f64 rex_ms = now - began; // (Rex's messages, Lua's events)
     if (edit_due)
     {
         wake = MIN(wake, edit_due);
@@ -175,13 +193,44 @@ static s32 app_tick(void)
     {
         wake = MIN(wake, async_at);
     }
-    for (s32 i = 0; i < app.pane_count; i++)
+    if (!app.reconnecting)
     {
-        f64 at = pane_compress(app.panes[i], now);
+        pane_open_next();
+    }
+    if (app.hold_until)
+    {
+        wake = MIN(wake, app.hold_until);
+    }
+    f64 compress_began = time_now_ms();
+    f64 restore_stop = compress_began + HISTORY_TICK_MS;
+    // (a frame goes before compressing, which can wait; but not forever, where one pane never rests)
+    bool frame_waits = app_needs_compose() && now < app.compressed_at + ZIP_LATEST_MS, compressing = false;
+    f64 compress_stop = frame_waits ? 0 : compress_began + COMPRESS_TICK_MS;
+    app.compressed_at = frame_waits ? app.compressed_at : now;
+    for (s32 i = 0; i < pane_count_streams(); i++)
+    {
+        Pane *p = pane_stream_at(i);
+        if (pane_history_restore(p, restore_stop))
+        {
+            wake = now; // (the rest after a look at input, and a frame)
+        }
+        f64 at = pane_compress(p, now, compress_stop, &app.trim_due);
         if (at)
         {
             wake = MIN(wake, at);
+            compressing |= at < compress_began + ZIP_IDLE_MS / 2;
         }
+    }
+    if (app.trim_due && !compressing && !frame_waits)
+    { // (once, after the last pane: what a flood used goes back to the system)
+        app.trim_due = false;
+        malloc_trim(0);
+    }
+    f64 ended = time_now_ms();
+    if (ended - began > SLOW_TICK_MS)
+    {
+        LOG("tick: %.1f ms (Rex and Lua %.1f, timers %.1f, compressing %.1f)", ended - began, rex_ms,
+            compress_began - now, ended - compress_began);
     }
     if (!app.reconnecting && now - app.last_ping > PING_MS)
     {
@@ -193,7 +242,8 @@ static s32 app_tick(void)
 
 static inline bool app_needs_compose(void)
 {
-    if (app.layout_dirty || app.bar_dirty || app.scr.repaint || app_title_dirty || (app.pick.on && app.pick.dirty))
+    if (app.layout_dirty || app.borders_dirty || app.bar_dirty || app.scr.repaint || app_title_dirty ||
+        (app.pick.on && app.pick.dirty))
     {
         return true;
     }

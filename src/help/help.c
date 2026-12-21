@@ -770,9 +770,7 @@ static void help_focus(Pane *p)
 {
     if (strcmp(app.focused, p->block_id))
     {
-        char focus[160];
-        snprintf(focus, sizeof focus, "\"block_id\":\"%s\"", p->block_id);
-        session_call("session.focus_block", focus);
+        pane_focus_block(p->block_id);
     }
 }
 
@@ -884,6 +882,10 @@ static s32 help_word(const char *word)
 // output reached a pane (terminal/pane.c): a reader's text may now hold what it is to show
 static void help_on_output(Pane *p)
 {
+    if (p->kept)
+    {
+        return; // (not shown: when it is again, session_restore_pane)
+    }
     if (help_pane_is(p))
     {
         help_reader_try_jump(&help_state.reader);

@@ -212,6 +212,17 @@ static void normal_each_pane_binding(void (*fn)(void *context, const char *keys,
 }
 
 // NORMAL mode is on the focused pane (it moves with the focus)
+static bool normal_leave_pane(void)
+{
+    bool wheel = normal_state.on && normal_state.by_wheel;
+    normal_leave(!wheel); // (the pane left keeps its place: back on it, NORMAL mode is where it was)
+    if (wheel)
+    { // (scrolled back from TERMINAL mode: that pane only)
+        app.mode = MODE_TERMINAL;
+    }
+    return wheel;
+}
+
 static void normal_sync(void)
 {
     Pane *f = pane_focused();
@@ -228,11 +239,8 @@ static void normal_sync(void)
     }
     if (normal_state.on && (!f || f->gen != normal_state.gen))
     {
-        bool wheel = normal_state.by_wheel;
-        normal_leave(!wheel); // (the pane left keeps its place: back on it, NORMAL mode is where it was)
-        if (wheel)
-        { // (scrolled back from TERMINAL mode: that pane only)
-            app.mode = MODE_TERMINAL;
+        if (normal_leave_pane())
+        {
             activity_seen(); // (the pane focused now, in TERMINAL mode)
             return;
         }

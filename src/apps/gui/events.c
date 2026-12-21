@@ -7,9 +7,9 @@ static void gui_source_sync_fds(GSource *s)
     {
         want[nwant++] = app.rex.ws.fd;
     }
-    for (s32 i = 0; i < app.pane_count && nwant < 1 + 512; i++)
+    for (s32 i = 0; i < pane_count_streams() && nwant < 1 + 512; i++)
     {
-        Pane *p = app.panes[i];
+        Pane *p = pane_stream_at(i);
         if (p->ws.fd >= 0 && p->state != PANE_CLOSED)
         {
             want[nwant++] = p->ws.fd;
@@ -95,11 +95,11 @@ static gboolean gui_source_dispatch(GSource *s, GSourceFunc cb, gpointer user_da
             continue;
         }
         bool pane = false;
-        for (s32 i = 0; i < app.pane_count && !pane; i++)
+        for (s32 i = 0; i < pane_count_streams() && !pane; i++)
         {
-            if (app.panes[i]->ws.fd == fd)
+            if (pane_stream_at(i)->ws.fd == fd)
             {
-                app_pane_readable(app.panes[i]);
+                app_pane_readable(pane_stream_at(i));
                 pane = true;
             }
         }

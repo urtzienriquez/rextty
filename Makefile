@@ -34,7 +34,7 @@ GUI_LIBS    = $(shell pkg-config --libs $(GUI_PKGS))
 
 HELP_PAGES := src/help/help_pages.h
 SOURCES := $(sort $(shell find src -name '*.[ch]') $(HELP_PAGES))
-TESTS   := json keys rexkey keyenc fuzzy pane themes saved keymap help tutor scripting address commands marks
+TESTS   := json keys rexkey keyenc fuzzy pane themes saved keymap help tutor scripting address commands marks focus font
 
 all: build/rextty
 debug: build/rextty-debug
@@ -83,5 +83,9 @@ test: $(TESTS:%=build/%_test)
 
 build/%_test: tests/%_test.c $(SOURCES) $(DEPS) | build
 	$(CC) -std=c11 $(WARN) -Wno-unused-function $(DEBUG) $(CPPFLAGS) -o $@ $< $(LDFLAGS) $(LIBS)
+
+# (font: the window's own code)
+build/font_test: CPPFLAGS += $(GUI_CFLAGS)
+build/font_test: LIBS += $(GUI_LIBS)
 
 .PHONY: all debug test install clean distclean

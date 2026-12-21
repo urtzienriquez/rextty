@@ -27,14 +27,23 @@ typedef struct Pane
     char block_id[96];
     u64 gen;             // unique: identifies the pane in async replies
     bool ticket_pending; // a data.connect is in flight
+    u64 focus_order;     // greater: focused later (0: not since rextty attached); see pane_to_focus
+    bool kept;           // of the session shown before (app.kept_panes): its output shows and tells nothing
+    bool opens_later;    // in a tab not shown: its stream waits for the shown panes' (pane_open_next)
     f64 retry_at;        // when to reopen a dropped stream (0: no plan)
     f64 hold_since;      // when its synchronized update (2026) began
     char title[256];     // the program's title (OSC 0/2), via block events
     WebSocket ws;
     PaneState state;
     u64 nonce;            // tags Rex's own APC records
-    Buffer pre;           // snapshot bytes / a record split across chunks
-    GhosttyTerminal term; // the mirror (NULL until the snapshot is decoded)
+    Buffer pre;           // a record split across chunks
+    GhosttyTerminal term; // the mirror (NULL until the snapshot's READY)
+    // The snapshot, kept until its history is restored (pane_history_restore; decoder NULL: nothing waits): its bytes,
+    // how many are whole records, how many the decoder has read, and whether READY and FINISH came.
+    Buffer snapshot;
+    u64 snapshot_whole, snapshot_read;
+    bool snapshot_ready, snapshot_finished;
+    GhosttySnapshotDecoder snapshot_decoder;
     GhosttyRenderState rs;
     GhosttyRenderStateRowIterator rows;
     GhosttyRenderStateRowCells cells;
@@ -100,7 +109,13 @@ static void pane_free(Pane *p);
 static s32 pane_open(Pane *p, RexAddress *address, const char *ticket);
 // whether row y (counted as tag says) continues on the row under it
 static bool pane_row_wraps(GhosttyTerminal term, GhosttyPointTag tag, s32 y);
-static f64 pane_compress(Pane *p, f64 now);
+static f64 pane_compress(Pane *p, f64 now, f64 stop, bool *finished);
+// its history is still coming, or being restored
+static bool pane_history_pending(const Pane *p);
+// restore more of it until the time is `stop`; true when there is more to do now
+static bool pane_history_restore(Pane *p, f64 stop);
+// restore all that has come (before something that needs it)
+static void pane_history_finish(Pane *p);
 // the stream is readable: read and apply what arrived. -1 when it ended.
 static s32 pane_on_readable(Pane *p);
 // the link at a cell (its OSC 8 link, or an http(s) link in the text around it); false if none

@@ -356,15 +356,9 @@ static Json *rex_take_queued_reply(Rex *rex, s64 id)
     return NULL;
 }
 
-static Json *rex_call_sync(Rex *rex, const char *method, const char *payload_json, s32 timeout_ms)
+// the reply to a request sent (its payload), waiting for it until `deadline`; NULL and fail
+static Json *rex_wait_reply(Rex *rex, s64 id, const char *method, f64 deadline)
 {
-    s64 id = rex_send_request(rex, method, payload_json);
-    if (id < 0)
-    {
-        fail("can't send %s", method);
-        return NULL;
-    }
-    f64 deadline = time_now_ms() + timeout_ms;
     for (;;)
     {
         Json *m = rex_take_queued_reply(rex, id); // (it came while a call inside ours waited)
@@ -400,6 +394,35 @@ static Json *rex_call_sync(Rex *rex, const char *method, const char *payload_jso
         }
         return payload;
     }
+}
+
+static Json *rex_call_sync(Rex *rex, const char *method, const char *payload_json, s32 timeout_ms)
+{
+    s64 id = rex_send_request(rex, method, payload_json);
+    if (id < 0)
+    {
+        fail("can't send %s", method);
+        return NULL;
+    }
+    return rex_wait_reply(rex, id, method, time_now_ms() + timeout_ms);
+}
+
+static void rex_call_sync_many(Rex *rex, const char *method, const char **payloads, s32 count, s32 timeout_ms,
+                               Json **replies)
+{
+    ArenaTemp scratch = scratch_begin(NULL);
+    s64 *ids = arena_push_array(scratch.arena, s64, count);
+    for (s32 i = 0; i < count; i++)
+    {
+        ids[i] = rex_send_request(rex, method, payloads[i]);
+    }
+    f64 deadline = time_now_ms() + timeout_ms;
+    for (s32 i = 0; i < count; i++)
+    {
+        replies[i] = ids[i] < 0 ? NULL : rex_wait_reply(rex, ids[i], method, deadline);
+        clear_error(); // (one that can't answer is NULL, and the rest go on)
+    }
+    scratch_end(scratch);
 }
 
 // the messages already read (a synchronous call can leave some behind it, and

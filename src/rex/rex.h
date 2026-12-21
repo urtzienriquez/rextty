@@ -63,6 +63,10 @@ static s32 rex_call_with(Rex *rex, const char *method, const char *payload_json,
 // Send and wait for the reply (up to timeout_ms). Returns the payload (the caller frees it) or NULL (fail()). Other
 // messages that arrive meanwhile (events, other replies) are queued and delivered by rex_dispatch_queued().
 static Json *rex_call_sync(Rex *rex, const char *method, const char *payload_json, s32 timeout_ms);
+// several requests of one method at once: all are sent, then their replies waited for (one round trip, not one each).
+// replies[i]: as rex_call_sync's (json_free), NULL for one that failed or didn't come in time.
+static void rex_call_sync_many(Rex *rex, const char *method, const char **payloads, s32 count, s32 timeout_ms,
+                               Json **replies);
 // handle what's already read (after synchronous calls)
 static void rex_drain(Rex *rex);
 // Call when the socket is readable. -1 when the connection is gone.
