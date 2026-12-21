@@ -260,6 +260,8 @@ static GlImage *gui_rect_push(u32 rgba, s32 x, s32 y, s32 w, s32 h)
 static void gui_scrollbars_build(void)
 {
     u32 color = gui_rgba(app.theme.foreground, 0x60); // (the text's colour, faint)
+    s32 bottom =
+        (app.pick.on ? picker_top() : app.scr.rows) * font_metrics()->cell_h; // (the minibuffer covers the rest)
     f64 next = 0;
     for (s32 i = 0; i < app.pane_count; i++)
     {
@@ -269,7 +271,11 @@ static void gui_scrollbars_build(void)
         {
             continue;
         }
-        gui_rect_push(color, bar.x, bar.thumb_y, bar.w, bar.thumb_h);
+        GlImage *thumb = gui_rect_push(color, bar.x, bar.thumb_y, bar.w, bar.thumb_h);
+        if (thumb)
+        { // (only what is drawn is cut: the thumb still says where the view is)
+            thumb->clip_h = MIN(thumb->clip_h, bottom - thumb->clip_y);
+        }
         if (bar.rows.offset + bar.rows.len >= bar.rows.total)
         {
             f64 at = p->view_moved_at + GUI_SCROLLBAR_SHOW_MS;

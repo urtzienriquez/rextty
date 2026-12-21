@@ -39,7 +39,11 @@ static bool gui_scrollbar_at(Pane *p, f64 x, f64 y)
 {
     s32 pad_left, pad_top;
     gui_grid_padding(&pad_left, &pad_top);
-    f64 px = x * gui.scale - pad_left;
+    f64 px = x * gui.scale - pad_left, py = y * gui.scale - pad_top;
+    if (app.pick.on && py >= picker_top() * font_metrics()->cell_h)
+    {
+        return false; // (the minibuffer covers it)
+    }
     GuiScrollbar bar;
     return gui_scrollbar_of(p, &bar) && px >= bar.x - 4 && px <= bar.x + bar.w + 1; // (a little wider: it's thin)
 }
