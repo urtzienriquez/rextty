@@ -162,6 +162,53 @@ static s32 servers_switch(const char *server)
     return 0;
 }
 
+// how often server_stop lists the sessions again: another client can make one while they are closed
+#define SERVER_STOP_PASSES 3
+
+static s32 server_stop(Rex *rex)
+{
+    if (rex->address.kind == ADDRESS_HTTPS || rex->address.kind == ADDRESS_HTTP)
+    { // (Rex refuses server.stop over TCP: known before any session is closed)
+        fail("Rex stops only from its own machine or over ssh, not over HTTP (%s)", address_name(&rex->address));
+        return -1;
+    }
+    ArenaTemp scratch = scratch_begin(NULL);
+    SessionInfo *sessions;
+    s32 count = session_list_from(rex, scratch.arena, &sessions);
+    char close_error[512] = "";
+    for (s32 pass = 0; pass < SERVER_STOP_PASSES && count > 0; pass++)
+    {
+        for (s32 i = 0; i < count && !rex->ws.closed; i++)
+        {
+            Buffer b = {.arena = scratch.arena};
+            buffer_append_text(&b, "{\"session_id\":");
+            json_quote_str(&b, sessions[i].id);
+            buffer_append_byte(&b, '}');
+            // (a connection may only destroy a session it's attached to; attached already is no error of ours)
+            json_free(rex_call_sync(rex, "session.attach", (char *)b.p, 10000));
+            clear_error();
+            json_free(rex_call_sync(rex, "session.destroy", (char *)b.p, 10000));
+            take_error(close_error, sizeof close_error); // (told only if the session is still there after)
+        }
+        count = session_list_from(rex, scratch.arena, &sessions);
+    }
+    if (count > 0)
+    {
+        fail("session %s is still open%s%s", sessions[0].label, close_error[0] ? ": " : "", close_error);
+    }
+    scratch_end(scratch);
+    if (!count)
+    {
+        json_free(rex_call_sync(rex, "server.stop", "{}", 10000));
+    }
+    if (rex->ws.closed)
+    { // (it may close before replying, or end by itself with its last session: rex server run --exit-empty)
+        clear_error();
+        return 0;
+    }
+    return error_message()[0] ? -1 : 0;
+}
+
 // the list :servers shows (its copy is the picker's context)
 typedef struct
 {

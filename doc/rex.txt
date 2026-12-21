@@ -9,9 +9,10 @@ the programs keep running when every client has gone, and Rex saves its
 sessions and brings them back after a restart (|program-resume|).
 
 rextty talks to the server through its socket: `REX_SOCKET`, else Rex's own
-(|rextty-environment|). `:serverstop` (`ZQ`) stops the server and every program
-in it, after a question (|'confirm_kill'|); `rextty serverstop -y` does it from
-a shell.
+(|rextty-environment|). `:serverstop` (`ZQ`) closes every session and stops the
+server, after a question (|'confirm_kill'|): the next `rextty` starts with a
+clean session. `rextty serverstop -y` does it from a shell. To stop the server
+and have it bring the sessions back when it next starts: `rex server stop`.
 
 ==============================================================================
 WHAT REX HOLDS                                                   *rex-objects*

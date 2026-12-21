@@ -40,7 +40,7 @@ rextty --tui [NAME]          the same, inside this terminal
 rextty sessions              list sessions
 rextty sessionrestore [NAME] bring back a saved session (no NAME: list the saved ones)
 rextty sessionclose NAME     end a session and its programs
-rextty serverstop [-y]       stop the Rex server and every program in it
+rextty serverstop [-y]       close every session and stop the Rex server
 rextty --clean [NAME]        the same with the defaults: no init.lua
 rextty -S SERVER ...         the same on another Rex server (also $REX_SERVER)
 rextty help [TOPIC]          read the help in your pager (piped: as text)
@@ -259,7 +259,7 @@ and what they do, like mini.clue. `+name` marks a group of more keys.
 | `+ - =` | zoom in, out, back to 100% (the window: its font, a point at a time; in a terminal the zoom is the terminal's own) |
 | `ZD` | detach: leave, the session keeps running |
 | `ZZ` | close the session and its programs (asks first) |
-| `ZQ` | stop the Rex server and every program in it (asks first) |
+| `ZQ` | close every session and stop the Rex server: the next `rextty` starts clean (asks first; `rex server stop` keeps the sessions) |
 | `ctrl+w h/j/k/l`, arrows, `w p` | focus a pane; the next, the previous |
 | `ctrl+w H/J/K/L` | move the pane (swap with the neighbour) |
 | `ctrl+w v / s` | split right / down |

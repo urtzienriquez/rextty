@@ -66,7 +66,7 @@ In NORMAL mode:
   gt  gT  g<Tab>     the next tab, the one before, the last one (|gt|)
   g?                 this help                                  (|:help|)   *g?*
   <C-w>…             panes, splits and tabs                     (|CTRL-W|)
-  ZD  ZZ  ZQ         detach, close the session, stop the server (|ZD|)
+  ZD  ZZ  ZQ         detach, close the session, quit everything (|ZQ|)
 In TERMINAL mode:
   <C-\><C-n>         NORMAL mode                                (|<C-\><C-n>|)
   <M-Space>          one NORMAL command, then TERMINAL again    (|<M-Space>|)

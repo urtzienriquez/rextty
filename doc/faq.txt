@@ -11,6 +11,8 @@ How do I type into my shell?                                   *faq-typing*
 How do I quit?                                                   *faq-quit*
         `:detach` or `ZD` leaves rextty; your session keeps running, and
         `rextty` brings it back. `ZZ` ends the session and its programs.
+        `ZQ` ends every session and the Rex server: the next `rextty` starts
+        clean.
 
 How do I copy text?                                              *faq-copy*
         In NORMAL mode, `v`, move, `y` (|yanking|); or hold shift and

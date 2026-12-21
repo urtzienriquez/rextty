@@ -36,7 +36,7 @@ STARTING                                                       *rextty-start*
   rextty sessionrestore [name] bring back a saved session and attach (no
                                name: list the saved ones) |:sessionrestore|
   rextty sessionclose {name}   end a session and its programs
-  rextty serverstop [-y]       stop the Rex server and every program in it
+  rextty serverstop [-y]       close every session and stop the Rex server
   rextty events [N]            print the server's events for N seconds (10):
                                a debugging aid
   rextty help [topic]          read this help (|rextty-help-shell|)

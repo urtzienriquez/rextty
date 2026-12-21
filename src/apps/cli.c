@@ -14,7 +14,7 @@ static void cli_usage(FILE *f)
           "       rextty sessionrestore [NAME]  bring back a saved session and attach to it\n"
           "                                     (open already: attach; no NAME: list them)\n"
           "       rextty sessionclose NAME      end a session and its programs\n"
-          "       rextty serverstop [-y]        stop the Rex server and every program in it\n"
+          "       rextty serverstop [-y]        close every session and stop the Rex server\n"
           "       rextty events [N]             print the server's events for N seconds (10)\n"
           "       rextty help [TOPIC]           read the help (:help) from TOPIC on\n"
           "\n"
@@ -124,10 +124,10 @@ static s32 cli_serverstop(bool yes)
     {
         if (!isatty(STDIN_FILENO))
         {
-            fputs("rextty: serverstop ends every program in every session; pass -y to confirm\n", stderr);
+            fputs("rextty: serverstop closes every session and its programs; pass -y to confirm\n", stderr);
             return 1;
         }
-        fputs("Stop the Rex server and every program in it? [y/N] ", stderr);
+        fputs("Close every session and stop the Rex server? [y/N] ", stderr);
         char line[16];
         if (!fgets(line, sizeof line, stdin) || (line[0] != 'y' && line[0] != 'Y'))
         {
@@ -139,13 +139,11 @@ static s32 cli_serverstop(bool yes)
     {
         return 1;
     }
-    Json *r = rex_call_sync(&rex, "server.stop", "{}", 10000);
-    s32 status = r || rex.ws.closed ? 0 : 1; // (it may close before replying)
+    s32 status = server_stop(&rex) ? 1 : 0;
     if (status)
     {
         fprintf(stderr, "rextty: %s\n", error_message());
     }
-    json_free(r);
     rex_disconnect(&rex);
     address_close(&rex.address);
     return status;

@@ -175,7 +175,7 @@ static const struct
     {N, "ctrl+w =", "panebalance", "balance the panes"},
     {N, "shift+z shift+d", "detach", "detach (the session keeps running)"},
     {N, "shift+z shift+z", "sessionclose", "close the session (asks first)"},
-    {N, "shift+z shift+q", "serverstop", "stop the Rex server (asks first)"},
+    {N, "shift+z shift+q", "serverstop", "close every session and stop the Rex server (asks first)"},
     {T, "ctrl+\\ ctrl+n", "mode normal", "NORMAL mode"},
     {NULL, "alt+space", "normal", "one NORMAL command, then TERMINAL again (again: back now)"},
     {T, "ctrl+\\ ctrl+v", "panesend", "send the next key to the pane as it is (a rextty inside gets ctrl+\\)"},

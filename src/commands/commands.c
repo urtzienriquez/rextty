@@ -120,14 +120,12 @@ static s32 command_sessionclose(Args *a)
 static void server_stop_now(void)
 {
     app.stopping = true;
-    Json *r = rex_call_sync(&app.rex, "server.stop", "{}", 10000);
-    if (!r && !app.rex.ws.closed)
+    if (server_stop(&app.rex))
     {
         app.stopping = false;
         notify_failure("serverstop");
         return;
     }
-    json_free(r);
     snprintf(app.exit_msg, sizeof app.exit_msg, "stopped the Rex server");
     app.quit = true;
 }
@@ -148,7 +146,7 @@ static s32 command_serverstop(Args *a)
     }
     else
     {
-        prompt_open("stop the Rex server and every program in it? (y/n) ", NULL, true, server_on_confirm_stop, NULL, 0);
+        prompt_open("close every session and stop the Rex server? (y/n) ", NULL, true, server_on_confirm_stop, NULL, 0);
     }
     return 0;
 }

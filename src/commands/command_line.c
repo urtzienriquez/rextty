@@ -266,7 +266,7 @@ static bool command_takes_count(const char *name)
 static const Command commands[] = {
     // rextty itself
     {"detach",          command_detach,          NULL,                                 "leave the session running and quit"},
-    {"serverstop",      command_serverstop,      NULL,                                 "stop the Rex server and every program in it (! skips the question)"},
+    {"serverstop",      command_serverstop,      NULL,                                 "close every session and stop the Rex server (! skips the question)"},
     {"redraw",          command_redraw,          NULL,                                 "draw the screen again"},
     {"reload",          command_reload,          NULL,                                 "run init.lua again (Rex's too)"},
     {"lua",             command_lua,             NULL,                                 "CODE run Lua"},

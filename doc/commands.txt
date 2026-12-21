@@ -44,8 +44,10 @@ have runs nothing and says which they are (`:tab`). Your own commands
 :server [server]        Leave this Rex server for another: a label of            *:server*
                         `rex hosts`, or an address (|remote|). None: say
                         which this is.
-:serverstop[!]          Stop the Rex server and every program in it, after   *:serverstop*
-                        a question (|'confirm_kill'|). `ZQ`.                        *ZQ*
+:serverstop[!]          Close every session and its programs, and stop the   *:serverstop*
+                        Rex server, after a question (|'confirm_kill'|). `ZQ`.      *ZQ*
+                        The next `rextty` starts with a clean session. Saved
+                        sessions stay (|saved-sessions|).
 :redr[aw]               Draw the screen again. <C-l>.                    *:redr* *:redraw*
 :reload                 Run init.lua again, and have Rex read its own            *:reload*
                         (|rex-init|). <leader>r.

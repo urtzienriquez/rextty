@@ -8,8 +8,10 @@ typedef struct
     char label[128];
 } SessionInfo;
 
-// count, or -1
+// the server's sessions, in *out (in arena): their count, or -1
 static s32 session_list(Arena *arena, SessionInfo **out);
+// the same over another connection than the client's (a command in a shell has its own)
+static s32 session_list_from(Rex *rex, Arena *arena, SessionInfo **out);
 // the session's view holds the pane this rextty draws in: true (and fail), and it is left
 static bool session_holds_rextty(const char *session_id, const char *label, const Json *view);
 static s32 session_find_labeled(const char *name, char *id, u64 n, char *label, u64 ln);

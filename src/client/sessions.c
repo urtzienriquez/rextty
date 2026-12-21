@@ -3,8 +3,13 @@
 // every session on the server, in the arena (-1: the server didn't answer)
 static s32 session_list(Arena *arena, SessionInfo **out)
 {
+    return session_list_from(&app.rex, arena, out);
+}
+
+static s32 session_list_from(Rex *rex, Arena *arena, SessionInfo **out)
+{
     *out = NULL;
-    Json *r = rex_call_sync(&app.rex, "session.list", "{}", 5000);
+    Json *r = rex_call_sync(rex, "session.list", "{}", 5000);
     if (!r)
     {
         return -1;
@@ -284,6 +289,10 @@ static s32 session_switch(const char *id)
 
 static void session_gone(void)
 {
+    if (app.stopping)
+    { // (closed by server_stop, with every other: rextty ends too)
+        return;
+    }
     ArenaTemp scratch = scratch_begin(NULL);
     SessionInfo *v;
     s32 n = session_list(scratch.arena, &v);

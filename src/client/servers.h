@@ -21,6 +21,9 @@ static s32 servers_connect(Rex *rex, const char *server, bool start_local);
 static s32 servers_switch(const char *server);
 // rextty is attached to the server of that label of the host list (NULL: this machine's)
 static bool servers_is_current(const char *label);
+// Close every session for good and stop the server: it saves the sessions it has when it stops, and would bring them
+// back when it next starts. 0, or -1 (and fail): the server still runs.
+static s32 server_stop(Rex *rex);
 static s32 command_servers(Args *a);
 static s32 command_server(Args *a);
 static void servers_complete(void);

@@ -270,5 +270,5 @@ These are in Rex's keymap, not NORMAL's text keys (|rextty-keys|):
                  in a terminal the font is the terminal's: use its keys   *-* *=*
 gt  gT           the next tab, the one before (|layout.txt|)
 <C-w>…           panes, splits and tabs (|CTRL-W|)
-ZD  ZZ  ZQ       detach, close the session, stop the server (|ZD|)
+ZD  ZZ  ZQ       detach, close the session, quit everything (|ZQ|)
 <Space>…         the leader's keys (|leader-keys|)
