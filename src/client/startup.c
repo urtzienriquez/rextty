@@ -186,6 +186,10 @@ static void app_finish(void)
 
 static void app_resize(s32 cols, s32 rows, s32 cell_w, s32 cell_h)
 {
+    if (app.pane_sizes_at)
+    {
+        app.pane_sizes_at = time_now_ms() + WINDOW_SETTLE_MS;
+    }
     cols = MAX(cols, 1), rows = MAX(rows, 1);
     bool same = cols == app.cols && rows == app.rows;
     app.cell_w = cell_w, app.cell_h = cell_h;

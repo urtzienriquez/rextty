@@ -317,6 +317,10 @@ static s32 pane_columns_wanted(Pane *p)
 static void pane_send_resize(Pane *p)
 {
     f64 now = time_now_ms();
+    if (app.pane_sizes_at)
+    {
+        return; // (the window may not have its own size yet: app_tick sends them)
+    }
     if (p->w <= 0 || p->h <= 0 || p->lost || now < p->resize_redraw_until) // (lost: another client's size, app_claim)
     {
         return;
@@ -331,6 +335,7 @@ static void pane_send_resize(Pane *p)
     watch_on_touched(p->block_id); // (it draws itself again: not work)
     p->asked_w = cols;
     p->asked_h = p->h;
+    LOG("pane %s: size %dx%d", p->block_id, cols, p->h);
     p->asked_cell_w = app.cell_w, p->asked_cell_h = app.cell_h;
     char args[160];
     if (app.cell_w > 0 && app.cell_h > 0)

@@ -13,6 +13,7 @@ static s32 app_start(const char *name)
     {
         return -1;
     }
+    app.pane_sizes_at = time_now_ms() + WINDOW_SETTLE_MS;
     app.rex.on_event = event_on_rex;
     config_setup(); // (before attaching: options shape the layout)
     frontend_font_changed();
@@ -133,6 +134,18 @@ static s32 app_tick(void)
     if (edit_due)
     {
         wake = MIN(wake, edit_due);
+    }
+    if (app.pane_sizes_at && now >= app.pane_sizes_at)
+    { // (the window has the size it keeps)
+        app.pane_sizes_at = 0;
+        for (s32 i = 0; i < app.pane_count; i++)
+        {
+            pane_send_resize(app.panes[i]);
+        }
+    }
+    else if (app.pane_sizes_at)
+    {
+        wake = MIN(wake, app.pane_sizes_at);
     }
     for (s32 i = 0; i < app.pane_count; i++)
     { // reopen streams that dropped, and send sizes that waited for bash's redraw (pane_send_resize)

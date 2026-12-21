@@ -97,7 +97,8 @@ typedef struct
     s32 message_agent;           // an agent's notice ("claude · needs permission in …"): its ACT_ state; 0 a message
     char message_agent_word[48]; // what it says of the agent ("needs permission", "done", "failed")
     f64 message_until;
-    f64 sizes_until; // the panes' sizes show until then (a resize: draw_sizes_show)
+    f64 pane_sizes_at; // just started: the panes' sizes go to Rex then (0: at once; WINDOW_SETTLE_MS)
+    f64 sizes_until;   // the panes' sizes show until then (a resize: draw_sizes_show)
     Options opt;
     Theme theme; // the colours shown (when theme_on: else the host terminal's)
     bool theme_on;

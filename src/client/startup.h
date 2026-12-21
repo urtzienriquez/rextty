@@ -6,6 +6,13 @@ static s32 app_attach(const char *name, s32 depth);
 static void app_start_reconnecting(void);
 static void app_try_reconnect(void);
 static void app_finish(void);
+// A window opens at its own size, and the window manager gives it another right after (qtile under Wayland: 75 ms).
+// Told both, a full-screen program already running may not draw its screen whole again (opencode). So when rextty
+// starts, programs are told their size once the window's has rested this long.
+enum
+{
+    WINDOW_SETTLE_MS = 250
+};
 static void app_resize(s32 cols, s32 rows, s32 cell_w, s32 cell_h);
 // a program set its title (OSC 0/2)
 static void app_on_title(void);
