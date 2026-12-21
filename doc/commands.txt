@@ -142,6 +142,7 @@ See |sessions.txt|.
 :sessionrename [name]   Rename this session. <leader>sr.                   *:sessionrename*
 :sessionclose[!] [name] End a session and its programs, after a question.   *:sessionclose*
                         `ZZ` closes this one.                                       *ZZ*
+                        The session shown before it comes back.
 :sessionsave [name]     Save this session to disk, to restore any time        *:sessionsave*
                         later; the name is the session's unless given.
                         <leader>ss.

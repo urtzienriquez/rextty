@@ -67,9 +67,12 @@ static void app_pane_readable(Pane *p)
 {
     if (pane_on_readable(p) < 0 && !p->exited)
     {
-        bool was_live = p->term && p->fails == 0;
+        // (a terminal is there from the snapshot's READY on: a stream that ends before all of it came was not live)
+        bool cut_short = pane_history_pending(p) && !p->snapshot_finished;
+        bool was_live = p->term && p->fails == 0 && !cut_short;
         if (!was_live)
         {
+            pane_history_drop(p);
             p->fails = MIN(p->fails + 1, 5);
         }
         p->retry_at = time_now_ms() + (was_live ? 1000 : 1000 << p->fails); // (up to 32 s if it keeps failing)

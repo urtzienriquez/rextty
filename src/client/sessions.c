@@ -81,16 +81,11 @@ static s32 session_create(const char *label, char *id, u64 n)
     return id[0] ? 0 : -1;
 }
 
-static void session_free_pane(Pane *p)
-{
-    normal_pane_gone(p), mark_pane_gone(p), pane_free(p);
-}
-
 static void session_drop_kept(void)
 {
     for (s32 i = 0; i < app.kept_count; i++)
     {
-        session_free_pane(app.kept_panes[i]);
+        pane_free(app.kept_panes[i]);
     }
     app.kept_count = 0;
     app.kept_session_id[0] = 0;
@@ -113,7 +108,7 @@ static void session_forget_view(void)
         copy_text(app.previous_focused, sizeof app.previous_focused, app.focused);
     }
     app.active_tab[0] = app.focused[0] = app.previous_tab[0] = 0;
-    app.had_windows = app.made_window = false;
+    app.had_windows = app.made_window = app.session_ended = false;
     app.view_pending = app.view_again = false;
     view_focus_forget();
     app.drag_pane_gen = 0;
@@ -129,7 +124,7 @@ static void session_drop_state(void)
     session_drop_kept();
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        session_free_pane(app.panes[i]);
+        pane_free(app.panes[i]);
     }
     app.pane_count = 0;
     app.title_count = 0;
@@ -197,7 +192,7 @@ static void session_swap_panes(const char *id, bool keep)
         }
         else
         {
-            session_free_pane(panes[i]);
+            pane_free(panes[i]);
         }
     }
     if (app.kept_count)
@@ -297,11 +292,20 @@ static void session_gone(void)
     SessionInfo *v;
     s32 n = session_list(scratch.arena, &v);
     if (n < 0)
-    { // (couldn't ask: a dropped connection reconnects; don't quit over it)
+    { // (couldn't ask: don't quit over a late answer; a lost connection ends us: app_start_reconnecting)
+        app.session_ended = true;
         notify(true, "can't list the sessions");
         clear_error();
         scratch_end(scratch);
         return;
+    }
+    for (s32 i = 1; i < n; i++)
+    { // (the session shown before this one first: its terminals are here)
+        if (app.kept_session_id[0] && !strcmp(v[i].id, app.kept_session_id))
+        {
+            SessionInfo kept = v[i];
+            v[i] = v[0], v[0] = kept;
+        }
     }
     for (s32 i = 0; i < n; i++)
     {

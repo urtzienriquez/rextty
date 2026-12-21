@@ -165,6 +165,13 @@ static s32 servers_switch(const char *server)
 // how often server_stop lists the sessions again: another client can make one while they are closed
 #define SERVER_STOP_PASSES 3
 
+static void server_session_payload(Buffer *b, const char *session_id)
+{
+    buffer_append_text(b, "{\"session_id\":");
+    json_quote_str(b, session_id);
+    buffer_append_byte(b, '}');
+}
+
 static s32 server_stop(Rex *rex)
 {
     if (rex->address.kind == ADDRESS_HTTPS || rex->address.kind == ADDRESS_HTTP)
@@ -173,38 +180,74 @@ static s32 server_stop(Rex *rex)
         return -1;
     }
     ArenaTemp scratch = scratch_begin(NULL);
+    // The session whose pane this program runs in (`rextty serverstop` typed in a pane) goes last: Rex ends the pane's
+    // programs with it, us too.
+    const char *own_block_id = getenv("REX_BLOCK");
+    char own_session_id[96] = "", close_error[512] = "";
     SessionInfo *sessions;
-    s32 count = session_list_from(rex, scratch.arena, &sessions);
-    char close_error[512] = "";
-    for (s32 pass = 0; pass < SERVER_STOP_PASSES && count > 0; pass++)
+    s32 count = session_list_from(rex, scratch.arena, &sessions), others = MAX(count, 0);
+    bool all_closed = count == 0; // (Rex said so of every session listed, but our own)
+    for (s32 pass = 0; pass < SERVER_STOP_PASSES && others > 0; pass++)
     {
         for (s32 i = 0; i < count && !rex->ws.closed; i++)
-        {
+        { // (a connection may only destroy a session it's attached to; its reply has the view)
             Buffer b = {.arena = scratch.arena};
-            buffer_append_text(&b, "{\"session_id\":");
-            json_quote_str(&b, sessions[i].id);
-            buffer_append_byte(&b, '}');
-            // (a connection may only destroy a session it's attached to; attached already is no error of ours)
-            json_free(rex_call_sync(rex, "session.attach", (char *)b.p, 10000));
-            clear_error();
-            json_free(rex_call_sync(rex, "session.destroy", (char *)b.p, 10000));
+            server_session_payload(&b, sessions[i].id);
+            Json *attached = rex_call_sync(rex, "session.attach", (char *)b.p, 10000);
+            if (own_block_id && *own_block_id && view_has_block(json_get(attached, "view"), own_block_id))
+            {
+                copy_text(own_session_id, sizeof own_session_id, sessions[i].id);
+            }
+            json_free(attached);
+            clear_error(); // (gone meanwhile, or told below if it can't be closed)
+        }
+        all_closed = true;
+        for (s32 i = 0; i < count; i++)
+        {
+            if (!strcmp(sessions[i].id, own_session_id))
+            {
+                continue;
+            }
+            Buffer b = {.arena = scratch.arena};
+            server_session_payload(&b, sessions[i].id);
+            Json *reply = rex_call_sync(rex, "session.destroy", (char *)b.p, 10000);
+            all_closed &= reply != NULL;
+            json_free(reply);
             take_error(close_error, sizeof close_error); // (told only if the session is still there after)
         }
-        count = session_list_from(rex, scratch.arena, &sessions);
+        count = session_list_from(rex, scratch.arena, &sessions), others = 0;
+        for (s32 i = 0; i < count; i++)
+        {
+            others += strcmp(sessions[i].id, own_session_id) != 0;
+        }
     }
-    if (count > 0)
+    for (s32 i = 0; i < count && others; i++)
     {
-        fail("session %s is still open%s%s", sessions[0].label, close_error[0] ? ": " : "", close_error);
+        if (strcmp(sessions[i].id, own_session_id))
+        { // (fail keeps the first)
+            fail("session %s is still open%s%s", sessions[i].label, close_error[0] ? ": " : "", close_error);
+        }
+    }
+    if (count >= 0 && !others)
+    {
+        if (own_session_id[0])
+        { // (not waited for: we may be gone before the reply)
+            Buffer b = {.arena = scratch.arena};
+            server_session_payload(&b, own_session_id);
+            rex_call(rex, "session.destroy", (char *)b.p, NULL, NULL);
+        }
+        json_free(rex_call_sync(rex, "server.stop", "{}", 10000));
+        all_closed = true;
     }
     scratch_end(scratch);
-    if (!count)
-    {
-        json_free(rex_call_sync(rex, "server.stop", "{}", 10000));
-    }
     if (rex->ws.closed)
-    { // (it may close before replying, or end by itself with its last session: rex server run --exit-empty)
+    {
         clear_error();
-        return 0;
+        if (all_closed)
+        { // (it may close before replying, or end by itself with its last session: rex server run --exit-empty)
+            return 0;
+        }
+        fail("the connection to Rex was lost: some sessions may still be open");
     }
     return error_message()[0] ? -1 : 0;
 }

@@ -212,6 +212,52 @@ static void expect_snapshot(u64 chunk)
     ghostty_terminal_free(source);
 }
 
+// A stream that ends before all of its snapshot came, though its screen shows already (READY came): each try waits
+// longer than the one before, and the bytes that came are let go.
+static void expect_cut_snapshot_backs_off(void)
+{
+    GhosttyTerminal source = NULL;
+    u8 *bytes = NULL;
+    u64 size = 0;
+    ghostty_terminal_new(NULL, &source, 40, 5);
+    for (s32 i = 0; i < 3000; i++)
+    {
+        ghostty_terminal_vt_write(source, (const u8 *)"some text\r\n", 11);
+    }
+    ghostty_snapshot_encode_alloc(source, NULL, &bytes, &size);
+    Pane *pane = pane_new("block:cut");
+    f64 waited_before = 0;
+    for (s32 i = 1; i <= 3; i++)
+    {
+        s32 ends[2];
+        if (socketpair(AF_UNIX, SOCK_STREAM, 0, ends))
+        {
+            printf("FAIL cut snapshot: no sockets\n");
+            failures++;
+            break;
+        }
+        close(ends[1]);
+        pane_free_mirror(pane);
+        pane->ws = (WebSocket){.fd = ends[0]};
+        pane->state = PANE_SNAPSHOT;
+        pane_on_stream_bytes(pane, bytes, size - 100);
+        bool shown = pane->term != NULL;
+        app_pane_readable(pane);
+        f64 waits = pane->retry_at - time_now_ms();
+        if (!shown || pane->state != PANE_CLOSED || pane->fails != i || waits <= waited_before ||
+            pane_history_pending(pane) || pane->snapshot.len)
+        {
+            printf("FAIL cut snapshot %d: shown %d, state %d, fails %d, waits %.0f ms, %" PRIu64 " bytes kept\n", i,
+                   shown, pane->state, pane->fails, waits, pane->snapshot.len);
+            failures++;
+        }
+        waited_before = waits;
+    }
+    pane_free(pane);
+    ghostty_free(NULL, bytes, size);
+    ghostty_terminal_free(source);
+}
+
 // Neovim's edge (OSC 7701;F=left): the focus moves only as an answer to a key it was just given, once, from it
 static void expect_hand_back(const char *what, const char *stream, bool same_pane, f64 left_ms, s32 want)
 {
@@ -269,6 +315,7 @@ int main(void)
     {
         expect_snapshot(chunks[i]);
     }
+    expect_cut_snapshot_backs_off();
     expect_hand_back("neovim's edge", "\x1b]7701;F=left\a", true, 1000, 1);
     expect_hand_back("neovim's edge, ended with ST", "\x1b]7701;F=right\x1b\\", true, 1000, 4);
     expect_hand_back("only the first answer", "\x1b]7701;F=down\a\x1b]7701;F=up\a", true, 1000, 2);

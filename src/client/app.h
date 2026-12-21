@@ -72,6 +72,7 @@ typedef struct
     bool send_next_key;  // :panesend with no text: the next key goes to the focused pane as it is
     bool had_windows, made_window;
     bool quit, stopping;
+    bool session_ended; // Rex said the session shown ended, and no other is shown yet (session_gone couldn't ask)
     char exit_msg[256];
     f64 last_ping;
     Buffer out;

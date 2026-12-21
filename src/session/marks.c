@@ -146,7 +146,6 @@ static bool mark_place_tracked(const MarkPlace *place, Point *at)
     return true;
 }
 
-// the same place, tracked again on its own
 // a place's pane: of the session shown, or of the one kept, whose terminals hold its places too
 static Pane *mark_pane(const MarkPlace *place)
 {
@@ -161,6 +160,7 @@ static Pane *mark_pane(const MarkPlace *place)
     return pane_by_id(place->block_id);
 }
 
+// the same place, tracked again on its own
 static MarkPlace mark_place_copy(const MarkPlace *place)
 {
     MarkPlace copy = *place;

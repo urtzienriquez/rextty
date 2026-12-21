@@ -78,6 +78,22 @@ s32 main(void)
     MarkPlace missing = {.has_point = true, .line = "line 999"};
     expect(!mark_place_point(&missing, &pane, true, &at), "a line that isn't there isn't found");
 
+    // a pane's stream drops: its terminal goes and another comes, and its marks keep their lines
+    Pane *streamed = pane_new("block:streamed"), *streamed_list[1] = {streamed};
+    app.panes = streamed_list;
+    ghostty_terminal_new(NULL, &streamed->term, 40, 5);
+    write_lines(streamed->term, 1, 100);
+    mark_set_at('b', streamed, (Point){0, row_of(streamed->term, "line 30")});
+    pane_free_mirror(streamed);
+    ghostty_terminal_new(NULL, &streamed->term, 40, 5);
+    write_lines(streamed->term, 1, 120);
+    Mark *kept = mark_find('b', "block:streamed");
+    expect(kept && mark_place_point(&kept->place, streamed, true, &at) && at.y == row_of(streamed->term, "line 30"),
+           "a mark keeps its line when the pane's stream drops");
+    mark_free();
+    pane_free(streamed);
+    app.panes = list;
+
     // the jump list: a line once, the newest last, at most JUMP_MAX
     for (s32 i = 0; i < JUMP_MAX + 5; i++)
     {

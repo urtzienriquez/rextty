@@ -139,6 +139,7 @@ static s32 cli_serverstop(bool yes)
     {
         return 1;
     }
+    signal(SIGHUP, SIG_IGN); // (typed in one of its panes: that pane goes before the server is stopped)
     s32 status = server_stop(&rex) ? 1 : 0;
     if (status)
     {

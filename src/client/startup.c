@@ -112,6 +112,13 @@ static s32 app_attach(const char *name, s32 depth)
 // the connection to the server dropped: try again, and pick up where we were
 static void app_start_reconnecting(void)
 {
+    if (app.session_ended)
+    { // (the server closed our session and stopped, as :serverstop does. Reconnecting could start Rex again, by
+        // systemd's socket, and make a session of the old name)
+        snprintf(app.exit_msg, sizeof app.exit_msg, "session %s ended, and the Rex server stopped", app.session_label);
+        app.quit = true;
+        return;
+    }
     app.reconnecting = true;
     app.reconnect_tries = 0;
     app.reconnect_at = time_now_ms() + 500;
@@ -238,5 +245,6 @@ static void app_on_pane_history(Pane *p, s32 rows)
 static void app_on_pane_unmirror(Pane *p)
 {
     normal_pane_gone(p);    // (NORMAL mode's search and selection)
+    mark_pane_gone(p);      // (marks and jumps keep their line's text, to find it in the next terminal)
     frontend_pane_freed(p); // (the GUI's mouse selection)
 }

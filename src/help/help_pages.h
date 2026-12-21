@@ -1081,6 +1081,7 @@ static const HelpPage help_pages[] = {
     ":sessionrename [name]   Rename this session. <leader>sr.                   *:sessionrename*\n"
     ":sessionclose[!] [name] End a session and its programs, after a question.   *:sessionclose*\n"
     "                        `ZZ` closes this one.                                       *ZZ*\n"
+    "                        The session shown before it comes back.\n"
     ":sessionsave [name]     Save this session to disk, to restore any time        *:sessionsave*\n"
     "                        later; the name is the session's unless given.\n"
     "                        <leader>ss.\n"

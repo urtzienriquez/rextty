@@ -110,6 +110,8 @@ static s32 pane_open(Pane *p, RexAddress *address, const char *ticket);
 // whether row y (counted as tag says) continues on the row under it
 static bool pane_row_wraps(GhosttyTerminal term, GhosttyPointTag tag, s32 y);
 static f64 pane_compress(Pane *p, f64 now, f64 stop, bool *finished);
+// the history still to be restored goes (all of it is in, the stream was cut short, or the mirror is going)
+static void pane_history_drop(Pane *p);
 // its history is still coming, or being restored
 static bool pane_history_pending(const Pane *p);
 // restore more of it until the time is `stop`; true when there is more to do now

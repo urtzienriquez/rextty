@@ -29,7 +29,6 @@ static void pane_title_changed(GhosttyTerminal t, void *context)
     app_on_title();
 }
 
-// the history still to be restored goes (all of it is in, or the mirror is going)
 static void pane_history_drop(Pane *p)
 {
     ghostty_snapshot_decoder_free(p->snapshot_decoder); // (NULL: nothing)

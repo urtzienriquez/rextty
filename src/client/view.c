@@ -418,7 +418,7 @@ static void view_relayout(void)
         }
         else
         {
-            normal_pane_gone(app.panes[i]), mark_pane_gone(app.panes[i]), pane_free(app.panes[i]);
+            pane_free(app.panes[i]);
         }
     }
     app.pane_count = k;

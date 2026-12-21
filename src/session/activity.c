@@ -724,6 +724,10 @@ static void activity_forget_session(const char *session_id)
             app.activities[k++] = app.activities[i];
         }
     }
+    if (app.activity_count != k)
+    {
+        activity_marks_changed(); // (its badge in the bar goes with it)
+    }
     app.activity_count = k;
 }
 
