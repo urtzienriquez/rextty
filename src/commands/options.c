@@ -98,7 +98,7 @@ static void options_default(void)
     o->confirm_kill = true;
     o->pane_borders = BORDERS_THIN;
     o->minibuffer_lines = 10;
-    o->pane_dim_unfocused = 0.18;
+    o->pane_dim_unfocused = 0.40;
     o->scroll_enters_normal = true;
     o->yank_enters_terminal = false;
     o->yank_highlight_ms = 150; // (Neovim's vim.hl.on_yank)
