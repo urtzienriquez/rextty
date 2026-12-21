@@ -18,6 +18,7 @@ typedef struct
 static const TutorExercise tutor_exercises[] = {
     {"terminal",   1, "n:terminal n:insert n:append n:insert-start n:append-end", false, "TERMINAL mode"},
     {"normal",     1, "mode",                                     false, "back to NORMAL mode"},
+    {"once",       1, "normal-once",                              false, "one NORMAL command"},
     {"top",        2, "n:top",                                    false, "the top"},
     {"bottom",     2, "n:bottom",                                 false, "the bottom"},
     {"search",     2, "n:search n:search-backward",               false, "a search"},

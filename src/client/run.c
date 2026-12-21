@@ -93,6 +93,7 @@ static s32 app_tick(void)
         jump_tick();
         edit_due = normal_edit_tick();
     }
+    mode_trip_check(); // (a trip's command finished outside a key: a minibuffer closed by a callback)
     key_flush_forward();
     config_emit_queued();
     if (app.reload_pending && !config_busy())

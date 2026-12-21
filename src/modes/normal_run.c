@@ -553,6 +553,12 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
 // a NORMAL command, then the tutor told (after: a lesson redrawn keeps where the command put the cursor)
 static void normal_run(s32 cmd, s32 count, u32 ch)
 {
+    bool applies = normal_state.op != OP_NONE; // (a motion or an object after an operator: the operator's command)
+    s32 kind = normal_commands[cmd].kind;
+    if (applies || (kind == ACTION && !(normal_commands[cmd].flags & MOVES)))
+    {
+        mode_trip_done(); // (first: an operator waiting for its motion keeps the trip until it applies)
+    }
     normal_run_command(cmd, count, ch);
     tutor_note_normal(normal_commands[cmd].name);
 }

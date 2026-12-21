@@ -64,6 +64,7 @@ static void app_key(Key k, const u8 *raw, u64 len)
     if (app.pick.on)
     {
         picker_key(k);
+        mode_trip_check(); // (the minibuffer of a trip's command closed: back to TERMINAL)
         clue_update();
         return;
     }
@@ -96,6 +97,7 @@ static void app_key(Key k, const u8 *raw, u64 len)
         mode_key(k);
         key_raw_length = 0;
         app.swallow_release = k;
+        mode_trip_check();
         clue_update();
         return;
     }

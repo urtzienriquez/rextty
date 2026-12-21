@@ -19,18 +19,31 @@ static s32 command_mode(Args *a)
     {
         return 0;
     }
+    if (mode_trip_on())
+    {
+        mode_trip_stay(); // (asked for in a trip of one command: NORMAL stays)
+        return 0;
+    }
     mode_set(MODE_NORMAL);
     return 0;
 }
 
 // :normal KEYS: the keys as typed in NORMAL mode, then back to the mode it was in, as Neovim's :normal; what they
-// leave unfinished (a count, half a sequence) is ended as by <Esc>
+// leave unfinished (a count, half a sequence) is ended as by <Esc>. With no keys: the keys typed next, for one
+// command (Vim's insert-mode ctrl+o); again during it, back to TERMINAL at once; in NORMAL mode, nothing.
 static s32 command_normal(Args *a)
 {
     if (!a->rest || !*a->rest)
     {
-        fail("normal: the keys to run, as <leader>ff or 3k");
-        return -1;
+        if (mode_trip_on())
+        {
+            mode_set(MODE_TERMINAL);
+        }
+        else
+        {
+            mode_trip_start();
+        }
+        return 0;
     }
     s32 was = app.mode;
     if (was != MODE_NORMAL)
@@ -271,7 +284,7 @@ static const Command commands[] = {
     {"jumpclear",       command_jumpclear,       NULL,                                 "empty the jump list"},
     {"mode",            command_mode,            "normal terminal",                    "normal|terminal NORMAL: rextty's keys and the pane's text; TERMINAL: keys go to the program"},
     {"set",             command_set,             "@option",                            "[NAME? NAME=VALUE NAME noNAME] show or set options, as Neovim's (none: list them)"},
-    {"normal",          command_normal,          NULL,                                 "KEYS run keys as typed in NORMAL mode (<leader>ff, 3k), then back to the mode it was in"},
+    {"normal",          command_normal,          NULL,                                 "[KEYS] run keys as typed in NORMAL mode (<leader>ff, 3k), then back; none: one command typed next"},
     {"search",          command_search,          "backward forward next previous",     "[backward|next|previous] search the pane's text (NORMAL mode); next, previous: the last search's next match, or the one before"},
     // lists to choose from
     {"keys",            command_keys,            NULL,                                 "the key bindings, and where each comes from"},

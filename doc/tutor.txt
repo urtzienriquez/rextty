@@ -22,7 +22,12 @@ which. |modes.txt|
 {x:normal} 2. Come back to NORMAL mode with <C-\><C-n> (ctrl+\, then ctrl+n). It
      works in any terminal, even inside Neovim's.
 
-Come back to this pane with <C-w>h, and read on with `j`.
+{x:once} 3. For one NORMAL command, you needn't leave: press `i` again, then
+     <M-Space> (alt+space) and `yy`. The line is yanked, and you are back in
+     TERMINAL mode. Moving first is fine: <M-Space> `k` `k` `yy`.
+
+Come back to this pane with <M-Space> <C-w>h (one command again), and read on
+with `j`.
 
 ==============================================================================
 LESSON 2: READING                                                  *tutor-2*

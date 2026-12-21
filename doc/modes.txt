@@ -26,6 +26,7 @@ TERMINAL MODE                                            *TERMINAL* *terminal-mo
 
 Every key goes to the program (your shell, Neovim and its own modes) except:
   - <C-\><C-n>, back to NORMAL mode;
+  - <M-Space>, one NORMAL command and back (|<M-Space>|);
   - the keys mapped for every mode: `alt+h/j/k/l`, `alt+shift+h/j/k/l`,
     `ctrl+alt+h/l` (|rextty-keys|), and yours of mode `""`;
   - your keys of mode `t` (|rextty.keymap.set()|).
@@ -51,6 +52,18 @@ i  a  I  A          From NORMAL mode: TERMINAL mode. On the command typed at
                         rextty.keymap.set("t", "<C-[>", ":mode normal")
 <                   (<C-[> needs the kitty keyboard protocol, as in Ghostty,
                     to tell it from <Esc>.)
+
+                                                           *<M-Space>*
+<M-Space>           From TERMINAL mode: one NORMAL command, then TERMINAL
+                    again, as Vim's <C-o> in insert mode. The bar says
+                    (NORMAL). The trip lasts until a command is done: a yank
+                    (`yy`, `y3k`, `v` ... `y`), a change, a key of yours or
+                    rextty's (`gt`, <C-w>l, <leader>ff), a `:` line run or
+                    cancelled. Moving about is not a command, so you can look
+                    first: `k k k yy`, `/error` <Enter> `yiW`, `v` `e` `y`.
+                    <Esc> ends it, and so does <M-Space> again; `:mode normal`
+                    stays in NORMAL mode instead. It runs `:normal` with no
+                    keys (|:normal|).
 
                                                            *<C-\><C-v>*
 <C-\><C-v>          In either mode: the next key goes to the program as it

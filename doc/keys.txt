@@ -69,6 +69,7 @@ In NORMAL mode:
   ZD  ZZ  ZQ         detach, close the session, stop the server (|ZD|)
 In TERMINAL mode:
   <C-\><C-n>         NORMAL mode                                (|<C-\><C-n>|)
+  <M-Space>          one NORMAL command, then TERMINAL again    (|<M-Space>|)
 In both:                                                        *alt-keys*
   <M-h> <M-j> <M-k> <M-l>       focus the pane left, down, up, right; in a
                                 Neovim pane, Neovim's windows first

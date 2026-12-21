@@ -10,8 +10,22 @@
 // text side's) both work. The clue box (like mini.clue) lists the keys that can
 // follow when you stop in the middle of a sequence.
 
+// One NORMAL command from TERMINAL mode (:normal with no keys, alt+space), as Vim's insert-mode ctrl+o: NORMAL
+// until a command is done (a yank, a change, a binding, a : line), then TERMINAL again. Moving about (motions,
+// scrolling, a search, a selection) is not a command: it goes on until one, or <Esc>.
+typedef struct
+{
+    bool on;
+    bool done; // a command ran: back once nothing is left unfinished (an operator, a sequence, the minibuffer)
+} ModeTrip;
+static ModeTrip mode_trip;
+
 static void mode_set(s32 mode)
 {
+    if (mode != app.mode)
+    {
+        mode_trip = (ModeTrip){0}; // (another mode ends the trip, whoever asked)
+    }
     if (mode == app.mode)
     {
         if (mode == MODE_NORMAL)
@@ -34,6 +48,56 @@ static void mode_set(s32 mode)
     AutocmdArgs args = {0};
     copy_text(args.mode, sizeof args.mode, mode == MODE_NORMAL ? "normal" : "terminal");
     config_emit_later("mode_changed", &args);
+}
+
+static void mode_trip_start(void)
+{
+    if (app.mode != MODE_TERMINAL)
+    {
+        return;
+    }
+    mode_set(MODE_NORMAL);
+    mode_trip.on = app.mode == MODE_NORMAL && normal_active(); // (no pane: no NORMAL mode)
+    app.bar_dirty = true;
+}
+
+static bool mode_trip_on(void)
+{
+    return mode_trip.on;
+}
+
+// a NORMAL command ran (not a move): a trip ends once nothing is left unfinished
+static void mode_trip_done(void)
+{
+    if (mode_trip.on)
+    {
+        mode_trip.done = true;
+    }
+}
+
+// the trip stays NORMAL (:mode normal during it)
+static void mode_trip_stay(void)
+{
+    if (mode_trip.on)
+    {
+        mode_trip = (ModeTrip){0};
+        app.bar_dirty = true;
+    }
+}
+
+// after a key and each tick: a trip whose command is done goes back to TERMINAL
+static void mode_trip_check(void)
+{
+    if (!mode_trip.on || !mode_trip.done || app.mode != MODE_NORMAL)
+    {
+        return;
+    }
+    if (app.pick.on || keymap_waiting() || normal_busy() || normal_selecting())
+    {
+        return;
+    }
+    mode_set(MODE_TERMINAL);
+    tutor_note("normal-once"); // (an exercise may wait for it)
 }
 
 static const char *mode_name(void)
@@ -74,6 +138,16 @@ static void mode_key(Key k)
     { // (the keymap ran it, with the count)
         normal_count_drop();
     }
+    if (took && !keymap_waiting())
+    {
+        mode_trip_done(); // (a binding ran)
+    }
+}
+
+// NORMAL, or (NORMAL) for one command, as Vim's -- (insert) --
+static const char *mode_normal_word(void)
+{
+    return mode_trip.on ? "(NORMAL)" : "NORMAL";
 }
 
 static bool mode_status_parts(ModeStatus *status)
@@ -84,11 +158,15 @@ static bool mode_status_parts(ModeStatus *status)
     status->color = normal ? 0 : o->c_mode_terminal; // (the bar's tint: NORMAL has none)
     if (keymap_waiting() && keymap_status(status->keys, sizeof status->keys))
     {
-        copy_text(status->mode, sizeof status->mode, normal ? "NORMAL" : "TERMINAL");
+        copy_text(status->mode, sizeof status->mode, normal ? mode_normal_word() : "TERMINAL");
         return true;
     }
     if (normal && normal_status(status))
     {
+        if (!strcmp(status->mode, "NORMAL"))
+        {
+            copy_text(status->mode, sizeof status->mode, mode_normal_word());
+        }
         if (status->mode[0] == 'V')
         {
             status->color = o->c_mode_visual;
@@ -103,7 +181,7 @@ static bool mode_status_parts(ModeStatus *status)
     {
         return false; // (with no bar, nothing over the program's text)
     }
-    copy_text(status->mode, sizeof status->mode, normal ? "NORMAL" : "TERMINAL");
+    copy_text(status->mode, sizeof status->mode, normal ? mode_normal_word() : "TERMINAL");
     return true;
 }
 

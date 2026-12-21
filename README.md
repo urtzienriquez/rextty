@@ -191,6 +191,11 @@ rextty is modal, like Neovim, and starts in NORMAL mode:
   Neovim and its own modes) except `ctrl+\ ctrl+n`, which goes back to NORMAL, and the keys
   mapped for every mode (`ctrl+alt+h/l`, `alt+shift+h/j/k/l`, your keys of mode `""`).
 
+For one NORMAL command from TERMINAL, `alt+space` (Vim's `ctrl+o` in insert mode): the bar
+says `(NORMAL)`, you can move about first, and the first command (a yank, `gt`, `ctrl+w l`,
+`<leader>ff`, a `:` line) takes you back to TERMINAL. `alt+space k k yy` copies the line two
+up without leaving the program; `esc` or `alt+space` again goes back with nothing done.
+
 `ctrl+\ ctrl+n` is Neovim's own way out of its terminal mode, and works in any terminal.
 As in Neovim, `ctrl+\` followed by any other key sends both to the program, so `ctrl+\`
 still reaches it. Inside Neovim the key leaves Neovim's own mode first, as Neovim expects:
@@ -528,7 +533,7 @@ Neovim has take Neovim's short forms (`:tabn`, `:se`, `:h`, `:u`); an ambiguous 
 
 | | |
 |---|---|
-| rextty | `:detach`, `:server [SERVER]`, `:serverstop[!]`, `:redraw`, `:reload`, `:lua CODE`, `:echo [TEXT]`, `:open URL`, `:help [TOPIC]`, `:tutor [LESSON]`, `:action NAME ARGS`, `:undo`, `:historyback`, `:historyforward`, `:mode normal\|terminal`, `:normal KEYS`, `:search [backward\|next\|previous]` |
+| rextty | `:detach`, `:server [SERVER]`, `:serverstop[!]`, `:redraw`, `:reload`, `:lua CODE`, `:echo [TEXT]`, `:open URL`, `:help [TOPIC]`, `:tutor [LESSON]`, `:action NAME ARGS`, `:undo`, `:historyback`, `:historyforward`, `:mode normal\|terminal`, `:normal [KEYS]`, `:search [backward\|next\|previous]` |
 | lists | `:keys`, `:commands`, `:sessions`, `:servers`, `:clients`, `:normalcommands`, `:activity`, `:resumes`, `:themes`, `:floats`, `:panes`, `:ports` |
 | sessions | `:session NAME`, `:sessionnew`, `:sessionnext`, `:sessionprevious`, `:sessionrename`, `:sessionclose[!]`, `:sessionsave`, `:sessionrestore`, `:sessiondelete[!]` |
 | tabs | `:tabs`, `:tabnew`, `:tabnext [N\|+N\|-N\|$\|#]`, `:tabprevious [N]`, `:tabfirst`, `:tablast`, `:tabrename`, `:tabmove [N\|+N\|-N\|$]`, `:tabtosession [next\|previous\|NAME]`, `:tabclose [N]`, `:tabonly [N]`, `:tabmute`, `:tabunread`; a count before the name as in Neovim (`:3tabnext`, `:0tabnew`) |

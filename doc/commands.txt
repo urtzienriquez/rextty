@@ -73,6 +73,8 @@ have runs nothing and says which they are (`:tab`). Your own commands
                         those keys do, `:normal 3k` moves the cursor. Your own
                         bindings count. What the keys leave unfinished ends as
                         by <Esc>. In Lua: |rextty.feedkeys()|.
+:norm[al]               From TERMINAL mode: the keys you type next, for one
+                        NORMAL command, then TERMINAL again (|<M-Space>|).
 :search [backward]      Search the pane's text in NORMAL mode (|/|).             *:search*
 :search next|previous   The last search's next match, or the one before, in
                         NORMAL mode (|n|, |N|).

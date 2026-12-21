@@ -86,6 +86,7 @@ static void normal_run_bind(const Bind *b)
     if (b->command)
     { // a command line (a pane's own key)
         normal_state.op = OP_NONE;
+        mode_trip_done();
         if (command_run(b->command))
         {
             notify_failure(NULL);
@@ -96,6 +97,7 @@ static void normal_run_bind(const Bind *b)
     if (b->cmd < 0)
     { // a Lua function
         normal_state.op = OP_NONE;
+        mode_trip_done();
         config_call_ref(b->lua_ref, NULL);
         app.bar_dirty = true;
         return;
@@ -116,6 +118,11 @@ static bool normal_busy(void)
 {
     return normal_state.on &&
            (normal_state.count || normal_state.op || normal_state.sequence_count || normal_state.wait_char >= 0);
+}
+
+static bool normal_selecting(void)
+{
+    return normal_state.on && normal_state.vmode != V_NONE;
 }
 
 static s32 normal_count_alone(void)

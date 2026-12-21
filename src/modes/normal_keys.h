@@ -4,6 +4,8 @@
 
 // a count, an operator, a sequence or f/t waiting
 static bool normal_busy(void);
+// a selection is on (visual mode)
+static bool normal_selecting(void);
 // the count typed, with nothing after it yet (0: none): a key of the keymap's takes it (3gt), else the text side
 static s32 normal_count_alone(void);
 static void normal_count_drop(void);

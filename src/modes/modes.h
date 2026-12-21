@@ -22,6 +22,15 @@ enum
 };
 
 static void mode_set(s32 mode);
+// one NORMAL command from TERMINAL (:normal with no keys), then TERMINAL again
+static void mode_trip_start(void);
+static bool mode_trip_on(void);
+// a NORMAL command ran (not a move): the trip ends once nothing is left unfinished
+static void mode_trip_done(void);
+// the trip stays in NORMAL mode
+static void mode_trip_stay(void);
+// (after a key and from app_tick) a trip whose command is done goes back to TERMINAL
+static void mode_trip_check(void);
 // "normal" or "terminal": the keymap's mode
 static const char *mode_name(void);
 // a key in NORMAL mode
