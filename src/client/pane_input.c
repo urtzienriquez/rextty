@@ -124,6 +124,7 @@ static u64 utf8_cut(const u8 *s, u64 n, u64 max)
 // a part: text sent as it is, a paste ("paste"), or a key as Rex spells it ("key": "ctrl+c")
 static void pane_input_add_part(PaneInputQueue *queue, const char *kind, const char *data, u64 n)
 {
+    watch_on_touched(queue->block_id);
     bool whole = !strcmp(kind, "paste"); // (one paste: the program sees one, as `rex send --submit` gives it)
     do
     { // (text in pieces of WRITE_CHUNK, cut on UTF-8 boundaries)

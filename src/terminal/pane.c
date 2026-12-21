@@ -152,6 +152,7 @@ static s32 pane_open(Pane *p, RexAddress *address, const char *ticket)
     pane_free_mirror(p);
     buffer_clear(&p->pre);
     p->state = PANE_CONNECTING;
+    p->output_count++; // (what it wrote meanwhile is in the snapshot)
     p->exited = false;
     p->at_prompt = p->prompt_redraw_last = false; // (a snapshot doesn't say: known again at the next mark)
     p->mark_tail_size = 0;
@@ -301,6 +302,7 @@ static void pane_vt_write(Pane *p, const u8 *data, u64 size)
         memcpy(p->mark_tail + keep, data, size);
         p->mark_tail_size = keep + size;
     }
+    p->output_count++;
     ghostty_terminal_vt_write(p->term, data, size);
 }
 

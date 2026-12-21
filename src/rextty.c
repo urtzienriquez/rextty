@@ -67,6 +67,7 @@
 #include "session/pane_commands.c"
 #include "session/marks.c"
 #include "session/activity.c"
+#include "session/watch.c"
 #include "session/resume.c"
 #include "session/nvim.c"
 #include "help/help.c"

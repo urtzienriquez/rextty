@@ -418,6 +418,11 @@ while ctrl is held). In the window, files dropped on a pane are typed into it as
 an image pasted with ctrl+shift+v (a screenshot) is kept in `~/.cache/rextty/pasted` and its
 path typed: how a screenshot reaches Claude Code.
 
+There is nothing to set up in the agents. Claude Code reports what it does (OSC 7501); one that reports
+nothing and that rextty knows by name (opencode, Codex, Gemini CLI, Copilot, Aider and more) is watched
+from outside: a screen that keeps moving by itself is work, one that stops is done, or waits for you if
+it shows a prompt rextty recognises. `rextty.opt.activity_agents = "myagent"` adds a program rextty doesn't know.
+
 When an agent waits, its mark and `:activity` say why: "needs permission", "has a question"
 or "needs a sign-in" (OSC 7501's kind). What agents do shows where they are: `✻` works (it
 turns while it does), `?` waits for you, `✓` is done and `✗` failed until you are on its pane in TERMINAL mode (in NORMAL mode, even on that
@@ -574,6 +579,7 @@ r.opt.minimum_contrast = 4.5       -- text too faint for its background made rea
 r.opt.notify_command_seconds = 30  -- notify when a command that ran 30 s ends out of sight (default: false)
 r.opt.bar = "bottom"               -- or "top"; false: no bar (the default)
 r.opt.activity_marks = false       -- no agents' marks on tabs, sessions and outlines (default: shown)
+r.opt.activity_agents = "myagent"  -- more programs to watch as agents (default "")
 r.opt.shell = "/usr/bin/fish"      -- for new shells (default: your login shell)
 r.opt.scroll_enters_normal = false -- the wheel just scrolls (default: it goes to NORMAL mode)
 r.opt.yank_highlight_ms = false    -- a yank's text not lit (default: lit for 150 ms, as vim.hl.on_yank)

@@ -56,8 +56,9 @@ typedef struct Pane
     s32 asked_cell_w, asked_cell_h; // (pixels: the cell size sent with it)
     f64 resized_at;                 // when its width last changed (a border moved): see pane_columns_wanted
     bool owned;
-    bool lost;  // another client took it: ours again only when we're used
-    bool dirty; // new output since the last frame
+    bool lost;        // another client took it: ours again only when we're used
+    u64 output_count; // moves with every output: a look at the screen is worth it (watch.c)
+    bool dirty;       // new output since the last frame
     // the shell's last prompt mark (OSC 133): at its prompt (A, B, P; not C, D), and whether it redraws only the
     // prompt's last line on a resize (A with redraw=last: bash). See pane_prompt_clear_line.
     bool at_prompt;

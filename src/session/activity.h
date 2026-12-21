@@ -29,12 +29,15 @@ typedef struct
     char msg[160];
     char kind[16]; // what a blocked program waits for: permission, question, auth (or nothing said)
 } ActivityRecord;
-typedef struct
+typedef struct Activity
 {
     char block_id[96];
     char session_id[96];
     char window_id[96]; // its tab, once a muted tab made it worth looking up (block events don't say)
     char program[64];   // the foreground program
+    char agent[32];     // the agent in front (watch_agent_name; "": none)
+    Watch watch;        // what is seen of an agent that reports nothing
+    f64 told_at;        // when a program's own notification (OSC 9, 777) was last shown
     char cwd[512];
     ActivityRecord rec[6];
     s32 record_count;

@@ -55,6 +55,7 @@ typedef struct
     bool paste_protection;        // ask before pasting lines into a program that would run them one by one
     bool resize_overlay;          // the size in cells, in the middle of a pane, while it is resized
     bool scrollbar;               // the window shows a pane's scrollbar while it is scrolled back
+    char activity_agents[256];    // more programs to watch as agents (watch.c), by name
     bool activity_marks;          // what agents do, on the tabs, beside the session's name and on the panes' borders
     f64 minimum_contrast;         // a text colour's least contrast with its background (WCAG, 1: any)
     s32 notify_command_seconds;   // a command that ran longer, out of sight, notifies when it ends (0: none)

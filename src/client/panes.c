@@ -328,6 +328,7 @@ static void pane_send_resize(Pane *p)
     }
     p->resize_redraw_until = p->at_prompt && p->prompt_redraw_last ? now + PANE_RESIZE_REDRAW_MS : 0;
     p->resize_applied = false;
+    watch_on_touched(p->block_id); // (it draws itself again: not work)
     p->asked_w = cols;
     p->asked_h = p->h;
     p->asked_cell_w = app.cell_w, p->asked_cell_h = app.cell_h;

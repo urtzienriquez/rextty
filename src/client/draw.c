@@ -72,7 +72,9 @@ static bool tab_needs_attention(const char *window_id)
 
 static bool view_block_visible(const char *block_id)
 {
-    return pane_by_id(block_id) != NULL;
+    // (another tab's panes are here too, and one behind a zoom or minimized: at no size)
+    const Pane *p = pane_by_id(block_id);
+    return p && !p->in_other_tab && p->w > 0;
 }
 
 static bool app_title_dirty = true;

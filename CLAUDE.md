@@ -123,7 +123,7 @@ here. When a rule and the code disagree, fix the code or, if the rule is wrong, 
 | `src/modes/` | `modes` (TERMINAL and NORMAL, the clue box), `normal*` (NORMAL's text: its commands, text, search, motions, running, changing the shell's command line, keys, drawing) |
 | `src/commands/` | `options`, `commands` (session, tab and rextty commands), `command_line` (the `:` table and completion), `actions`, `lua` (the state, autocmds), `lua_api` (the `rextty` module), `lua_complete`, `paneplugin` (panetypes and a pane's own keys), `async` (Lua's timers and programs) |
 | `src/ui/` | `picker` (the minibuffer: lists, prompts, completion, history), `ui` (messages, prompts, choosing a session) |
-| `src/session/` | saved sessions (`saved`, `saved_programs`, `save`, `restore`, `saved_list`), `navigation` (undo, focus history), `marks` (marks and the jump list), `targets` (naming sessions, tabs and panes; the list of every pane), `pane_commands`, `activity`, `resume`, `nvim` |
+| `src/session/` | saved sessions (`saved`, `saved_programs`, `save`, `restore`, `saved_list`), `navigation` (undo, focus history), `marks` (marks and the jump list), `targets` (naming sessions, tabs and panes; the list of every pane), `pane_commands`, `activity`, `watch` (agents that report nothing, seen by their screen), `resume`, `nvim` |
 | `src/help/` | `help` (`:help`: the pages compiled in, tags, rendering, the reader pane both use, `K`), `tutor` (`:tutor`: the lessons and their exercises); `help_pages.h` is made from `doc/` |
 | `doc/` | the help's pages in Neovim's help format (`help.txt` is the contents), and `tutor.txt`; `tools/gen_help.py` makes `src/help/help_pages.h` from them (a Makefile rule) |
 | `src/apps/` | `main.c` (the unity file, the arguments, which front end runs), `frontend` (what the shared code asks of a front end, sent to the running one), `cli` (the commands that do their work and end: `rextty sessions`, `help`...) |
@@ -297,7 +297,7 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
 Named object first, then what they set, with the unit where there is one:
 `tab_base_index`, `pane_resize_step`, `pane_borders`, `pane_dim_unfocused`,
 `undo_seconds`, `clue_delay_ms`, `minibuffer_lines`, `scroll_enters_normal`,
-`yank_enters_terminal`, `yank_highlight_ms`, `bar`, `activity_marks`, `bar_right`, `tab_title`, `notify_desktop`,
+`yank_enters_terminal`, `yank_highlight_ms`, `bar`, `activity_marks`, `activity_agents`, `bar_right`, `tab_title`, `notify_desktop`,
 `notify_command_seconds`, `remote_control`, `shell`, `shell_integration`, `start_mode`, `leader`, `mouse`,
 `mouse_hide_while_typing`, `paste_protection`, `resize_overlay`, `scrollbar`, `minimum_contrast`, `title`,
 `confirm_kill`, `theme`, `font_family`, `font_size`, `font_features`.

@@ -224,6 +224,11 @@ static const char *activity_state_word(const char *block_id)
     return !a || a->state == ACT_IDLE ? "" : state_names[a->state];
 }
 
+static const char *activity_state_name(s32 state)
+{
+    return state_names[state];
+}
+
 static const Activity *activity_get(const char *block_id)
 {
     return activity_find(block_id, false);
@@ -337,9 +342,17 @@ static void activity_mark(Activity *a, const char *word, const char *detail_in)
 // version ("2.1.345"), so it is "claude" by the rule that saves and restores it.
 static void activity_program_name(const Json *foreground, char *out, u64 size)
 {
-    copy_text(out, size, saved_is_claude(foreground) ? "claude" : json_get_str(foreground, "name", out));
+    if (saved_is_claude(foreground))
+    {
+        copy_text(out, size, "claude");
+    }
+    else if (!watch_agent_name(foreground, out, size))
+    { // (an agent that runs in node or python goes by its own name)
+        copy_text(out, size, json_get_str(foreground, "name", out));
+    }
 }
 
+#define ACTIVITY_TOLD_MS 5000.0   // (what a program notified of itself isn't told again within this)
 #define PROGRESS_STALE_MS 15000.0 // (Ghostty's: a program that died mid-report doesn't leave its bar behind)
 
 // clang-format off
@@ -530,6 +543,72 @@ static void activity_set_record(Activity *a, const char *id, const Json *record)
     copy_text(rec->kind, sizeof rec->kind, json_get_str(record, "kind", ""));
 }
 
+// A terminal's state may have changed (its records did): its marks, and a note and a notification for what happened out
+// of sight (tell). before: its state then. a can be elsewhere after (activity_mark may wait on the server).
+static void activity_state_moved(Activity *a, s32 before, bool tell)
+{
+    char block_id[sizeof a->block_id];
+    copy_text(block_id, sizeof block_id, a->block_id);
+    activity_fold(a);
+    // a program that says it is done (or failed) again ended again, though nothing changed in between (Rex keeps a
+    // record until its shell's next prompt): its pane is not seen since
+    bool ended_again = a->state == before && tell && (a->state == ACT_DONE || a->state == ACT_ERROR) && !a->unseen &&
+                       !activity_is_seen(block_id);
+    if (a->state == before && !ended_again)
+    {
+        return;
+    }
+    a->at = time_now_ms();
+    a->unseen = false;
+    activity_marks_changed();
+    if (a->state != ACT_IDLE && !a->tab_position && strcmp(a->session_id, app.session_id) != 0)
+    {
+        activity_session_changed(a->session_id); // (where it is, for the bar)
+    }
+    if (!tell)
+    {
+        return;
+    }
+    bool muted = activity_is_muted(block_id);
+    if (!(a = activity_find(block_id, false))) // (activity_is_muted may wait on the server: the list can grow)
+    {
+        return;
+    }
+    // done or failed where you don't see it: its marks stay until you do (activity_is_seen; being shown isn't enough:
+    // in NORMAL mode, on this pane or another, its end is easy to miss)
+    a->unseen = (a->state == ACT_DONE || a->state == ACT_ERROR) && !muted && !activity_is_seen(block_id);
+    if (view_block_visible(block_id) || muted || ended_again)
+    {
+        return; // (again: the mark, not another notification)
+    }
+    if (time_now_ms() < a->told_at + ACTIVITY_TOLD_MS)
+    { // (its own notification said it)
+        a->attention = true;
+        app_title_mark_dirty();
+        return;
+    }
+    const char *msg = a->record_count ? a->rec[0].msg : "", *kind = "";
+    for (s32 k = 0; k < a->record_count; k++)
+    {
+        if (a->rec[k].state == a->state)
+        {
+            msg = a->rec[k].msg, kind = a->rec[k].kind;
+        }
+    }
+    if (a->state == ACT_BLOCKED)
+    {
+        activity_mark(a, activity_blocked_words(kind), msg);
+    }
+    else if (a->state == ACT_ERROR)
+    {
+        activity_mark(a, "failed", msg);
+    }
+    else if (a->state == ACT_DONE && (before == ACT_WORKING || before == ACT_BLOCKED))
+    {
+        activity_mark(a, "done", msg);
+    }
+}
+
 static void activity_event(const char *session_id, const char *block_id, const char *name, const Json *pl)
 {
     Activity *a = activity_find(block_id, true);
@@ -550,6 +629,15 @@ static void activity_event(const char *session_id, const char *block_id, const c
         {
             copy_text(a->cwd, sizeof a->cwd, cwd);
         }
+        if (fg)
+        {
+            watch_on_process(a, pl);
+        }
+        return;
+    }
+    if (!strcmp(name, "title_changed"))
+    {
+        watch_on_title(a, json_get_str(pl, "title", ""));
         return;
     }
     AutocmdArgs args = {0}; // (for the events: the pane and its session)
@@ -574,6 +662,7 @@ static void activity_event(const char *session_id, const char *block_id, const c
             a->unseen = false;
             activity_marks_changed();
         }
+        a->watch = (Watch){0}, a->agent[0] = 0;
         a->exited = true;
         a->exit_code = (s32)json_get_int(pl, "exit_code", 0, INT32_MIN, INT32_MAX);
         args.exit_code = a->exit_code, args.has_exit_code = true;
@@ -598,6 +687,7 @@ static void activity_event(const char *session_id, const char *block_id, const c
             const char *t = json_get_str(pl, "title", ""), *body = json_get_str(pl, "body", "");
             notify(false, "%s%s%s", t, *t && *body ? ": " : "", body);
             activity_desktop_notify(*t ? t : "rextty", body);
+            a->told_at = time_now_ms();
         }
         return;
     }
@@ -624,60 +714,10 @@ static void activity_event(const char *session_id, const char *block_id, const c
     }
     else
     {
+        watch_forget(a); // (it speaks for itself)
         activity_set_record(a, json_get_str(pl, "id", ""), json_get(pl, "record"));
     }
-    activity_fold(a);
-    // a program that says it is done (or failed) again ended again, though nothing changed in between (Rex keeps a
-    // record until its shell's next prompt): its pane is not seen since
-    bool ended_again = a->state == before && !removed && (a->state == ACT_DONE || a->state == ACT_ERROR) &&
-                       !a->unseen && !activity_is_seen(block_id);
-    if (a->state == before && !ended_again)
-    {
-        return;
-    }
-    a->at = time_now_ms();
-    a->unseen = false;
-    activity_marks_changed();
-    if (a->state != ACT_IDLE && !a->tab_position && strcmp(a->session_id, app.session_id) != 0)
-    {
-        activity_session_changed(a->session_id); // (where it is, for the bar)
-    }
-    if (removed)
-    {
-        return;
-    }
-    bool muted = activity_is_muted(block_id);
-    if (!(a = activity_find(block_id, false))) // (activity_is_muted may wait on the server: the list can grow)
-    {
-        return;
-    }
-    // done or failed where you don't see it: its marks stay until you do (activity_is_seen; being shown isn't enough:
-    // in NORMAL mode, on this pane or another, its end is easy to miss)
-    a->unseen = (a->state == ACT_DONE || a->state == ACT_ERROR) && !muted && !activity_is_seen(block_id);
-    if (visible || muted || ended_again)
-    {
-        return; // (again: the mark, not another notification)
-    }
-    const char *msg = a->record_count ? a->rec[0].msg : "", *kind = "";
-    for (s32 k = 0; k < a->record_count; k++)
-    {
-        if (a->rec[k].state == a->state)
-        {
-            msg = a->rec[k].msg, kind = a->rec[k].kind;
-        }
-    }
-    if (a->state == ACT_BLOCKED)
-    {
-        activity_mark(a, activity_blocked_words(kind), msg);
-    }
-    else if (a->state == ACT_ERROR)
-    {
-        activity_mark(a, "failed", msg);
-    }
-    else if (a->state == ACT_DONE && (before == ACT_WORKING || before == ACT_BLOCKED))
-    {
-        activity_mark(a, "done", msg);
-    }
+    activity_state_moved(a, before, !removed);
 }
 
 static void activity_seen(void)
@@ -1051,6 +1091,29 @@ static void activity_on_status(void *context, const Json *payload, const Json *e
     }
 }
 
+// which program is in front: an agent that reports nothing is watched from now on
+static void activity_on_front(void *context, const Json *payload, const Json *error)
+{
+    const ActivityAsked *asked = context;
+    char agent[32];
+    bool found = !error && watch_agent_name(json_get(payload, "foreground"), agent, sizeof agent);
+    const Json *ancestors = json_get(payload, "ancestors");
+    for (const Json *process = ancestors ? ancestors->child : NULL; process && !error && !found;
+         process = process->next)
+    {
+        found = watch_agent_name(process, agent, sizeof agent);
+    }
+    if (!found)
+    {
+        return;
+    }
+    activity_event(asked->session_id, asked->block_id, "process_changed", payload);
+    Activity *a = activity_find(asked->block_id, true);
+    copy_text(a->session_label, sizeof a->session_label, asked->session_label);
+    a->tab_position = asked->tab_position;
+    a->watch.started_at = 0;
+}
+
 static void activity_fetch(void)
 {
     ArenaTemp scratch = scratch_begin(NULL);
@@ -1067,6 +1130,9 @@ static void activity_fetch(void)
         Buffer request = {.arena = scratch.arena};
         pane_block_method_payload(&request, asked.session_id, asked.block_id, "program_status", "{}");
         rex_call_with(&app.rex, "block.method", (char *)request.p, activity_on_status, NULL, &asked, sizeof asked);
+        request = (Buffer){.arena = scratch.arena};
+        pane_block_method_payload(&request, asked.session_id, asked.block_id, "process", "{}");
+        rex_call_with(&app.rex, "block.method", (char *)request.p, activity_on_front, NULL, &asked, sizeof asked);
     }
     scratch_end(scratch);
 }

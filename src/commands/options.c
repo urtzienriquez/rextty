@@ -48,6 +48,7 @@ static const Option options[] = {
     {"minimum_contrast",      OPTION_NUMBER,   FIELD(minimum_contrast),         1,    21,     NULL,                   true,  OPTION_CHANGES_SCREEN},
     {"bar",                   OPTION_WORDS,    FIELD(bar),                      0,    0,      "off top bottom",       true,  OPTION_CHANGES_LAYOUT},
     {"activity_marks",        OPTION_BOOL,     FIELD(activity_marks),           0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
+    {"activity_agents",       OPTION_TEXT,     FIELD(activity_agents),          0,    255,    NULL,                   false, OPTION_CHANGES_SCREEN},
     {"bar_right",             OPTION_FUNCTION, FIELD(bar_right_ref),            0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"tab_title",             OPTION_FUNCTION, FIELD(tab_title_ref),            0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"tab_base_index",        OPTION_INTEGER,  FIELD(tab_base_index),           0,    9,      NULL,                   false, OPTION_CHANGES_SCREEN},

@@ -23,6 +23,7 @@ r.opt.resize_overlay = true         -- each pane's size in its middle while resi
 r.opt.minimum_contrast = 1          -- the least contrast of text (WCAG: 1 any, 4.5 easy to read; needs a theme)
 r.opt.bar = false                   -- false (all space for panes), "top" or "bottom" (in a window: "top")
 r.opt.activity_marks = true         -- agents on tabs, sessions and outlines: ✻ working, ? waiting, ✓ done until focused
+r.opt.activity_agents = ""          -- more programs to watch as agents, by name (opencode, codex, gemini... are known)
 r.opt.shell = nil                   -- the shell for new panes, e.g. "/usr/bin/fish" (nil: your login shell)
 r.opt.shell_integration = true      -- new bash shells get rextty's prompt marks (clean resizes)
 r.opt.minibuffer_lines = 10         -- choices the minibuffer shows at once (1-50)

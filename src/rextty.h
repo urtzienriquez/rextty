@@ -111,6 +111,7 @@
 #include "session/targets.h"
 #include "session/pane_commands.h"
 #include "session/marks.h"
+#include "session/watch.h"
 #include "session/activity.h"
 #include "session/resume.h"
 #include "session/nvim.h"

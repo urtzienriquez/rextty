@@ -109,7 +109,8 @@ stay out of the minibuffer.
 
 Programs tell Rex what they're doing (OSC 7501, |rex-status|): working, done,
 failed, or waiting for you, and why: "needs permission", "has a question" or
-"needs a sign-in". Claude Code does.
+"needs a sign-in". Claude Code does. The other agents are watched
+(|activity-watch|): nothing to set up in them.
 
 When a pane out of sight finishes, fails or waits for you, rextty
   - shows a note at the bottom of the screen;
@@ -120,6 +121,16 @@ A bell (BEL) from a pane out of sight marks it the same way, and a desktop
 notification a program sends (OSC 9 or OSC 777) shows as a message and a
 desktop notification. Marks go when you see the pane. A command that ran
 longer than |'notify_command_seconds'| notifies too when it ends out of sight.
+                                                             *activity-watch*
+An agent that reports nothing (opencode and most others) is seen from
+outside, in every session: while its screen keeps moving by itself it works;
+still again, it is done, or waits for you if the screen shows a prompt
+("Permission required", "(y/n)"). What your keys change doesn't count. It
+takes about two seconds to tell, and an agent whose prompt is worded another
+way shows ✓ in place of ?. Known by name: aider, amp, antigravity, cline,
+codex, copilot, crush, cursor-agent, devin, droid, gemini, goose, grok, kimi,
+kiro-cli, opencode, pi, qwen and more; |'activity_agents'| adds yours. One
+that starts to report is believed over what is seen.
                                                              *activity-marks*
 What agents do shows where they are (|'activity_marks'|):
   ✻ works (the `match` colour; on the bar it turns while it works, so a

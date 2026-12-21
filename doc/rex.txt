@@ -124,6 +124,7 @@ PROGRAM STATUS                                                 *rex-status*
 
 Programs tell Rex what they are doing with OSC 7501: working, done, failed,
 or waiting for you, with why (needs permission, has a question, needs a
-sign-in). Claude Code and other agents do. rextty shows it in the bar, the
+sign-in). Claude Code and other agents do; rextty watches the ones that
+don't (|activity-watch|). rextty shows it in the bar, the
 title and `:activity`, and notifies you of what happens out of sight
 (|activity|).
