@@ -42,6 +42,8 @@ static const char *theme_color_name(s32 index);
 // the theme rextty.opt.theme names for the desktop's (or the host terminal's) light or dark, shown; -1 on an
 // error (fail), and the colours stay as they were
 static s32 theme_apply(void);
+// rextty.opt.theme set and shown; -1 on an error (fail), and it stays as it was
+static s32 theme_set(const char *dark, const char *light);
 // the desktop (or host terminal) went dark (1), light (2) or doesn't say (0)
 static void theme_set_scheme(s32 scheme);
 // a pane's own terminal gets the theme's colours (what dimming and Rex's programs see)

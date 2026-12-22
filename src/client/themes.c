@@ -456,12 +456,30 @@ static void theme_set_scheme(s32 scheme)
     }
 }
 
-// rextty.opt.theme set to one name, for dark and light, and shown
+static s32 theme_set(const char *dark, const char *light)
+{
+    char was_dark[sizeof app.opt.theme_dark], was_light[sizeof app.opt.theme_light], message[512];
+    copy_text(was_dark, sizeof was_dark, app.opt.theme_dark);
+    copy_text(was_light, sizeof was_light, app.opt.theme_light);
+    copy_text(app.opt.theme_dark, sizeof app.opt.theme_dark, dark);
+    copy_text(app.opt.theme_light, sizeof app.opt.theme_light, light);
+    if (!theme_apply())
+    {
+        return 0;
+    }
+    // (the ones before stay: a later light or dark switch doesn't fail again on the name)
+    take_error(message, sizeof message);
+    copy_text(app.opt.theme_dark, sizeof app.opt.theme_dark, was_dark);
+    copy_text(app.opt.theme_light, sizeof app.opt.theme_light, was_light);
+    theme_apply();
+    clear_error();
+    fail("%s", message);
+    return -1;
+}
+
 static s32 theme_choose(const char *name)
 {
-    copy_text(app.opt.theme_dark, sizeof app.opt.theme_dark, name);
-    copy_text(app.opt.theme_light, sizeof app.opt.theme_light, name);
-    if (theme_apply())
+    if (theme_set(name, name))
     {
         return -1;
     }

@@ -10,6 +10,7 @@ typedef struct
     char warn[512]; // what the save couldn't keep
     char programs[256];
     s32 pane_count;
+    bool write_failed; // a file of it couldn't be written whole (a full disk): nothing is saved
 } SaveContext;
 
 static void saved_add_program(SaveContext *c, const char *name);

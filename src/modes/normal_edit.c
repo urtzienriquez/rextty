@@ -145,6 +145,7 @@ static bool normal_edit_find(s32 y, EditLine *line)
             return false;
         }
     }
+    bool clusters = false;
     s32 breaks = 0; // (line breaks waiting for the characters after them)
     for (s32 row = first; row <= last && normal_load_row(row); row++)
     {
@@ -161,14 +162,29 @@ static bool normal_edit_find(s32 y, EditLine *line)
             }
             line->at[line->count] = (Point){x, row};
             line->cp[line->count++] = normal_row_text.cp[x];
+            u32 cluster[64];
+            u64 count = 0;
+            GhosttyGridRef ref;
+            if (normal_row_text.more[x] && (!normal_grid_ref(x, row, &ref) ||
+                                            ghostty_grid_ref_graphemes(&ref, cluster, array_count(cluster), &count)))
+            { // (longer than any real one: the places of what follows wouldn't be known)
+                line->live = false;
+                return false;
+            }
+            clusters |= count > 1;
+            for (u64 i = 1; i < count && line->count < EDIT_MAX_CHARS - 1; i++)
+            { // (the shell counts each: an accent of its own, the parts of a joined emoji)
+                line->at[line->count] = (Point){x, row};
+                line->cp[line->count++] = cluster[i];
+            }
         }
         if (line->count && !normal_row_text.wrap)
         {
             breaks++; // (a row that ends without wrapping: a line break, if more is typed after it)
         }
     }
-    if (line->count >= EDIT_MAX_CHARS - 1)
-    { // (not all of it was read: a change would be made in the wrong place)
+    if (line->count >= EDIT_MAX_CHARS - 1 || (line->live && clusters && !normal_pane->shell_edits))
+    { // (not all of it was read, or an arrow key's steps in it aren't known: a change would be made in the wrong place)
         line->live = false;
         return false;
     }
@@ -211,6 +227,29 @@ static s32 normal_edit_index_after(const EditLine *line, Point p)
     while (i > 0 && normal_point_compare(line->at[i - 1], p) > 0)
     {
         i--;
+    }
+    return i;
+}
+
+// the character count cells after i (before it: a negative count), start and end at most (a cell can hold several: an
+// accent of its own, the parts of a joined emoji)
+static s32 normal_edit_step(const EditLine *line, s32 i, s32 count, s32 start, s32 end)
+{
+    for (; count > 0 && i < end; count--)
+    {
+        i++;
+        while (i < end && !normal_point_compare(line->at[i], line->at[i - 1]))
+        {
+            i++;
+        }
+    }
+    for (; count < 0 && i > start; count++)
+    {
+        i--;
+        while (i > start && !normal_point_compare(line->at[i], line->at[i - 1]))
+        {
+            i--;
+        }
     }
     return i;
 }
@@ -727,7 +766,7 @@ static void normal_edit_command(s32 cmd, s32 count, u32 ch)
         bool on_character = at < line->count && !normal_point_compare(line->at[at], normal_state.cur);
         at = cmd == A_INSERT_START             ? 0
              : cmd == A_APPEND_END             ? line->count
-             : cmd == A_APPEND && on_character ? at + 1
+             : cmd == A_APPEND && on_character ? normal_edit_step(line, at, 1, 0, line->count)
                                                : at;
         normal_edit_record(line);
         normal_edit_insert(line, at);
@@ -768,16 +807,17 @@ static void normal_edit_command(s32 cmd, s32 count, u32 ch)
     {
         return; // (after the command's end: nothing there, as on an empty line in Neovim)
     }
+    s32 after = normal_edit_step(line, i, n, start, end);
     switch (cmd)
     {
         case A_DELETE_CHAR:
-            normal_edit_apply(line, OP_DELETE, i, MIN(i + n, end), false);
+            normal_edit_apply(line, OP_DELETE, i, after, false);
             break;
         case A_DELETE_BEFORE:
-            normal_edit_apply(line, OP_DELETE, MAX(i - n, start), i, false);
+            normal_edit_apply(line, OP_DELETE, normal_edit_step(line, i, -n, start, end), i, false);
             break;
         case A_SUBSTITUTE:
-            normal_edit_apply(line, OP_CHANGE, i, MIN(i + n, end), false);
+            normal_edit_apply(line, OP_CHANGE, i, after, false);
             break;
         case A_SUBSTITUTE_LINE:
             normal_edit_apply(line, OP_CHANGE, start, end, true);
@@ -790,19 +830,20 @@ static void normal_edit_command(s32 cmd, s32 count, u32 ch)
             break;
         case A_SWAP_CASE_CHAR:
             normal_edit_record(line);
-            for (s32 k = i; k < MIN(i + n, end); k++)
+            for (s32 k = i; k < after; k++)
             {
                 line->cp[k] = normal_edit_case(OP_SWAP_CASE, line->cp[k]);
             }
-            line->cursor = MIN(i + n, end); // (the cursor goes on, as Neovim's)
+            line->cursor = after; // (the cursor goes on, as Neovim's)
             normal_edit_done(line);
             break;
         case A_REPLACE_CHAR: {
-            if (!on_character || i + n > end)
+            if (!on_character || normal_edit_step(line, i, n - 1, start, end) >= end)
             {
                 return; // (fewer characters than the count: nothing, as in Neovim)
             }
             normal_edit_record(line);
+            normal_edit_delete(line, i + n, MAX(after, i + n)); // (cells of several characters)
             for (s32 k = i; k < i + n; k++)
             {
                 line->cp[k] = ch;
@@ -830,7 +871,7 @@ static void normal_edit_command(s32 cmd, s32 count, u32 ch)
                 return;
             }
             normal_edit_record(line);
-            line->cursor = cmd == A_PUT_AFTER && on_character ? i + 1 : i;
+            line->cursor = cmd == A_PUT_AFTER && on_character ? normal_edit_step(line, i, 1, start, end) : i;
             for (s32 k = 0; k < n; k++)
             {
                 normal_edit_type(line, (const char *)text->p, size);

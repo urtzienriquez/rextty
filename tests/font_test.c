@@ -84,6 +84,10 @@ s32 main(void)
     {
         font_face_for(cp, 0, false);
     }
+    for (u32 cp = 0x4E00; cp < 0x4E00 + 10000; cp++) // (nor for text asked for as emoji, which no color font has)
+    {
+        font_face_for(cp, 0, true);
+    }
     expect(time_now_ms() - start < 5000, "10000 characters without a font take no search each");
     font_free();
     FcFini(); // (its own cache, else a leak)

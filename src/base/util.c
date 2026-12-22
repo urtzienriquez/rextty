@@ -425,6 +425,28 @@ static bool file_write(const char *path, const void *data, u64 len)
     return close(fd) == 0;
 }
 
+static bool host_is_here(const char *host, u64 length)
+{
+    char name[256] = "";
+    gethostname(name, sizeof name - 1);
+    return !length || (length == strlen("localhost") && !strncasecmp(host, "localhost", length)) ||
+           (length == strlen(name) && !strncasecmp(host, name, length));
+}
+
+// Waits until no other rextty holds path (by path.lock), and holds it until the fd is closed: for a file that is read,
+// changed and written again, else one's change is lost. -1 if it can't be made (go on without).
+static s32 file_lock(const char *path)
+{
+    char lock[1100];
+    snprintf(lock, sizeof lock, "%s.lock", path);
+    s32 fd = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd >= 0)
+    {
+        flock(fd, LOCK_EX);
+    }
+    return fd;
+}
+
 // a file's bytes, NUL-ended, in the arena (NULL if it can't be read)
 static char *file_read(Arena *arena, const char *path, u64 *len)
 {

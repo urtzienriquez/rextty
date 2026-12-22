@@ -286,6 +286,8 @@ static s32 session_switch(const char *id)
     return session_switch_from(id, true);
 }
 
+#define SESSION_GONE_MS 10000 // (how long the other sessions are tried: a server may name many and answer for none)
+
 static void session_gone(void)
 {
     if (app.stopping)
@@ -295,14 +297,7 @@ static void session_gone(void)
     ArenaTemp scratch = scratch_begin(NULL);
     SessionInfo *v;
     s32 n = session_list(scratch.arena, &v);
-    if (n < 0)
-    { // (couldn't ask: don't quit over a late answer; a lost connection ends us: app_start_reconnecting)
-        app.session_ended = true;
-        notify(true, "can't list the sessions");
-        clear_error();
-        scratch_end(scratch);
-        return;
-    }
+    f64 until = time_now_ms() + SESSION_GONE_MS;
     for (s32 i = 1; i < n; i++)
     { // (the session shown before this one first: its terminals are here)
         if (app.kept_session_id[0] && !strcmp(v[i].id, app.kept_session_id))
@@ -311,7 +306,7 @@ static void session_gone(void)
             v[i] = v[0], v[0] = kept;
         }
     }
-    for (s32 i = 0; i < n; i++)
+    for (s32 i = 0; i < n && time_now_ms() < until; i++)
     {
         if (!strcmp(v[i].id, app.session_id))
         {
@@ -327,6 +322,13 @@ static void session_gone(void)
         }
     }
     scratch_end(scratch);
+    if (n < 0 || time_now_ms() >= until)
+    { // (couldn't ask: don't quit over a late answer; a lost connection ends us: app_start_reconnecting)
+        app.session_ended = true;
+        notify(true, n < 0 ? "can't list the sessions" : "the session ended, and no other could be shown in time");
+        clear_error();
+        return;
+    }
     snprintf(app.exit_msg, sizeof app.exit_msg, "no sessions left");
     app.quit = true;
 }

@@ -207,6 +207,10 @@ static void save_block(SaveContext *c, const char *sid, const Json *layer, const
             buffer_append_text(j, ",\"scrollback\":");
             json_quote_str(j, name);
         }
+        else
+        {
+            c->write_failed = true;
+        }
     }
     buffer_append_text(j, "}}");
     buffer_free(&sb);
@@ -397,14 +401,14 @@ static s32 save_now_in(const char *name, char *msg, u64 msglen)
     json_free(view);
     char path[1300];
     snprintf(path, sizeof path, "%s/session.json", tmp);
-    bool ok = wi > 0 && file_write(path, j.p, j.len);
+    bool ok = wi > 0 && !c.write_failed && file_write(path, j.p, j.len); // (else the save before this one stays)
     buffer_free(&j);
     if (!ok)
     {
         file_remove_dir(tmp);
         if (wi)
         {
-            fail("can't write %s", path);
+            fail("can't write in %s (is the disk full?): nothing was saved", dir);
         }
         else
         {
@@ -455,7 +459,7 @@ static s32 save_now(const char *name, char *msg, u64 msglen)
     saved_deadline = until;
     s32 r = save_now_in(name, msg, msglen);
     saved_deadline = 0;
-    if (r == 0 && time_now_ms() >= until)
+    if (r >= 0 && time_now_ms() >= until)
     {
         u64 l = strlen(msg);
         snprintf(msg + l, msglen - l, " (out of time: some buffers were saved without scrollback or Neovim's session)");

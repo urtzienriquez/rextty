@@ -281,7 +281,7 @@ static void app_paste(const char *text, u64 size)
         lines--; // (a line break at the end ends the last line)
     }
     bool runs_each = size && (lines > 1 || text[size - 1] == '\n' || text[size - 1] == '\r');
-    if (!app.opt.paste_protection || !runs_each || pane_mode_on(p->term, GHOSTTY_MODE_BRACKETED_PASTE))
+    if (!app.opt.paste_protection || !runs_each || pane_takes_paste(p))
     {
         app_paste_send(p, text, size, true);
         return;

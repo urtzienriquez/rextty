@@ -263,6 +263,7 @@ static Json *pane_block_method_sync(const char *session_id, const char *block_id
 enum
 {
     PANE_TEXT_PART = 983040,  // the most Rex gives in one reply (960 KiB)
+    PANE_TEXT_MS = 15000,     // the longest it takes in all
     PANE_TEXT_MAX = 16 << 20, // the most read: about 300,000 lines of 50 characters
 };
 
@@ -281,8 +282,14 @@ static s32 pane_text(const char *session_id, const char *block_id, bool scrollba
     buffer_append_text(out, json_get_str(reply, "content", ""));
     s64 id = json_get_int(reply, "id", -1, -1, INT64_MAX); // (more to read: in pieces)
     json_free(reply);
+    f64 until = time_now_ms() + PANE_TEXT_MS;
     while (id >= 0 && out->len < PANE_TEXT_MAX)
     {
+        if (time_now_ms() >= until)
+        {
+            fail("the buffer's text didn't come in time");
+            return -1;
+        }
         snprintf(args, sizeof args, "{\"id\":%" PRId64 ",\"offset\":%" PRIu64 ",\"max_bytes\":%d}", id, (u64)out->len,
                  PANE_TEXT_PART);
         reply = pane_block_method_sync(session_id, block_id, "blob_read", args, 5000);
@@ -512,8 +519,13 @@ static void pane_cwd(Pane *p, char *buf, u64 n)
         scheme_end = scheme_end != s ? scheme_end : NULL;
         bool encoded = scheme_end == s + 4 && !strncasecmp(s, "file", 4);
         if (scheme_end)
-        { // (past the host: libghostty keeps the URL as the shell sent it)
-            s = memchr(scheme_end + 3, '/', (u64)(end - scheme_end - 3));
+        { // (past the host: libghostty keeps the URL as the shell sent it. Another's: a shell over ssh, not our folder)
+            const char *host = scheme_end + 3;
+            s = memchr(host, '/', (u64)(end - host));
+            if (s && address_is_local(&app.rex.address) && !host_is_here(host, (u64)(s - host)))
+            {
+                s = NULL;
+            }
         }
         u64 k = 0;
         for (; s && s < end && *s && k + 1 < n; s++)

@@ -484,6 +484,15 @@ static void pane_prompt_clear_line(Pane *p, s32 columns)
     ghostty_terminal_vt_write(p->term, (const u8 *)sequence, (u64)length);
 }
 
+// A screen this big takes 64 MB (8 bytes a cell), and is far more than any display shows: only a server that means
+// harm asks for more, and it could take all the memory.
+#define PANE_MAX_CELLS (8 << 20)
+
+static bool pane_size_is_sane(s32 cols, s32 rows)
+{
+    return cols > 0 && rows > 0 && cols < 65536 && rows < 65536 && (s64)cols * rows <= PANE_MAX_CELLS;
+}
+
 static void pane_apply_record(Pane *p, const char *json, u64 len)
 {
     Json *r = json_parse(json, len);
@@ -497,13 +506,17 @@ static void pane_apply_record(Pane *p, const char *json, u64 len)
         s32 cols = (s32)json_get_int(r, "cols", 0, 0, 65535), rows = (s32)json_get_int(r, "rows", 0, 0, 65535);
         s32 cw = (s32)json_get_int(r, "cell_width_px", 0, 0, 65535),
             ch = (s32)json_get_int(r, "cell_height_px", 0, 0, 65535);
-        if (cols > 0 && rows > 0 && cols < 65536 && rows < 65536)
+        if (pane_size_is_sane(cols, rows))
         {
             pane_history_finish(p); // (it is of the old width: it can't join a terminal of another)
             pane_prompt_clear_line(p, cols);
             p->resize_applied = p->resize_redraw_until > 0;
             app_on_pane_resize(p, true);
-            ghostty_terminal_resize(p->term, (u16)cols, (u16)rows, (u32)MAX(cw, 0), (u32)MAX(ch, 0));
+            if (ghostty_terminal_resize(p->term, (u16)cols, (u16)rows, (u32)MAX(cw, 0), (u32)MAX(ch, 0)) !=
+                GHOSTTY_SUCCESS)
+            { // (the terminal can't be used after)
+                die("out of memory");
+            }
             app_on_pane_resize(p, false);
             p->dirty = true;
         }
@@ -583,7 +596,7 @@ static s64 pane_parse_apc(const Pane *p, const u8 *s, u64 n, const char **json, 
 static void pane_live_write(Pane *p, const u8 *d, u64 n);
 
 // the buffer's other windows get what came for its own
-static void pane_live_followers(const Pane *own, const u8 *d, u64 n)
+static void pane_live_followers(const Pane *own, const u8 *d, u64 n) // (n 0: those not started yet start)
 {
     for (s32 i = 0; i < pane_count_streams(); i++)
     {
@@ -591,7 +604,14 @@ static void pane_live_followers(const Pane *own, const u8 *d, u64 n)
         // (a second window, not the block itself: moved to the session kept, it can be here twice for a moment)
         if (p != own && pane_is_second(p) && !strcmp(p->buffer_id, own->block_id))
         {
-            p->state == PANE_LIVE ? pane_live(p, d, n) : pane_follow(p, own);
+            if (p->state != PANE_LIVE)
+            {
+                pane_follow(p, own);
+            }
+            else if (n)
+            {
+                pane_live(p, d, n);
+            }
         }
     }
 }
@@ -740,6 +760,14 @@ static s32 pane_make_mirror(Pane *p)
         return -1;
     }
     p->term = t;
+    u16 cols = 0, rows = 0;
+    ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_COLS, &cols);
+    ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_ROWS, &rows);
+    if (!pane_size_is_sane(cols, rows))
+    {
+        LOG("pane %s: a snapshot of %d x %d", p->block_id, cols, rows);
+        return -1;
+    }
     // images: only what arrives in the stream, never from files or shared memory
     bool off = false;
     ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE, &off);

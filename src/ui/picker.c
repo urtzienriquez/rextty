@@ -81,6 +81,10 @@ static void picker_history_load(void)
             continue;
         }
         *tab = 0;
+        if (strcmp(line, "command") && strcmp(line, "search"))
+        { // (a damaged file: its names would take the places of ours)
+            continue;
+        }
         picker_history_push(picker_history_find(line, true), tab + 1);
     }
     fclose(f);
@@ -158,17 +162,8 @@ static void picker_history_add(s32 h, const char *line)
     char name[32];
     snprintf(name, sizeof name, "%s", picker_histories[h].name);
     // one rextty at a time between reading the file and writing it (else one's line is lost)
-    char path[800], lock[820];
-    s32 lfd = -1;
-    if (picker_history_path(path, sizeof path, true))
-    {
-        snprintf(lock, sizeof lock, "%s.lock", path);
-        lfd = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-        if (lfd >= 0)
-        {
-            flock(lfd, LOCK_EX);
-        }
-    }
+    char path[800];
+    s32 lfd = picker_history_path(path, sizeof path, true) ? file_lock(path) : -1;
     picker_history_load(); // (what other rextty's added meanwhile)
     h = picker_history_find(name, true);
     if (h >= 0)

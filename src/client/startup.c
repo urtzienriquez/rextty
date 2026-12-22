@@ -130,9 +130,51 @@ static void app_start_reconnecting(void)
     LOG("rex: lost the connection; reconnecting");
 }
 
+// how often a probe is looked at
+#define PROBE_POLL_MS 100
+
+static void app_end_probe(void)
+{
+    if (app.reconnect_probe > 0)
+    {
+        kill(app.reconnect_probe, SIGTERM);
+        waitpid(app.reconnect_probe, NULL, 0);
+    }
+    app.reconnect_probe = 0;
+}
+
+// A server on another machine that doesn't answer holds a connection for many seconds, and the window with it. So
+// another rextty tries first (`rextty -S SERVER sessions`), while this one goes on. True once the server answered it.
+static bool app_probe_answered(const RexAddress *address)
+{
+    s32 status = 0;
+    if (!app.reconnect_probe)
+    {
+        const char *argv[] = {"/proc/self/exe", "-S", address->text, "sessions", NULL};
+        app.reconnect_probe = fork();
+        if (app.reconnect_probe == 0)
+        {
+            process_exec_quiet(argv);
+        }
+    }
+    pid_t ended = app.reconnect_probe > 0 ? waitpid(app.reconnect_probe, &status, WNOHANG) : -1;
+    if (ended == 0)
+    {
+        app.reconnect_at = time_now_ms() + PROBE_POLL_MS;
+        return false;
+    }
+    app.reconnect_probe = 0;
+    app.reconnect_at = time_now_ms() + MIN(500.0 * ++app.reconnect_tries, 5000);
+    return ended > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
 static void app_try_reconnect(void)
 {
     RexAddress address = app.rex.address;
+    if (!address_is_local(&address) && !app_probe_answered(&address))
+    {
+        return;
+    }
     char label[128], session_id[96];
     copy_text(label, sizeof label, app.session_label[0] ? app.session_label : app.session_id);
     copy_text(session_id, sizeof session_id, app.session_id);
@@ -165,6 +207,7 @@ static void app_try_reconnect(void)
 
 static void app_finish(void)
 {
+    app_end_probe();
     config_teardown();
     pane_input_forget();
     keymap_free();

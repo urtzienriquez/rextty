@@ -50,6 +50,10 @@ knows that the server is elsewhere.
 The keys you map to commands in init.lua are sent to the server, which resolves
 them, with the text of the commands: keep passwords out of them.
 
+When the connection drops, rextty goes on while it tries to reach the server
+again. Attaching to a server (`:server`, or starting) does wait for it: up to
+half a minute if it doesn't answer.
+
 ==============================================================================
 TAILSCALE                                                     *remote-tailscale*
 

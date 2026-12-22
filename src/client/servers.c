@@ -140,6 +140,7 @@ static s32 servers_switch(const char *server)
     session_drop_state();
     app.session_id[0] = app.session_label[0] = 0;
     app.reconnecting = false;
+    app_end_probe();
     if (app_attach(NULL, 0))
     { // (connected, but no session came: keep trying, as after a lost connection)
         LOG("rex: attaching to %s: %s", address_name(&app.rex.address), error_message());

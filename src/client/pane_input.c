@@ -209,6 +209,13 @@ static void pane_input_send_key(Pane *p, Key key, s32 count)
     pane_input_flush(queue);
 }
 
+static bool pane_takes_paste(const Pane *p)
+{
+    static const char *const without[] = {"sh", "dash", "ash", "busybox", "ksh", "ksh93", "mksh", "csh", "tcsh"};
+    return p->term && pane_mode_on(p->term, GHOSTTY_MODE_BRACKETED_PASTE) &&
+           !normal_walk_program_is(p, without, array_count(without));
+}
+
 // Text typed into a line editor (a shell's): a line break in it is pasted (bracketed: it doesn't run the line), or a
 // space where the program can't take a paste.
 static void pane_input_type(Pane *p, const char *text, u64 n)
@@ -222,7 +229,7 @@ static void pane_input_type(Pane *p, const char *text, u64 n)
     {
         pane_input_add_part(queue, "text", text, n);
     }
-    else if (p->term && pane_mode_on(p->term, GHOSTTY_MODE_BRACKETED_PASTE))
+    else if (pane_takes_paste(p))
     {
         pane_input_add_part(queue, "paste", text, n);
     }

@@ -113,7 +113,6 @@ static s32 app_tick(void)
     if (!app.reconnecting)
     {
         rex_drain(&app.rex);
-        rex_dispatch_queued(&app.rex);
         navigation_run_deferred();
         jump_tick();
         edit_due = normal_edit_tick();
@@ -209,6 +208,10 @@ static s32 app_tick(void)
     if (async_at)
     {
         wake = MIN(wake, async_at);
+    }
+    if (app.rex.queued_count)
+    {
+        wake = now; // (what came during a handler's own call: after a look at input, and a frame)
     }
     if (!app.reconnecting)
     {

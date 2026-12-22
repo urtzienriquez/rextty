@@ -452,27 +452,29 @@ static s32 rex_on_readable(Rex *rex)
 
 static void rex_dispatch_queued(Rex *rex)
 {
-    // (handlers may queue more by making synchronous calls: take the list)
-    while (rex->queued_count)
+    // (handlers may queue more by making synchronous calls: take the list. What they queue waits for the next tick: a
+    // server that sends an event before each reply would keep us here)
+    s32 n = rex->queued_count;
+    if (!n)
     {
-        s32 n = rex->queued_count;
-        ArenaTemp scratch = scratch_begin(NULL);
-        Json **q = arena_push_array(scratch.arena, Json *, n);
-        memcpy(q, rex->queued, sizeof *q * (u64)n);
-        rex->queued_count = 0;
-        u64 connection = rex->connection;
-        for (s32 i = 0; i < n; i++)
-        {
-            if (rex->connection == connection)
-            {
-                rex_handle(rex, q[i]);
-            }
-            else
-            { // (a handler went to another server: what the one before said isn't the new one's, which may be trusted
-                // with more, and whose requests have the same ids)
-                json_free(q[i]);
-            }
-        }
-        scratch_end(scratch);
+        return;
     }
+    ArenaTemp scratch = scratch_begin(NULL);
+    Json **q = arena_push_array(scratch.arena, Json *, n);
+    memcpy(q, rex->queued, sizeof *q * (u64)n);
+    rex->queued_count = 0;
+    u64 connection = rex->connection;
+    for (s32 i = 0; i < n; i++)
+    {
+        if (rex->connection == connection)
+        {
+            rex_handle(rex, q[i]);
+        }
+        else
+        { // (a handler went to another server: what the one before said isn't the new one's, which may be trusted
+            // with more, and whose requests have the same ids)
+            json_free(q[i]);
+        }
+    }
+    scratch_end(scratch);
 }

@@ -184,7 +184,10 @@ static s32 cli_events(s32 seconds)
             puts(text);
             scratch_end(scratch);
         }
-        fflush(stdout);
+        if (fflush(stdout))
+        {
+            break; // (whoever read them ended: rextty events | head)
+        }
     }
     cli_disconnect(&rex);
     return 0;

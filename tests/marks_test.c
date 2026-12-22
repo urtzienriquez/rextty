@@ -128,9 +128,24 @@ s32 main(void)
     expect(mark_find('A', "") == NULL, "and stays deleted");
     mark_free();
 
-    ghostty_terminal_free(pane.term);
+    // another rextty's marks, written after this one read the file, stay in it
     char path[600];
     snprintf(path, sizeof path, "%s/rextty/marks.json", dir);
+    static const char theirs[] = "{\"marks\":[{\"name\":\"W\",\"session\":\"s\",\"pane\":\"block:w\",\"x\":1,"
+                                 "\"from_end\":2,\"line\":\"theirs\"}]}";
+    mark_find('Q', ""); // (reads it)
+    file_write(path, theirs, sizeof theirs - 1);
+    mark_free();
+    expect(mark_find('W', "") != NULL, "a mark of another rextty outlasts this one's end");
+    expect(!mark_set_at('B', &pane, (Point){0, row}), "a mark is set");
+    file_write(path, theirs, sizeof theirs - 1);
+    mark_free();
+    expect(mark_find('W', "") && mark_find('B', ""), "both rexttys' marks are kept");
+    mark_free();
+
+    ghostty_terminal_free(pane.term);
+    unlink(path);
+    snprintf(path, sizeof path, "%s/rextty/marks.json.lock", dir);
     unlink(path);
     snprintf(path, sizeof path, "%s/rextty", dir);
     rmdir(path);

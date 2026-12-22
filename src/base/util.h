@@ -51,6 +51,9 @@ static void text_drop_controls(char *text);
 static bool data_dir(const char *what, char *out, u64 n);
 static void file_make_dirs(const char *path, mode_t mode);
 static bool file_write(const char *path, const void *data, u64 len);
+static s32 file_lock(const char *path);
+// a URL's host is this machine: none, localhost or its name
+static bool host_is_here(const char *host, u64 length);
 static char *file_read(Arena *arena, const char *path, u64 *len);
 // a file of rextty's in its data folder, written when missing or different: its path in out
 static bool data_file_write(const char *name, const char *contents, u64 size, char *out, u64 n);

@@ -711,7 +711,8 @@ static s32 hidden_delete(const char *session_id, const char *block_id, bool ask)
         return 0;
     }
     const Pane *p = pane_by_id(block_id);
-    if (!ask || !app.opt.confirm_kill || (p && (p->at_prompt || p->exited)))
+    // (at a prompt: Rex says too that the shell is in front, as any output can mark a prompt)
+    if (!ask || !app.opt.confirm_kill || (p && (p->exited || (p->at_prompt && normal_walk_is_shell(p)))))
     {
         return hidden_delete_now(session_id, block_id);
     }

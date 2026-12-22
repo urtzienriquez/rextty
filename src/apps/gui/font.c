@@ -55,7 +55,8 @@ static struct
     u64 cache_count, cache_capacity;
     FallbackSlot *fallback; // codepoint and style -> face, open addressing (a screen of CJK asks for hundreds a frame)
     u64 fallback_count, fallback_capacity;
-    FcCharSet *installed; // what any installed font has (font_is_installed), from the first codepoint asked for
+    FcCharSet
+        *installed[2]; // what the installed text and color fonts have (font_is_installed), from the first asked for
     hb_buffer_t *buf;
     hb_feature_t features[16]; // the configured ones, given to every shaping (font_set_features)
     s32 feature_count;
@@ -467,9 +468,9 @@ static void font_free(void)
         hb_buffer_destroy(font_state.buf);
     }
     font_runs_forget();
-    if (font_state.installed)
+    for (s32 i = 0; i < 2 && font_state.installed[i]; i++)
     {
-        FcCharSetDestroy(font_state.installed);
+        FcCharSetDestroy(font_state.installed[i]);
     }
     arena_release(font_state.arena);
     if (font_state.lib)
@@ -624,13 +625,13 @@ static s32 font_fallback_loaded(u32 cp, bool emoji)
     return -1;
 }
 
-// Some installed font has cp. A search takes fontconfig some milliseconds: for characters that no font has, a small
-// file of them held one frame for half a minute.
-static bool font_is_installed(u32 cp)
+// Some installed font has cp, a color one for an emoji. A search takes fontconfig some milliseconds: for characters
+// that no font has, a small file of them held one frame for half a minute.
+static bool font_is_installed(u32 cp, bool emoji)
 {
-    if (!font_state.installed)
+    if (!font_state.installed[0])
     {
-        font_state.installed = FcCharSetCreate();
+        font_state.installed[0] = FcCharSetCreate(), font_state.installed[1] = FcCharSetCreate();
         static const FcSetName names[] = {FcSetSystem, FcSetApplication};
         for (u64 i = 0; i < array_count(names); i++)
         {
@@ -638,14 +639,20 @@ static bool font_is_installed(u32 cp)
             for (s32 j = 0; set && j < set->nfont; j++)
             {
                 FcCharSet *have = NULL;
-                if (FcPatternGetCharSet(set->fonts[j], FC_CHARSET, 0, &have) == FcResultMatch)
+                FcBool color = FcFalse;
+                bool says = FcPatternGetBool(set->fonts[j], FC_COLOR, 0, &color) == FcResultMatch;
+                bool has = FcPatternGetCharSet(set->fonts[j], FC_CHARSET, 0, &have) == FcResultMatch;
+                for (s32 k = 0; k < 2 && has; k++)
                 {
-                    FcCharSetMerge(font_state.installed, have, NULL);
+                    if (!says || (color == FcTrue) == k) // (as font_fallback_search takes them)
+                    {
+                        FcCharSetMerge(font_state.installed[k], have, NULL);
+                    }
                 }
             }
         }
     }
-    return FcCharSetHasChar(font_state.installed, cp);
+    return FcCharSetHasChar(font_state.installed[emoji], cp);
 }
 
 static void font_fallback_put(u32 key, s32 face)
@@ -709,7 +716,7 @@ static s32 font_face_for(u32 cp, s32 style, bool emoji)
     }
     s32 f = font_fallback_loaded(cp, emoji);
     s32 room = MAX_FACES - font_state.face_count - (emoji ? 0 : 1); // (the last place is for the emoji font)
-    if (f < 0 && room > 0 && font_is_installed(cp))
+    if (f < 0 && room > 0 && font_is_installed(cp, emoji))
     {
         f = font_fallback_search(cp, style, emoji);
     }

@@ -32,12 +32,8 @@ static bool link_file_path(const char *url, char *path)
     if (url[0] != '/')
     {
         const char *start = url + strlen("file://");
-        start += !strncasecmp(start, "localhost/", 10) ? strlen("localhost") : 0;
-        char host[256];
-        if (*start != '/' && !gethostname(host, sizeof host) && !strncasecmp(start, host, strlen(host)))
-        {
-            start += strlen(host);
-        }
+        u64 host_length = strcspn(start, "/");
+        start += host_is_here(start, host_length) ? host_length : 0;
         copy_text(name, sizeof name, start);
         name[strcspn(name, "?#")] = 0;
         char *end = strstr(name, "%00"); // (nothing after it would count)
@@ -364,9 +360,32 @@ static void link_after_draw(Pane *p)
 
 #define LINK_BOX_LINES 4  // (of the address; a longer one ends in …)
 #define LINK_BOX_WIDTH 72 // (columns of the address at most, as a hover's)
+#define LINK_BOX_USER 24  // (of what is before an @, at most)
 
 // The address (text_drop_controls' text: every character whole, at most 4 bytes) in lines of at most width columns (a
 // link has no spaces to break at: it breaks anywhere); how many.
+// The address as the box shows it, in ASCII, so that nothing in it can hide where it goes: other characters as %XX
+// (some are as wide as none or two, turn the text around, or look like others), and a long user name before the host as
+// ...
+static void link_box_text(const char *url, char *out, u64 size)
+{
+    const char *scheme_end = strstr(url, "://"), *host = scheme_end ? scheme_end + 3 : url;
+    const char *user_end = memrchr(host, '@', strcspn(host, "/?#\\"));
+    bool cut = user_end && user_end - host > LINK_BOX_USER;
+    u64 length = 0;
+    for (const char *c = url; *c && length + 4 < size; c++)
+    {
+        if (cut && c == host)
+        {
+            length += (u64)snprintf(out + length, size - length, "...");
+            c = user_end;
+        }
+        bool shown = (u8)*c > ' ' && (u8)*c < 0x7f;
+        length += (u64)snprintf(out + length, size - length, shown ? "%c" : "%%%02X", (u8)*c);
+    }
+    out[length] = 0;
+}
+
 static s32 link_box_lines(const char *url, s32 width, char lines[][LINK_BOX_WIDTH * 4 + 4])
 {
     s32 count = 0;
@@ -412,9 +431,8 @@ static void link_box_draw(void)
     {
         return;
     }
-    char lines[LINK_BOX_LINES][LINK_BOX_WIDTH * 4 + 4], url[sizeof shown->url];
-    copy_text(url, sizeof url, shown->url);
-    text_drop_controls(url); // (a program's own bytes, which needn't be text)
+    char lines[LINK_BOX_LINES][LINK_BOX_WIDTH * 4 + 4], url[sizeof shown->url * 3];
+    link_box_text(shown->url, url, sizeof url);
     s32 count = link_box_lines(url, width, lines);
     s32 text_w = 0;
     for (s32 i = 0; i < count; i++)

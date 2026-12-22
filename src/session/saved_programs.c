@@ -260,7 +260,7 @@ static void nvim_terminals(SaveContext *c, char *exe, char *sock, const char *fi
                            "  end\n"
                            "end\n"
                            "EOF\n");
-        file_write(x, v.p, v.len);
+        c->write_failed |= !file_write(x, v.p, v.len);
         buffer_free(&v);
     }
     buffer_free(&want);

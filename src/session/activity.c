@@ -181,6 +181,10 @@ static s32 command_tabunread(Args *a)
     return 0;
 }
 
+// (far more terminals than anyone has: a server can name any number)
+#define MAX_ACTIVITIES 4096
+
+// block_id's, made if it has none and make says so; NULL: it has none
 static Activity *activity_find(const char *block_id, bool make)
 {
     for (s32 i = 0; i < app.activity_count; i++)
@@ -190,7 +194,7 @@ static Activity *activity_find(const char *block_id, bool make)
             return &app.activities[i];
         }
     }
-    if (!make)
+    if (!make || app.activity_count >= MAX_ACTIVITIES)
     {
         return NULL;
     }
@@ -596,6 +600,10 @@ static void activity_event(const char *session_id, const char *block_id, const c
         return; // (it only holds a window's place)
     }
     Activity *a = activity_find(block_id, true);
+    if (!a)
+    {
+        return;
+    }
     if (session_id && *session_id)
     {
         copy_text(a->session_id, sizeof a->session_id, session_id);
@@ -1059,6 +1067,10 @@ static void activity_on_status(void *context, const Json *payload, const Json *e
         return; // (no record: nothing to show; a pane without an Activity still asks for its program when shown)
     }
     Activity *a = activity_find(asked->block_id, true);
+    if (!a)
+    {
+        return;
+    }
     copy_text(a->session_id, sizeof a->session_id, asked->session_id);
     copy_text(a->session_label, sizeof a->session_label, asked->session_label);
     a->tab_position = asked->tab_position;
@@ -1094,6 +1106,10 @@ static void activity_on_front(void *context, const Json *payload, const Json *er
     }
     activity_event(asked->session_id, asked->block_id, "process_changed", payload);
     Activity *a = activity_find(asked->block_id, true);
+    if (!a)
+    {
+        return;
+    }
     copy_text(a->session_label, sizeof a->session_label, asked->session_label);
     a->tab_position = asked->tab_position;
     a->watch.started_at = 0;

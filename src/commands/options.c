@@ -19,7 +19,6 @@ typedef enum
     OPTION_CHANGES_SCREEN, // drawn again (every option)
     OPTION_CHANGES_LAYOUT, // the panes are laid out again
     OPTION_CHANGES_KEYMAP, // the keymap is resolved again
-    OPTION_CHANGES_THEME,  // the theme is shown again
     OPTION_CHANGES_FONT,   // the front end loads its font again
 } OptionChanges;
 
@@ -70,7 +69,7 @@ static const Option options[] = {
     {"remote_control",        OPTION_WORDS,    FIELD(remote_control),           0,    0,      "off view all",         true,  OPTION_CHANGES_SCREEN},
     {"shell",                 OPTION_TEXT,     FIELD(shell),                    0,    255,    NULL,                   false, OPTION_CHANGES_SCREEN},
     {"shell_integration",     OPTION_BOOL,     FIELD(shell_integration),        0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
-    {"theme",                 OPTION_THEME,    0,                               0,    0,      NULL,                   false, OPTION_CHANGES_THEME},
+    {"theme",                 OPTION_THEME,    0,                               0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"font_family",           OPTION_TEXT,     FIELD(font_family),              0,    127,    NULL,                   false, OPTION_CHANGES_FONT},
     {"font_size",             OPTION_NUMBER,   FIELD(font_size),                4,    96,     NULL,                   false, OPTION_CHANGES_FONT},
     {"font_features",         OPTION_TEXT,     FIELD(font_features),            0,    255,    NULL,                   false, OPTION_CHANGES_FONT},
@@ -268,7 +267,6 @@ static s32 options_set(lua_State *lua)
     {
         return luaL_error(lua, "unknown option '%s'", name);
     }
-    char theme_was_dark[sizeof app.opt.theme_dark] = "", theme_was_light[sizeof app.opt.theme_light] = "";
     void *field = (char *)&app.opt + option->offset;
     switch (option->kind)
     {
@@ -366,10 +364,13 @@ static s32 options_set(lua_State *lua)
             {
                 return luaL_error(lua, "theme: a theme's name, {dark = NAME, light = NAME}, or false");
             }
-            copy_text(theme_was_dark, sizeof theme_was_dark, app.opt.theme_dark);
-            copy_text(theme_was_light, sizeof theme_was_light, app.opt.theme_light);
-            copy_text(app.opt.theme_dark, sizeof app.opt.theme_dark, dark);
-            copy_text(app.opt.theme_light, sizeof app.opt.theme_light, light);
+            if (theme_set(dark,
+                          light)) // (at once, in init.lua too, as :colorscheme: rextty.color.set after it changes it)
+            {
+                char message[512];
+                take_error(message, sizeof message);
+                return luaL_error(lua, "%s", message);
+            }
             break;
         }
     }
@@ -386,22 +387,6 @@ static s32 options_set(lua_State *lua)
             if (config_busy() != 2)
             {
                 keymap_fetch(); // (init.lua: once it has run)
-            }
-            break;
-        }
-        case OPTION_CHANGES_THEME: {
-            if (theme_apply()) // (at once, in init.lua too, as :colorscheme: rextty.color.set after it changes it)
-            {
-                char message[512];
-                take_error(message, sizeof message);
-                if (option->kind == OPTION_THEME)
-                { // (the theme shown stays: a later light or dark switch doesn't fail again on the name)
-                    copy_text(app.opt.theme_dark, sizeof app.opt.theme_dark, theme_was_dark);
-                    copy_text(app.opt.theme_light, sizeof app.opt.theme_light, theme_was_light);
-                    theme_apply();
-                    clear_error();
-                }
-                return luaL_error(lua, "%s", message);
             }
             break;
         }

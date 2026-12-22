@@ -23,6 +23,9 @@ static void pane_input_send(const void *data, u64 n);
 // a key count times, encoded by Rex for the program's keyboard modes (arrows: its cursor keys' mode)
 static void pane_input_send_key(Pane *p, Key key, s32 count);
 // text typed into a line editor (a shell's): a line break in it is pasted, so that it doesn't run the line
+// A paste with line breaks is text for the pane's program: it asked for bracketed pastes, and isn't a shell known to
+// have none, which runs each line (any output can ask).
+static bool pane_takes_paste(const Pane *p);
 static void pane_input_type(Pane *p, const char *text, u64 n);
 // text to a pane in any session: 0, or -1 with an error
 static s32 pane_input_send_text(const char *session_id, const char *block_id, const char *text, u64 n,

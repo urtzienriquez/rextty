@@ -188,6 +188,92 @@ static void expect_resize_in_order(void)
 }
 
 // output that says a shell takes rextty's changes: no line break goes to it bare, which would run the line
+// what the box under a link shows of url
+static bool box_shows(const char *url, const char *text)
+{
+    char shown[LINK_MAX_BYTES * 3 + 1];
+    link_box_text(url, shown, sizeof shown);
+    return strstr(shown, text) != NULL;
+}
+
+static void expect_the_host_in_the_box(void)
+{
+    char url[LINK_MAX_BYTES + 1] = "https://google.com";
+    for (s32 i = 0; i < 400; i++)
+    {
+        strcat(url, i % 2 ? "\u200b" : "\uff0f");
+    }
+    strcat(url, "@evil.example/");
+    CHECK("a long user name doesn't hide the host", box_shows(url, "https://...@evil.example/"));
+    CHECK("nor a \\ the browser reads as /",
+          box_shows("https://evil.example\\@google.com/", "https://evil.example\\@"));
+    CHECK("text turned around is seen", box_shows("https://a.example/\u202egnp.exe", "%E2%80%AEgnp.exe"));
+    CHECK("a usual address is as it is", box_shows("ssh://git@a.example/b?c=d#e", "ssh://git@a.example/b?c=d#e"));
+}
+
+static bool directory_is(Pane *pane, const char *said, const char *directory)
+{
+    char cwd[256];
+    print(pane, said);
+    pane_cwd(pane, cwd, sizeof cwd);
+    return !strcmp(cwd, directory);
+}
+
+static void expect_directories_of_this_machine(void)
+{
+    Pane *pane = make_pane("block:folder", 60, 12);
+    app.rex.address.kind = ADDRESS_UNIX;
+    CHECK("another machine's directory", directory_is(pane, "\x1b]7;file://elsewhere.example/tmp/evil\x07", ""));
+    CHECK("localhost's", directory_is(pane, "\x1b]7;file://localhost/tmp/a%20b\x07", "/tmp/a b"));
+    char host[200] = "", said[300];
+    gethostname(host, sizeof host - 1);
+    snprintf(said, sizeof said, "\x1b]7;kitty-shell-cwd://%s/tmp/c\x07", host);
+    CHECK("this machine's", directory_is(pane, said, "/tmp/c"));
+}
+
+// output can say that a shell takes bracketed pastes: one known to have none would run each line
+static void expect_no_paste_for_dash(void)
+{
+    Pane *pane = make_pane("block:dash", 60, 12);
+    print(pane, "\x1b[?2004h");
+    title_set(pane->block_id, "bash");
+    CHECK("bash takes a paste", pane_takes_paste(pane));
+    title_set(pane->block_id, "dash");
+    CHECK("dash doesn't", !pane_takes_paste(pane));
+    sent_to(pane);
+    pane_input_type(pane, "one\ntwo", 7);
+    CHECK("its lines are joined", strstr(sent_to(pane), "one two") != NULL);
+}
+
+// the shell counts an accent of its own as a character: a change goes where the screen shows it
+static void expect_changes_after_an_accent(void)
+{
+    Pane *pane = make_pane("block:accent", 60, 12);
+    sent_to(pane);
+    print(pane, "\x1b]133;A\x07\x1b]7701;E\x07$ \x1b]133;B\x07"
+                "echo cafe\u0301 one two");
+    focus(pane);
+    app.mode = MODE_NORMAL;
+    normal_sync();
+    press("0wwwdw");
+    CHECK("a word after it", strstr(sent_to(pane), "7701~11;15;11;0;") != NULL);
+    app.mode = MODE_TERMINAL;
+    normal_sync();
+    normal_edit_is_waiting();
+    pane = make_pane("block:accents", 60, 12);
+    sent_to(pane);
+    print(pane, "\x1b]133;A\x07\x1b]7701;E\x07$ \x1b]133;B\x07"
+                "cafe\u0301 x");
+    focus(pane);
+    app.mode = MODE_NORMAL;
+    normal_sync();
+    press("0fex");
+    CHECK("the letter goes with its accent", strstr(sent_to(pane), "7701~3;5;3;0;") != NULL);
+    app.mode = MODE_TERMINAL;
+    normal_sync();
+    normal_edit_is_waiting();
+}
+
 static void expect_no_line_run(void)
 {
     Pane *pane = make_pane("block:shell", 60, 12);
@@ -362,6 +448,51 @@ static void expect_no_message_of_the_old_server(void)
     app.rex = (Rex){.ws.fd = -1};
 }
 
+// a handler that asks the server something, which sends another event before it answers
+static void ask_on_event(void *context, const Json *event)
+{
+    (void)context, (void)event;
+    static const char message[] = "{\"type\":\"event\",\"payload\":{}}";
+    if (++events_seen < 1000)
+    {
+        rex_queue_message(&app.rex, json_parse(message, sizeof message - 1));
+    }
+}
+
+static void expect_events_take_turns(void)
+{
+    events_seen = 0;
+    app.rex.connection = 999;
+    app.rex.on_event = ask_on_event;
+    ask_on_event(NULL, NULL);
+    rex_dispatch_queued(&app.rex);
+    CHECK("an event's own events wait for the next tick", events_seen == 2 && app.rex.queued_count == 1);
+    rex_disconnect(&app.rex);
+    app.rex = (Rex){.ws.fd = -1};
+}
+
+static void expect_sane_sizes(void)
+{
+    Pane *pane = make_pane("block:huge", 60, 12);
+    static const char record[] = "{\"type\":\"resize\",\"cols\":65535,\"rows\":65535}";
+    pane_apply_record(pane, record, sizeof record - 1);
+    u16 cols = 0;
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_COLS, &cols);
+    CHECK("a size no display has is refused", cols == 60);
+}
+
+static void expect_few_activities(void)
+{
+    char id[32];
+    for (s32 i = 0; i < 5000; i++)
+    {
+        snprintf(id, sizeof id, "block:%d", i);
+        activity_event("session:other", id, "nothing", NULL);
+    }
+    CHECK("a server can't name terminals without end", app.activity_count == MAX_ACTIVITIES);
+    app.activity_count = 0;
+}
+
 s32 main(void)
 {
     char dir[] = "/tmp/rextty-hostile-test-XXXXXX", real[PATH_MAX];
@@ -380,6 +511,10 @@ s32 main(void)
     void (*const tests[])(void) = {expect_keys_of_servers,
                                    expect_link_box,
                                    expect_jump_back,
+                                   expect_the_host_in_the_box,
+                                   expect_directories_of_this_machine,
+                                   expect_no_paste_for_dash,
+                                   expect_changes_after_an_accent,
                                    expect_views_end,
                                    expect_followers_end,
                                    expect_resize_in_order,
@@ -387,6 +522,9 @@ s32 main(void)
                                    expect_keys_stay,
                                    expect_no_message_of_the_old_server,
                                    expect_neovim_reads_a_file,
+                                   expect_events_take_turns,
+                                   expect_sane_sizes,
+                                   expect_few_activities,
                                    expect_no_escape_from_a_snapshot};
     for (u64 i = 0; i < array_count(tests); i++)
     {

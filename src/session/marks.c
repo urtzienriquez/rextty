@@ -17,6 +17,7 @@ static struct
     s32 jump_count, jump_index; // jump_index: the place shown (jump_count: the newest, not stored yet)
     bool moving;                // going to a place: focus leaving a pane isn't a jump of its own
     bool globals_read;
+    u32 globals_changed; // the letters set or deleted here (bit 0: A)
     // a jump waiting for its pane
     struct
     {
@@ -332,20 +333,45 @@ static void mark_pane_gone(Pane *p)
 // ---------------------------------------------------------------------------
 // the global marks in the data folder (marks.json): {"marks": [{name, session, pane, x, from_end, line}]}
 
+static bool mark_global_is_changed(char name)
+{
+    return mark_state.globals_changed >> (name - 'A') & 1;
+}
+
+// the marks changed here, among the file's others (another rextty may have written it since we read it)
 static void mark_globals_write(void)
 {
-    if (app_clean || !mark_state.globals_read)
+    char dir[512], path[600];
+    if (app_clean || !mark_state.globals_changed || !data_dir("", dir, sizeof dir))
     {
         return;
     }
+    file_make_dirs(dir, 0700);
+    snprintf(path, sizeof path, "%s/marks.json", dir);
+    s32 lock = file_lock(path);
     ArenaTemp scratch = scratch_begin(NULL);
     Buffer b = {.arena = scratch.arena};
     buffer_append_text(&b, "{\"marks\":[");
     bool first = true;
+    u64 size = 0;
+    const char *text = file_read(scratch.arena, path, &size);
+    Json *root = text ? json_parse(text, size) : NULL;
+    const Json *others = json_get(root, "marks");
+    for (const Json *m = others ? others->child : NULL; m; m = m->next)
+    {
+        const char *name = json_get_str(m, "name", "");
+        if (strlen(name) == 1 && mark_is_global((u32)name[0]) && !mark_global_is_changed(name[0]))
+        {
+            buffer_append_text(&b, first ? "" : ",");
+            json_write(&b, m);
+            first = false;
+        }
+    }
+    json_free(root);
     for (s32 i = 0; i < mark_state.mark_count; i++)
     {
         Mark *mark = &mark_state.marks[i];
-        if (!mark_is_global((u32)mark->name))
+        if (!mark_is_global((u32)mark->name) || !mark_global_is_changed(mark->name))
         {
             continue;
         }
@@ -368,10 +394,13 @@ static void mark_globals_write(void)
         buffer_append_byte(&b, '}');
     }
     buffer_append_text(&b, "]}\n");
-    char path[600];
     if (!data_file_write("marks.json", (const char *)b.p, b.len, path, sizeof path))
     {
         log_message("marks: can't write %s", path);
+    }
+    if (lock >= 0)
+    {
+        close(lock); // (and the lock with it)
     }
     scratch_end(scratch);
 }
@@ -471,6 +500,7 @@ static s32 mark_set_at(u32 name, Pane *p, Point at)
     mark->place = mark_place_make(p, true, at);
     if (mark_is_global(name))
     {
+        mark_state.globals_changed |= 1u << (name - 'A');
         mark_globals_write();
     }
     return 0;
@@ -837,6 +867,7 @@ static bool mark_delete(u32 name, const char *block_id)
     *mark = mark_state.marks[--mark_state.mark_count];
     if (mark_is_global(name))
     {
+        mark_state.globals_changed |= 1u << (name - 'A');
         mark_globals_write();
     }
     return true;

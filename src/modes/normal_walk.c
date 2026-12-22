@@ -54,7 +54,6 @@ static bool normal_walk_is_line_drawing(u32 c)
     return c >= 0x2500 && c <= 0x259f; // (box drawing and blocks)
 }
 
-// the pane's program is one of these
 static bool normal_walk_program_is(const Pane *pane, const char *const *names, u64 count)
 {
     const char *title = title_get(pane->buffer_id);
@@ -84,10 +83,10 @@ static bool normal_walk_is_editor(const Pane *pane)
 
 // A shell whose prompt has no marks (one that was open when rextty started, until its next prompt): its command is a
 // text box like others, but in vi's insert mode ctrl+a and ctrl+e are typed into it.
-static bool normal_walk_is_shell(void)
+static bool normal_walk_is_shell(const Pane *pane)
 {
     static const char *const names[] = {"zsh", "bash", "fish", "sh", "dash", "ksh", "mksh"};
-    return normal_walk_program_is(normal_pane, names, array_count(names));
+    return normal_walk_program_is(pane, names, array_count(names));
 }
 
 // The program takes text at its cursor: it asked for bracketed pastes and shows its cursor (a menu or a pager does
@@ -366,7 +365,7 @@ static void normal_walk_send_keys(s32 key, s32 count)
 // How many keys were sent: none if it is there.
 static s32 normal_walk_line_key(Point program, bool to_end)
 {
-    if (!normal_walk_is_shell())
+    if (!normal_walk_is_shell(normal_pane))
     {
         pane_input_send_key(normal_pane, (Key){.cp = to_end ? 'e' : 'a', .mods = MOD_CTRL}, 1);
         return 1;

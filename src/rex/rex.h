@@ -72,6 +72,7 @@ static void rex_call_sync_many(Rex *rex, const char *method, const char **payloa
 static void rex_drain(Rex *rex);
 // Call when the socket is readable. -1 when the connection is gone.
 static s32 rex_on_readable(Rex *rex);
+// what is queued now; its handlers may queue more (rex->queued_count), for the next tick
 static void rex_dispatch_queued(Rex *rex);
 
 #endif

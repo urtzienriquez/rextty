@@ -135,6 +135,8 @@ int main(void)
     expect(theme_find("my_nord", &theme) == 1 && is_rgb(theme.background, 0x010203) &&
                is_rgb(theme.palette[4], 0x81a1c1),
            "rextty.theme.get, changed, and set again");
+    expect(theme_set("nord", "nord") == 0 && theme_set("nrod", "nrod") == -1, "a theme there isn't");
+    expect(!strcmp(app.opt.theme_dark, "nord") && !strcmp(app.opt.theme_light, "nord"), "the one before stays");
     app.opt.theme_dark[0] = app.opt.theme_light[0] = 0;
     expect(theme_apply() == 0 && !app.theme_on, "no theme");
     expect(theme_color_set("background", -1, "#000000") == -1 && strstr(error_message(), "no theme is shown"),

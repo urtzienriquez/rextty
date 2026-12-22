@@ -24,7 +24,8 @@ touched. |'shell_integration'| = false turns it off.
 With the marks, a bash at its prompt gets the next size once it has redrawn
 for the last one, and `[[` and `]]` move between prompts (|[[|). (A new tab or
 split starts in the focused buffer's directory with any shell: rextty asks Rex
-where its program is.)
+where its program is. A directory that a shell on another machine says, over
+ssh, isn't taken.)
 
 A bash that rextty doesn't start (from zsh, or over ssh) has no marks. To give
 it them, add to the end of its `~/.bashrc` (rextty writes the file when it
@@ -94,7 +95,8 @@ A link is underlined while NORMAL mode's cursor is on it, and in the app window
 while the pointer is: a link a program made (OSC 8) always, a URL in the text
 while ctrl is held. A program's link can say anything, so where it goes shows
 in a box at the link while the pointer is on it, or after |K| on it in NORMAL
-mode (as Neovim's hover; the box goes when the cursor leaves the link).
+mode (as Neovim's hover; the box goes when the cursor leaves the link). What
+isn't ASCII shows as %XX there, so that nothing hides or imitates the host.
 
 ==============================================================================
 5. Images                                                           *images*

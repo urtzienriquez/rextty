@@ -84,6 +84,7 @@ static struct
     s32 sem;
     u32 cp[MAX_ROW_CELLS];
     bool tail[MAX_ROW_CELLS];  // the second half of a wide character
+    bool more[MAX_ROW_CELLS];  // more codepoints than cp in the cell (an accent of its own, a joined emoji)
     bool input[MAX_ROW_CELLS]; // typed at a shell's prompt (OSC 133 marks it)
     bool starts_prompt;        // the row begins with a prompt's own text
 } normal_row_text;
@@ -166,14 +167,17 @@ static bool normal_load_row(s32 y)
         u32 cp = 0;
         GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
         GhosttyCellSemanticContent content = GHOSTTY_CELL_SEMANTIC_OUTPUT;
+        GhosttyCellContentTag tag = GHOSTTY_CELL_CONTENT_CODEPOINT;
         if (ghostty_grid_ref_cell(&ref, &cell) == GHOSTTY_SUCCESS)
         {
             ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &cp);
             ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
             ghostty_cell_get(cell, GHOSTTY_CELL_DATA_SEMANTIC_CONTENT, &content);
+            ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CONTENT_TAG, &tag);
         }
         normal_row_text.cp[x] = cp;
         normal_row_text.tail[x] = wide == GHOSTTY_CELL_WIDE_SPACER_TAIL;
+        normal_row_text.more[x] = tag == GHOSTTY_CELL_CONTENT_CODEPOINT_GRAPHEME;
         normal_row_text.input[x] = content == GHOSTTY_CELL_SEMANTIC_INPUT;
         if (x == 0)
         {
