@@ -227,7 +227,9 @@ A command is its object and verb fused, lowercase, as in Neovim (`:tabnew`, `:ta
 command that only acts on rextty itself is one word (`:detach`, `:redraw`, `:reload`,
 `:undo`, `:normal`, `:echo`, `:open`, `:lua`, `:action`, `:help`, `:tutor`). A command that lists things to choose from is the
 plural noun (`:keys`, `:commands`, `:sessions`, `:servers`, `:clients`, `:resumes`, `:floats`, `:buffers`, `:ports`), or the noun where
-it has no plural (`:activity`). A command with an object and no verb takes the thing's name
+it has no plural (`:activity`). A list of places (`:buffers`, `:tabs`,
+`:sessions`, `:servers`) shows the current one above the choices (`PickerOptions.header`) and has the one before first (of
+servers, none is remembered), so that enter alone goes back to it; `#` names it in a command. A command with an object and no verb takes the thing's name
 (`:session NAME`). Every command has a one-line help, `ARGS what it does`, shown by
 `:commands` and completion. `:` runs commands only, as Neovim's runs Ex commands: an action
 runs with `:action NAME`, Lua with `:lua`. What Neovim has a command for has Neovim's name and

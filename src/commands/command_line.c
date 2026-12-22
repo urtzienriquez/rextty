@@ -301,7 +301,7 @@ static const Command commands[] = {
     {"ports",           command_ports,           NULL,                                 "the ports the tab's programs listen on (enter opens it)"},
     {"floats",          command_floats,          NULL,                                 "the tab's floating windows, to bring one back (ctrl-x minimizes it)"},
     // sessions
-    {"session",         command_session,         "@session",                           "NAME switch to a session"},
+    {"session",         command_session,         "@session #",                         "NAME|# switch to a session (#: the one shown before)"},
     {"server",          command_server,          "@server",                            "[SERVER] attach to another Rex server: a label of `rex hosts` or an address (none: say which)"},
     {"sessionnew",      command_sessionnew,      NULL,                                 "[NAME] create a session and switch to it"},
     {"sessionnext",     command_sessionnext,     NULL,                                 "switch to the next session"},

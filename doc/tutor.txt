@@ -135,8 +135,8 @@ when rextty quits. This tutor is a session. |sessions.txt|
 
 {x:sessionnew} 2. <leader>sn makes a new one; call it `practice`.
 
-{x:back} 3. Come back here: <leader>ff and pick `tutor`, or <leader>< (back where
-     you were).
+{x:back} 3. Come back here: <leader>ff and <CR> (the session before is chosen), or
+     <leader>< (back where you were).
 
 {x:undo} 4. Close `practice` (in <leader>ff, <C-x> on it), then bring it back with
      `:undo` (<leader>u).

@@ -22,8 +22,11 @@ typedef struct
     const char *prompt; // "session "
     const char *hint;   // a short help, shown dim on the right
     const char *badge;  // a list: a description that starts with this word shows it bold, in the `ok` colour
-    const char *keys;   // extra keys that end it, e.g. "ctrl-x,ctrl-r" or "tab" (passed as key)
-    bool keep_order;    // filter only: don't sort by how well they match
+    // a list: a line above the choices that can't be chosen: where you are (the current buffer, session...), so that
+    // the first choice, chosen at the start, is where you were before
+    const char *header;
+    const char *keys; // extra keys that end it, e.g. "ctrl-x,ctrl-r" or "tab" (passed as key)
+    bool keep_order;  // filter only: don't sort by how well they match
     // a line of text instead of a choice (done gets idx -1 and the text)
     bool input;
     bool confirm;                                     // a y/n question: the first key answers ("y" or cancelled)
@@ -53,13 +56,14 @@ typedef struct
     bool listed;           // input mode: tab showed the choices (an edit hides them)
     bool in_history;       // (going through the history: not an edit)
     Arena *items_arena;    // the choices, given back when they are cleared
+    char *header;          // PickerOptions.header (NULL: none; with the choices)
     char **items, **descs; // the choices (descs: dim text after them, may be NULL)
     s32 item_count, item_capacity;
     s32 *match; // the items that match, best first
     s32 match_count;
     s32 *scores;  // each item's, for the query
     s32 sel, top; // the chosen line among the matches, and the first one shown
-    s32 rows;     // lines of choices shown (a list: fixed; input: as many as there are)
+    s32 rows;     // lines of choices shown (a list: fixed, its header too; input: as many as there are)
     u64 word;     // input mode: where the word being completed starts
     bool cycling; // tab put a choice in the text
     Buffer query;

@@ -252,6 +252,7 @@ static void picker_clear_items(void)
 {
     arena_release(app.pick.items_arena);
     app.pick.items_arena = arena_create(16 * 1024);
+    app.pick.header = NULL;
     app.pick.items = app.pick.descs = NULL;
     app.pick.match = app.pick.scores = NULL;
     app.pick.item_count = app.pick.item_capacity = app.pick.match_count = 0;
@@ -492,7 +493,9 @@ static s32 picker_start(const char *const *items, const char *const *descs, s32 
     {
         picker_item_add(items[i] ? items[i] : "", descs ? descs[i] : NULL);
     }
+    app.pick.header = o && o->header ? picker_one_line(o->header) : NULL;
     app.pick.rows = app.pick.input ? 0 : MIN(app.pick.item_count, MAX(app.opt.minibuffer_lines, 1));
+    app.pick.rows += app.pick.header ? 1 : 0;
     buffer_clear(&app.pick.query);
     buffer_reserve(&app.pick.query, 0);
     if (o && o->initial)
@@ -537,6 +540,7 @@ static void picker_finish(s32 idx, const char *query, const char *key)
     }
     arena_release(app.pick.items_arena);
     app.pick.items_arena = NULL;
+    app.pick.header = NULL;
     app.pick.items = app.pick.descs = NULL;
     app.pick.match = app.pick.scores = NULL;
     app.pick.item_count = app.pick.item_capacity = app.pick.match_count = 0;
@@ -993,7 +997,7 @@ static void picker_draw(void)
     Screen *s = &app.scr;
     const Options *o = &app.opt;
     s32 h = picker_height(), y0 = s->rows - h;
-    s32 list = h - 1;
+    s32 header = app.pick.header && h > 1 ? 1 : 0, list = h - 1 - header;
     if (app.pick.sel >= 0 && app.pick.sel < app.pick.top)
     {
         app.pick.top = app.pick.sel;
@@ -1047,6 +1051,10 @@ static void picker_draw(void)
     }
     app.cursor_x = MIN(cc, s->cols - 1), app.cursor_y = y0;
     app.cursor_block = false;
+    if (header)
+    {
+        screen_text(s, 2, y0 + 1, s->cols - 3, app.pick.header, o->c_bar_fg, o->c_bar_bg, 0);
+    }
     // the choices, best first
     const char *q = app.pick.input ? (app.pick.cycling ? "" : picker_current_word()) : picker_query_text();
     s32 pos[256];
@@ -1061,7 +1069,7 @@ static void picker_draw(void)
     dcol = MIN(dcol + 3, s->cols / 2);
     for (s32 r = 0; r < list; r++)
     {
-        s32 i = app.pick.top + r, y = y0 + 1 + r;
+        s32 i = app.pick.top + r, y = y0 + 1 + header + r;
         if (i >= app.pick.match_count)
         {
             break;
@@ -1100,8 +1108,8 @@ static void picker_draw(void)
     }
     if (!app.pick.match_count && list > 0 && !app.pick.input)
     {
-        screen_text(s, 2, y0 + 1, s->cols - 3, app.pick.item_count ? "no match" : "nothing to choose", o->c_bar_fg,
-                    o->c_bar_bg, 0);
+        screen_text(s, 2, y0 + 1 + header, s->cols - 3, app.pick.item_count ? "no match" : "nothing to choose",
+                    o->c_bar_fg, o->c_bar_bg, 0);
     }
     app.pick.dirty = false;
 }

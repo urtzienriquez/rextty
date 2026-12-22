@@ -285,7 +285,7 @@ are (with the mark of an agent there that needs you). `rextty.opt.hidden = false
 
 | | |
 |---|---|
-| `:ls` (`<leader>fb`) | the buffers: enter shows one here, ctrl-v and ctrl-s in a split, ctrl-t in a new tab; ctrl-g goes to its window, ctrl-x ends it |
+| `:ls` (`<leader>fb`) | the buffers, the last one used chosen (enter at once goes back to it): enter shows one here, ctrl-v and ctrl-s in a split, ctrl-t in a new tab; ctrl-g goes to its window, ctrl-x ends it |
 | `:b NAME`, `:b 3`, `:b #` | show a buffer in this window (`#`: the one before) |
 | `:bn`, `:bp` | the next, the previous |
 | `:sb NAME` | show one in a split |
@@ -331,7 +331,7 @@ tabs use Neovim's keys (above). Keys are written in Rex's spelling: `shift+5` is
 | `<` / `>` | `:historyback` / `:historyforward` | where you were, even in another session |
 | `r` | `:reload` | rextty's and Rex's config |
 | **`f`** | **find** | |
-| `ff` | `:sessions` | enter switches (or creates), ctrl-x closes, ctrl-r renames |
+| `ff` | `:sessions` | enter switches (or creates), ctrl-x closes, ctrl-r renames; the session before is chosen, so `ff` enter goes back to it |
 | `fb` | `:buffers` | the session's buffers: enter shows one here |
 | `fk` | `:keys` | the keys in force and the file that set each one |
 | `fa` | `:activity` | buffers that need you, are working, or finished |

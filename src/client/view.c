@@ -563,6 +563,7 @@ static void view_focus_moved(const char *left_tab, const char *left_block, bool 
     {
         focused->focus_order = ++app.focus_count;
     }
+    target_note_used(app.focused_buffer);
     if (strcmp(left_block, app.focused))
     { // both panes whole (dimming, NORMAL's matches and cursor), the borders and the bar; nothing else changed
         Pane *left = left_block[0] ? pane_by_id(left_block) : NULL;
@@ -593,10 +594,6 @@ static void view_focus_moved(const char *left_tab, const char *left_block, bool 
             // (its window is gone, or shows another buffer now: the buffer)
             bool there = strcmp(left_block, app.focused) != 0 && pane_by_id(left_block);
             jump_focus_left(there ? left_block : left_buffer);
-        }
-        if (left_buffer[0] && buffer_changed)
-        {
-            copy_text(app.previous_buffer, sizeof app.previous_buffer, left_buffer);
         }
         tutor_on_view();
         help_on_focus();

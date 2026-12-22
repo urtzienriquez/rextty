@@ -8,9 +8,10 @@ rextty quits (`:detach`, `ZD`) and while no client shows it. `rextty {name}`
 attaches to one, made if missing; `rextty` to the server's current one.
 
 `:sessions` (<leader>ff) lists them: <CR> switches (or makes one with the
-name typed), <C-x> closes one, <C-r> renames it. `:session {name}`,
-`:sessionnext`, `:sessionprevious` (<leader>s] s[) switch; `:sessionnew`
-(<leader>sn) makes one; `:sessionclose` (`ZZ` for this one) ends one and its
+name typed), <C-x> closes one, <C-r> renames it. The one shown before is chosen,
+so <leader>ff<CR> goes back and forth between two (`:session #` too).
+`:session {name}`, `:sessionnext`, `:sessionprevious` (<leader>s] s[) switch;
+`:sessionnew` (<leader>sn) makes one; `:sessionclose` (`ZZ` for this one) ends one and its
 programs, after a question. |commands-sessions| has them all.
 
 Going back to the session you showed before is as quick as changing tabs:

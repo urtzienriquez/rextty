@@ -2,6 +2,13 @@
 #ifndef REXTTY_SESSION_TARGETS_H
 #define REXTTY_SESSION_TARGETS_H
 
+// when a buffer last had the focus (greater: later)
+typedef struct
+{
+    char block_id[96];
+    u64 order;
+} UsedBuffer;
+
 // a pane as the lists of every pane name it: where it is, and its names
 typedef struct
 {
@@ -27,6 +34,12 @@ static bool target_matches(const char *target, const char *id, const char *label
 // the panes of a session, or (NULL) of every one, that on screen first, in the arena; -1 with an error. That on
 // screen's are known here: only the others' are asked for.
 static s32 target_pane_list(Arena *arena, const char *session_id, PaneInfo **out);
+// a buffer has the focus now
+static void target_note_used(const char *block_id);
+// when a buffer last had the focus: greater, later (0: not since rextty attached)
+static u64 target_used_order(const char *block_id);
+// the buffer of this session focused before the current one, Neovim's alternate buffer ("": none since rextty attached)
+static const char *target_previous_buffer(void);
 // the pane a target names: 0 with it in out, or -1 with an error
 static s32 target_pane(const char *target, PaneInfo *out);
 // the session a target names (0, a name, an id or its end): 0 with its id, or -1 with an error

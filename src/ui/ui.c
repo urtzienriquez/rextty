@@ -120,8 +120,8 @@ static void ui_on_session_picked(void *context, s32 idx, const char *query, cons
             notify_failure(NULL);
         }
     }
-    else if (*query)
-    {
+    else if (!key && *query && fuzzy_score(app.session_label, query, NULL, 0) < 0)
+    { // (what is typed finds this session, which isn't a choice: stay)
         Buffer cmd = {0};
         buffer_append_text(&cmd, "sessionnew ");
         buffer_append_text(&cmd, query);
@@ -146,28 +146,30 @@ static void ui_pick_session(void)
         notify(true, "can't list the sessions");
         return;
     }
-    // the others first (most likely wanted), this one last
+    // the one shown before first: enter goes back to it; this one is above the choices
     SessionList l = {arena_push_array(arena, SessionInfo, n), 0};
+    const char *header = NULL;
     for (s32 pass = 0; pass < 2; pass++)
     {
         for (s32 i = 0; i < n; i++)
         {
-            if (!strcmp(v[i].id, app.session_id) == (pass == 1))
+            if (strcmp(v[i].id, app.session_id) != 0 && !strcmp(v[i].id, app.previous_session) == (pass == 0))
             {
                 l.v[l.n++] = v[i];
             }
         }
     }
     const char **items = arena_push_array(scratch.arena, const char *, n);
-    for (s32 i = 0; i < l.n; i++)
+    for (s32 i = -1; i < l.n; i++)
     {
-        bool cur = !strcmp(l.v[i].id, app.session_id);
         char line[300], agents[96]; // (its agents by state: what works elsewhere shows here, not in the bar)
-        activity_session_marks(l.v[i].id, agents, sizeof agents);
-        snprintf(line, sizeof line, "%-24s%s%s", l.v[i].label, agents, cur ? "  (current)" : "");
-        items[i] = arena_copy_text(scratch.arena, line);
+        activity_session_marks(i < 0 ? app.session_id : l.v[i].id, agents, sizeof agents);
+        snprintf(line, sizeof line, "%-24s%s%s", i < 0 ? app.session_label : l.v[i].label, agents,
+                 i < 0 ? "  (current)" : "");
+        *(i < 0 ? &header : &items[i]) = arena_copy_text(scratch.arena, line);
     }
     PickerOptions o = {.prompt = "session ",
+                       .header = header,
                        .hint = "enter switch or create · ctrl-x close · ctrl-r rename",
                        .keys = "ctrl-x,ctrl-r",
                        .keep_order = false,

@@ -103,10 +103,6 @@ static void session_forget_view(void)
     app.tab_count = 0;
     json_free(app.view);
     app.view = NULL;
-    if (app.focused_buffer[0])
-    {
-        copy_text(app.previous_buffer, sizeof app.previous_buffer, app.focused_buffer);
-    }
     app.active_tab[0] = app.focused[0] = app.focused_buffer[0] = app.previous_tab[0] = 0;
     app.had_windows = app.made_window = app.session_ended = false;
     app.view_pending = app.view_again = false;
@@ -266,6 +262,7 @@ static s32 session_switch_from(const char *id, bool keep)
     normal_leave_pane(); // (while its pane is still one of this session's)
     app.session_id[0] ? session_swap_panes(id, keep) : session_drop_state();
     session_forget_view();
+    copy_text(app.previous_session, sizeof app.previous_session, keep ? app.session_id : ""); // (not kept: it ended)
     copy_text(app.session_id, sizeof app.session_id, id);
     for (s32 i = 0; i < app.pane_count; i++)
     {

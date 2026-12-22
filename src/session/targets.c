@@ -189,16 +189,64 @@ static s32 target_pane_in(const PaneInfo *items, s32 count, const char *target)
     return found;
 }
 
+static UsedBuffer *target_used(const char *block_id)
+{
+    for (s32 i = 0; i < app.used_buffer_count; i++)
+    {
+        if (!strcmp(app.used_buffers[i].block_id, block_id))
+        {
+            return &app.used_buffers[i];
+        }
+    }
+    return NULL;
+}
+
+static void target_note_used(const char *block_id)
+{
+    if (!*block_id)
+    {
+        return;
+    }
+    UsedBuffer *used = target_used(block_id);
+    if (!used)
+    {
+        used = arena_array_push(app_arena(), app.used_buffers, app.used_buffer_count, app.used_buffer_capacity);
+        copy_text(used->block_id, sizeof used->block_id, block_id);
+    }
+    used->order = ++app.focus_count;
+}
+
+static u64 target_used_order(const char *block_id)
+{
+    const UsedBuffer *used = target_used(block_id);
+    return used ? used->order : 0;
+}
+
+static const char *target_previous_buffer(void)
+{
+    const char *previous = "";
+    u64 order = 0;
+    for (s32 i = 0; i < app.used_buffer_count; i++)
+    { // (one of this session that is still there: it has a pane)
+        const UsedBuffer *used = &app.used_buffers[i];
+        if (used->order > order && strcmp(used->block_id, app.focused_buffer) != 0 && pane_by_id(used->block_id))
+        {
+            previous = used->block_id, order = used->order;
+        }
+    }
+    return previous;
+}
+
 static s32 target_pane(const char *target, PaneInfo *out)
 {
     if (target && !strcmp(target, "#"))
     { // (the pane focused before this one, as Neovim's alternate buffer)
-        if (!app.previous_buffer[0])
+        target = target_previous_buffer();
+        if (!*target)
         {
             fail("no buffer was shown before this one");
             return -1;
         }
-        target = app.previous_buffer;
     }
     ArenaTemp scratch = scratch_begin(NULL);
     PaneInfo *items;

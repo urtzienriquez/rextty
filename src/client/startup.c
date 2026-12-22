@@ -178,6 +178,7 @@ static void app_finish(void)
     mark_free(); // (after the panes: their marks keep their lines for the next start)
     arena_release(app.arena);
     app.arena = NULL;
+    app.used_buffers = NULL, app.used_buffer_count = app.used_buffer_capacity = 0;
     app.hidden = NULL, app.hidden_count = app.hidden_capacity = 0;
     app.panes = app.kept_panes = NULL, app.divs = NULL, app.titles = NULL, app.activities = NULL;
     app.pane_capacity = app.kept_capacity = app.divider_capacity = app.title_capacity = app.activity_capacity = 0;

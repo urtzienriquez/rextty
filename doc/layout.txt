@@ -144,9 +144,9 @@ A buffer is a running shell or program. It lives until its program ends
 that no window shows is hidden: its program keeps running. <C-w>q, <C-w>o,
 `:tabclose`, `:tabonly` and `:floatclose` close windows, never buffers.
 
-  `:ls`             lists them (<leader>fb, |:buffers|)
+  `:ls`             lists them (<leader>fb, |:buffers|); <CR> alone: the last one
   `:b` {buffer}     shows one in this window; the one here goes to the back
-  `:b #`            the buffer shown here before
+  `:b #`            the buffer used before, of this session
   `:bn` `:bp`         the next, the previous, here
   `:sb` {buffer}    shows one in a split
   `:te`             a new shell in this window (|:terminal|)

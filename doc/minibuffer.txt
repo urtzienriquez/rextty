@@ -24,6 +24,13 @@ chosen line in `select`'s (|rextty.color.set()|).
   <PageDown> <C-d>         a page down
   <PageUp> <C-S-u>         a page up
 
+A list of places (|:ls|, |:sessions|, |:tabs|, |:servers|) has the one you are      *alternate*
+in as its first line, dim, which can't be chosen; the one you were in before is
+chosen. So <CR> alone goes back to it, and again comes back here: <leader>fb<CR>
+for the last buffer, <leader>ff<CR> for the last session. (With none before,
+and in `:servers`, the first of the others is chosen.) Without the list: `:b #`, `:session #`,
+`:tabnext #` (`g<Tab>`).
+
 Some lists take more keys; each says so in its help (|:sessions|, |:floats|).
 The line you typed is edited as any other (|cmdline-editing|).
 

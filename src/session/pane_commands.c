@@ -91,6 +91,7 @@ static struct
     Arena *arena;
     char **ids;
     char **lines;
+    const char *header; // PickerOptions.header
     s32 count, id_capacity, line_capacity;
 } choice;
 
@@ -116,15 +117,31 @@ static void choice_add(const char *id, const char *line)
         arena_copy_text(choice.arena, line);
 }
 
+// the choice with this id goes first
+static void choice_put_first(const char *id)
+{
+    for (s32 i = choice.count - 1; i > 0; i--)
+    {
+        if (!strcmp(choice.ids[i], id))
+        {
+            char *first_id = choice.ids[i], *line = choice.lines[i];
+            memmove(choice.ids + 1, choice.ids, (u64)i * sizeof *choice.ids);
+            memmove(choice.lines + 1, choice.lines, (u64)i * sizeof *choice.lines);
+            choice.ids[0] = first_id, choice.lines[0] = line;
+            return;
+        }
+    }
+}
+
 static s32 choice_open(const char *prompt, PickDone done, const char *refresh)
 {
-    if (!choice.count)
+    if (!choice.count && !choice.header)
     {
         choice_free();
         fail("nothing to choose");
         return -1;
     }
-    PickerOptions picker_options = {.prompt = prompt, .refresh = refresh};
+    PickerOptions picker_options = {.prompt = prompt, .header = choice.header, .refresh = refresh};
     if (picker_open((const char **)choice.lines, choice.count, &picker_options, done, NULL, 0))
     {
         choice_free();
@@ -265,6 +282,7 @@ static s32 command_windowtotab(Args *a)
         fail("windowtotab: no other tab");
         return -1;
     }
+    choice_put_first(app.previous_tab);
     return choice_open("move the window to tab ", pane_on_pick_tab, NULL);
 }
 
@@ -327,8 +345,8 @@ static void tabs_on_pick(void *context, s32 index, const char *query, const char
     choice_free();
 }
 
-// the session's tabs, to go to one, as Neovim's :tabs lists them. A row: "2 %  name  🔕 •" (% the tab shown, # the
-// one before it, then muted and unread)
+// the session's tabs, to go to one, as Neovim's :tabs lists them; the one shown before is chosen.
+// A row: "2 %  name  🔕 •" (% the tab shown, # the one before it, then muted and unread)
 static s32 command_tabs(Args *a)
 {
     choice_begin();
@@ -344,8 +362,16 @@ static s32 command_tabs(Args *a)
                  tab_name(tab, name, sizeof name), *progress ? "  " : "", progress,
                  activity_tab_is_muted(tab->id) ? "  " DRAW_ICON_MUTED : "",
                  activity_tab_is_unread(tab->id) ? "  •" : "");
-        choice_add(tab->id, line);
+        if (!strcmp(tab->id, app.active_tab))
+        {
+            choice.header = arena_copy_text(choice.arena, line);
+        }
+        else
+        {
+            choice_add(tab->id, line);
+        }
     }
+    choice_put_first(app.previous_tab);
     return choice_open("go to tab ", tabs_on_pick, "tabs");
 }
 
@@ -415,6 +441,7 @@ static s32 command_to_session(Args *a, bool pane)
             }
         }
         scratch_end(scratch);
+        choice_put_first(app.previous_session);
         return choice_open(pane ? "move the buffer to session " : "move the tab to session ",
                            pane ? pane_on_pick_session : tab_on_pick_session, NULL);
     }
@@ -866,25 +893,28 @@ static void panes_on_pick(void *context, s32 index, const char *query, const cha
 
 // A pane's marks, as Neovim's :ls marks its buffers: % focused, # focused before it, a in a tab, h hidden, R its
 // program running or F finished, > its shell at its prompt.
-static void panes_flags(const PaneInfo *info, char *out, u64 size)
+static void panes_flags(const PaneInfo *info, const char *previous, char *out, u64 size)
 {
     const Activity *activity = activity_get(info->block_id);
     const Pane *pane = pane_by_id(info->block_id);
     bool exited = (pane && pane->exited) || (activity && activity->exited);
     snprintf(out, size, "%c%c%c%c",
-             !strcmp(info->block_id, app.focused_buffer)    ? '%'
-             : !strcmp(info->block_id, app.previous_buffer) ? '#'
-                                                            : ' ',
+             !strcmp(info->block_id, app.focused_buffer) ? '%'
+             : !strcmp(info->block_id, previous)         ? '#'
+                                                         : ' ',
              info->hidden ? 'h' : 'a', exited ? 'F' : 'R', pane && pane->at_prompt ? '>' : ' ');
 }
 
+// the one used last first (the focused one), then those not used since rextty attached, by number
 static s32 panes_compare(const void *x, const void *y)
 {
-    return ((const PaneInfo *)x)->number - ((const PaneInfo *)y)->number;
+    const PaneInfo *a = x, *b = y;
+    u64 a_order = target_used_order(a->block_id), b_order = target_used_order(b->block_id);
+    return a_order != b_order ? (a_order > b_order ? -1 : 1) : a->number - b->number;
 }
 
-// the session's panes, to go to one, as Neovim's :ls: type its number, name, program, tab or state ("blocked"). A
-// row: "  3 %aR>  name  program   2 tab   state"
+// the session's panes, to go to one, as Neovim's :ls, the one used last chosen (the focused one is above): type its
+// number, name, program, tab or state ("blocked"). A row: "  3 %aR>  name  program   2 tab   state"
 static s32 command_buffers(Args *a)
 {
     picker_close(); // (one open: its callback lets go of what it has)
@@ -898,7 +928,7 @@ static s32 command_buffers(Args *a)
         return -1;
     }
     qsort(items, (u64)count, sizeof *items, panes_compare);
-    const char **lines = arena_push_array(arena, const char *, count);
+    const char **lines = arena_push_array(arena, const char *, count), *previous = target_previous_buffer();
     for (s32 i = 0; i < count; i++)
     {
         const PaneInfo *info = &items[i];
@@ -912,7 +942,7 @@ static s32 command_buffers(Args *a)
             program = ""; // (said once)
         }
         char flags[8], tab[200] = "hidden", line[700];
-        panes_flags(info, flags, sizeof flags);
+        panes_flags(info, previous, flags, sizeof flags);
         if (!info->hidden)
         {
             snprintf(tab, sizeof tab, "tab %d %.100s", info->tab_index, info->tab_name);
@@ -927,8 +957,10 @@ static s32 command_buffers(Args *a)
             "enter here · ctrl-v ctrl-s in a split · ctrl-t in a new tab · ctrl-g go to its window · ctrl-x ends it",
         .keys = "ctrl-v,ctrl-s,ctrl-t,ctrl-g,ctrl-x",
         .arena = arena};
-    PaneList list = {items, count};
-    return picker_open(lines, count, &picker_options, panes_on_pick, &list, sizeof list);
+    s32 first = !strcmp(items[0].block_id, app.focused_buffer) ? 1 : 0;
+    picker_options.header = first ? lines[0] : NULL;
+    PaneList list = {items + first, count - first};
+    return picker_open(lines + first, count - first, &picker_options, panes_on_pick, &list, sizeof list);
 }
 
 // :pane TARGET, Neovim's :buffer: go to the pane; a hidden one comes in this one's place

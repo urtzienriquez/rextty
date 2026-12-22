@@ -96,7 +96,8 @@ Each opens a list in the minibuffer (|minibuffer.txt|): type to filter,
 :sessions               The sessions, each with its agents (`? 1  ✻ 2`,         *:sessions*
                         |activity-marks|): <Enter> switches to one (or makes
                         a new one with the name typed), <C-x> closes it,
-                        <C-r> renames it. <leader>ff.
+                        <C-r> renames it. The session shown before is chosen:
+                        <CR> goes back to it (|alternate|). <leader>ff.
 :servers                This machine's Rex server and those of `rex hosts`:     *:servers*
                         <Enter> attaches to one (|remote|).
 :clients                The Rex server's clients: other rextty, `rex`, the       *:clients*
@@ -120,8 +121,9 @@ Each opens a list in the minibuffer (|minibuffer.txt|): type to filter,
 :ls                     The session's buffers, hidden ones too: number      *:ls* *:buffers*
 :buffers                (`:b 3`), marks, name and program, tab, state. Type
                         `claude` or `blocked` to find one. <CR> shows it in
-                        this window, <C-v> and <C-s> in a split, <C-t> in a
-                        new tab after this one; <C-g> goes to its window, <C-x>
+                        this window (at once, the one before: |alternate|;
+                        the others by last use), <C-v> and <C-s> in a split,
+                        <C-t> in a new tab after this one; <C-g> goes to its window, <C-x>
                         ends it. <leader>fb. The marks:
                           `%`  the focused one    `#`  the one before it
                           `a`  a window shows it  `h`  hidden
@@ -137,7 +139,7 @@ Each opens a list in the minibuffer (|minibuffer.txt|): type to filter,
 
 See |sessions.txt|.
 
-:session {name}         Switch to session {name}.                                *:session*
+:session {name}         Switch to session {name}; `#`: the one shown before.     *:session*
 :sessionnew [name]      Make a session and switch to it.                      *:sessionnew*
                         <leader>sn.
 :sessionnext            The next session; <leader>s].                        *:sessionnext*
@@ -162,7 +164,7 @@ See |layout.txt|. A tab is named as in Neovim: N (its number), `+N` and `-N`
 shown before.
 
 :tabs                   The tabs, to go to one: `%` the one shown, `#` the one     *:tabs*
-                        before it.
+                        before it, which <CR> goes to (|alternate|).
 :tabnew [name]          Open a tab after this one, with a shell in the focused    *:tabnew*
                         buffer's directory. `:0tabnew` first, `:$tabnew` last,
                         `:Ntabnew` after tab N. <leader>tn.

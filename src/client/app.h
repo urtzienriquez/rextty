@@ -37,22 +37,25 @@ typedef struct
     s64 focus_revision;
     bool focus_unsure;
     u32 focus_run;
-    u64 focus_count; // the focus changes so far (Pane.focus_order)
+    u64 focus_count; // the focus changes so far (Pane.focus_order, UsedBuffer.order)
     // A key :windownavigate gave to a Neovim: which pane, and until when it may hand the focus back (OSC 7701;F=left);
     // hand_back: the direction it gave, + 1, until app_tick moves the focus.
     u64 navigate_gen;
     f64 navigate_until;
     s32 hand_back;
-    char previous_tab[96];    // the tab shown before it, in this session (:tabnext #, g<Tab>)
-    char focused[96];         // the block that holds the focused window's place
-    char focused_buffer[96];  // the one the window shows: another for a second view (session/views.c)
-    char previous_buffer[96]; // the buffer focused before it, in any session (:ls marks it #)
+    char previous_tab[96];   // the tab shown before it, in this session (:tabnext #, g<Tab>)
+    char focused[96];        // the block that holds the focused window's place
+    char focused_buffer[96]; // the one the window shows: another for a second view (session/views.c)
     Pane **panes;
     // The panes of the session shown before this one, their terminals kept up to date (rextty stays attached to it), so
     // that going back shows them at once (session_switch). Nothing finds them but the loops that read the streams.
     Pane **kept_panes;
     s32 kept_count, kept_capacity;
-    char kept_session_id[96];     // ("": none kept)
+    char kept_session_id[96];  // ("": none kept)
+    char previous_session[96]; // the session shown before this one (:session #; the first choice of :sessions)
+    // the buffers that had the focus, of every session (targets.c): a session's panes go when two others are shown
+    UsedBuffer *used_buffers;
+    s32 used_buffer_count, used_buffer_capacity;
     PaneInputQueue *input_queues; // (in app_arena(); their parts on the heap, freed when a queue is done)
     s32 input_queue_count, input_queue_capacity;
     s32 pane_count, pane_capacity;

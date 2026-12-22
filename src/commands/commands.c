@@ -188,12 +188,13 @@ static s32 command_session(Args *a)
     char id[96];
     if (!a->rest || !*a->rest)
     {
-        fail("session: NAME (:sessions chooses one)");
+        fail("session: NAME or # (:sessions chooses one)");
         return -1;
     }
-    if (session_find_id(a->rest, id, sizeof id))
+    bool previous = !strcmp(a->rest, "#"); // (as :buffer # and :tabnext #)
+    if (session_find_id(previous ? app.previous_session : a->rest, id, sizeof id))
     {
-        fail("session: no session %s", a->rest);
+        fail(previous ? "session: no session was shown before this one" : "session: no session %s", a->rest);
         return -1;
     }
     return session_switch(id);
