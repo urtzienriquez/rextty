@@ -441,11 +441,11 @@ static const char *address_socket(RexAddress *address)
     {
         return address_ssh_failed(address), NULL;
     }
-    // ssh makes the socket once it is in and the forward is set up
+    // ssh makes the socket once it is in and the forward is set up (ours: in /tmp anyone can make one with its name)
     for (s32 i = 0; i < 300; i++)
     { // (up to 15 s: ConnectTimeout and the login)
         struct stat st;
-        if (!stat(address->forward, &st) && S_ISSOCK(st.st_mode))
+        if (!lstat(address->forward, &st) && S_ISSOCK(st.st_mode) && st.st_uid == geteuid())
         {
             address->ssh_pid = pid;
             return address->forward;

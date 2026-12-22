@@ -16,8 +16,8 @@ static bool images_decode_png(void *context, const GhosttyAllocator *alloc, cons
         return false;
     }
     img.format = PNG_FORMAT_RGBA;
-    // (the library limits one image's memory: an allocation can fail)
-    if (img.width == 0 || img.height == 0 || img.width > 20000 || img.height > 20000)
+    // (one the terminal wouldn't keep isn't decoded: a few KB of PNG can be a gigabyte of pixels)
+    if (img.width == 0 || img.height == 0 || (u64)img.width * img.height * 4 > PANE_IMAGE_BYTES)
     {
         png_image_free(&img);
         return false;

@@ -93,6 +93,17 @@ static void views_set(const Json *view)
             }
         }
     }
+    for (s32 i = 0; i < app.second_view_count;)
+    { // (a label can say anything: a window on one that is a window on another, or on this one, would never end)
+        if (view_is_second(app.second_views[i].buffer_id))
+        {
+            app.second_views[i] = app.second_views[--app.second_view_count];
+        }
+        else
+        {
+            i++;
+        }
+    }
 }
 
 // a block that only holds a window's place goes (another rextty in the session may have closed it: no error to show)

@@ -155,6 +155,7 @@ static inline s32 saved_print(void)
     for (s32 i = 0; i < save_count; i++)
     {
         text_drop_controls(saves[i].desc); // (a program's name is its own choice: it could hold escapes)
+        text_drop_controls(saves[i].name);
         printf("%-24s %s\n", saves[i].name, saves[i].desc);
     }
     scratch_end(scratch);

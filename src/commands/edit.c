@@ -269,8 +269,8 @@ static void file_editor_command(Buffer *b, const FilePlace *place)
     { // (sh's to expand: the server's home)
         buffer_append_text(b, "~/"), path += 2;
     }
-    else if (*path == '-' || *path == '+')
-    { // (not an option)
+    else if (*path && *path != '/')
+    { // (a file's name, never an option, nor a URL: Neovim runs what follows "term://")
         buffer_append_text(b, "./");
     }
     if (*path)

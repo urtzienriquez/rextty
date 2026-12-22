@@ -49,6 +49,9 @@ a key runs one as `":action {name}"`. In Rex's init.lua, any rextty command
 is bound with `rextty.cmd`: >
     rex.bind("normal/space>h", "rextty.cmd", { command = "help" })
 <
+Only on this machine's server: a command can run programs here (`:lua`,
+`:open`), so such a binding of another machine's server is left out.
+
 ==============================================================================
 REX'S KEYMAP                                                      *rex-keymap*
 

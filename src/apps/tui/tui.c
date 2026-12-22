@@ -680,6 +680,7 @@ static s32 tui_run(const char *name)
     term_restore();
     if (app.exit_msg[0])
     {
+        text_drop_controls(app.exit_msg); // (a session's name can hold escapes)
         printf("[%s]\n", app.exit_msg);
     }
     app_finish();

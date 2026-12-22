@@ -349,13 +349,13 @@ static void config_setup(void)
 
     const char *xdg = getenv("XDG_CONFIG_HOME");
     const char *home = getenv("HOME");
-    if (xdg && *xdg)
-    {
+    if (xdg && *xdg == '/')
+    { // (relative: ignored, as XDG says)
         snprintf(config_dir, sizeof config_dir, "%s/rextty", xdg);
     }
     else
     {
-        snprintf(config_dir, sizeof config_dir, "%s/.config/rextty", home ? home : ".");
+        snprintf(config_dir, sizeof config_dir, "%s/.config/rextty", home ? home : "");
     }
 
     lua_api_open();
@@ -364,9 +364,16 @@ static void config_setup(void)
         return; // (--clean: the module and the defaults, none of the user's files)
     }
 
-    // require() finds modules in <config>/lua, like Neovim
+    // require() finds modules in <config>/lua, like Neovim, and none in the folder rextty was started in (LuaJIT's
+    // "./?.lua": it can be anyone's)
     lua_getglobal(config_lua, "package");
+    lua_getfield(config_lua, -1, "cpath");
+    luaL_gsub(config_lua, lua_tostring(config_lua, -1), "./?.so;", "");
+    lua_setfield(config_lua, -3, "cpath");
+    lua_pop(config_lua, 1);
     lua_getfield(config_lua, -1, "path");
+    luaL_gsub(config_lua, lua_tostring(config_lua, -1), "./?.lua;", "");
+    lua_replace(config_lua, -2);
     lua_pushfstring(config_lua, "%s/lua/?.lua;%s/lua/?/init.lua;%s", config_dir, config_dir,
                     lua_tostring(config_lua, -1));
     lua_setfield(config_lua, -3, "path");

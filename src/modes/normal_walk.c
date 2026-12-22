@@ -11,7 +11,8 @@
 #define WALK_CAREFUL_MS 50.0 // (the same, where text is deleted by what is found)
 #define WALK_KEY_MS 3.0      // (longer for each key sent: a program can draw after each)
 #define WALK_LONGEST_MS 1000.0
-#define WALK_ANSWERS 4.0 // (once it moved: no move in this many times what that took is no move)
+#define WALK_WHOLE_MS 3000.0 // (a way in several goes: no more after this, for a cursor that never gets there)
+#define WALK_ANSWERS 4.0     // (once it moved: no move in this many times what that took is no move)
 #define WALK_MAX_ARROWS 2000
 #define WALK_GAP 3    // (this many blanks end a line's text: what is after them is a border or a sidebar)
 #define WALK_RULE 20  // (this many line-drawing characters in a row of the screen: the edge of a box)
@@ -33,6 +34,7 @@ static struct
     s32 direction; // of the arrows sent last (-1 left, 1 right, 0 none yet)
     s32 sent;      // the keys sent last
     Point from, expected, seen;
+    f64 began_at; // the way to the target
     f64 sent_at, seen_at, until;
     f64 answer_ms; // how long the program took to move the cursor, on this way (0: it hasn't yet)
 } normal_walk;
@@ -443,6 +445,7 @@ static WalkResult normal_walk_go(Point target, bool careful)
     normal_walk.limit = WALK_MAX_ARROWS;
     normal_walk.direction = 0;
     normal_walk.answer_ms = 0;
+    normal_walk.began_at = time_now_ms();
     normal_walk.row_y = target.y;
     normal_walk_copy_row(target.y, normal_walk.row);
     return normal_walk_send(normal_program_cursor());
@@ -510,7 +513,7 @@ static WalkResult normal_walk_look(void)
     {
         return WALK_THERE;
     }
-    bool moved = normal_point_compare(program, normal_walk.from) != 0;
+    bool moved = normal_point_compare(program, normal_walk.from) && now - normal_walk.began_at < WALK_WHOLE_MS;
     WalkResult result = moved ? normal_walk_send(program) : WALK_NEAR;
     return result;
 }

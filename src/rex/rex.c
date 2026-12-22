@@ -375,7 +375,10 @@ static Json *rex_wait_reply(Rex *rex, s64 id, const char *method, f64 deadline)
         const Json *e = json_get(m, "error");
         if (e)
         {
-            fail("%s", json_get_str(e, "message", json_get_str(e, "code", "error")));
+            char message[512];
+            copy_text(message, sizeof message, json_get_str(e, "message", json_get_str(e, "code", "error")));
+            text_drop_controls(message); // (it is shown to the user, on stderr too)
+            fail("%s", message);
             json_free(m);
             return NULL;
         }

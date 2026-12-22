@@ -124,7 +124,7 @@ static void screen_read_cell(GhosttyRenderStateRowCells cells, ScreenCell *c)
     { // (most cells: one codepoint, encoded here; asking for the cell's graphemes costs a lookup each)
         u32 cp = 0;
         ghostty_cell_get(raw, GHOSTTY_CELL_DATA_CODEPOINT, &cp);
-        c->len = cp ? (u8)utf8_encode(cp, c->text) : 0;
+        c->len = cp && cp != 0x7f ? (u8)utf8_encode(cp, c->text) : 0; // (DEL: hosts draw none, or one)
     }
     else
     {

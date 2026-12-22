@@ -167,6 +167,11 @@ static bool normal_edit_find(s32 y, EditLine *line)
             breaks++; // (a row that ends without wrapping: a line break, if more is typed after it)
         }
     }
+    if (line->count >= EDIT_MAX_CHARS - 1)
+    { // (not all of it was read: a change would be made in the wrong place)
+        line->live = false;
+        return false;
+    }
     if (line->live && normal_pane->line_known)
     { // (zsh says how long the command is: what is drawn after it isn't part of it, an autosuggestion or the space
       // that erased a character; bash erases with the terminal's own sequences)
@@ -309,7 +314,14 @@ static bool normal_edit_send(const EditLine *line)
         return false;
     }
     static char text[EDIT_MAX_CHARS * 4 + 64];
-    if (normal_pane->shell_edits)
+    bool has_break = false;
+    for (s32 i = from; i < new_end; i++)
+    {
+        has_break |= now[i] == '\n';
+    }
+    // (any output can say that the shell takes changes: a shell that doesn't would run a line at each line break, so
+    // text with one is always pasted)
+    if (normal_pane->shell_edits && !has_break)
     { // ESC [ 7701 ~ FROM;TO;CURSOR;COUNT; and the COUNT characters (rextty's shell integration reads it)
         s32 head = snprintf(text, 64, "\x1b[7701~%d;%d;%d;%d;", from, to, line->cursor, new_end - from);
         u64 size = (u64)head + normal_edit_text(line, from, new_end, text + head, sizeof text - (u64)head);
@@ -812,6 +824,11 @@ static void normal_edit_command(s32 cmd, s32 count, u32 ch)
                 notify(false, "nothing yanked or deleted yet");
                 return;
             }
+            if (size * (u64)n >= (u64)(EDIT_MAX_CHARS - 1 - line->count))
+            {
+                notify(true, "too long to put in a command line (at most %d characters)", EDIT_MAX_CHARS);
+                return;
+            }
             normal_edit_record(line);
             line->cursor = cmd == A_PUT_AFTER && on_character ? i + 1 : i;
             for (s32 k = 0; k < n; k++)
@@ -852,10 +869,23 @@ static void normal_edit_begin(s32 cmd, s32 count, u32 ch)
 // ---------------------------------------------------------------------------
 // waiting for the shell to draw a change
 
+// A change is waited for, and NORMAL mode is still in its pane. If it isn't (another pane was clicked), the rest of the
+// change and the keys kept for that pane are dropped: here they would go to this one.
+static bool normal_edit_is_waiting(void)
+{
+    if (normal_edit.waiting && !(normal_begin() && normal_pane->gen == normal_edit.waiting_gen))
+    {
+        normal_walk_stop();
+        normal_edit.waiting = normal_edit.then_terminal = false;
+        normal_edit.held_count = 0;
+    }
+    return normal_edit.waiting;
+}
+
 // a key for NORMAL mode while a change isn't drawn: kept, to be typed again after (false: it goes on now)
 static bool normal_edit_holds_key(Key key, const u8 *raw, u64 raw_length)
 {
-    if (!normal_edit.waiting)
+    if (!normal_edit_is_waiting())
     {
         return false;
     }
@@ -896,17 +926,17 @@ static bool normal_edit_on_output(void)
 // From app_tick: a change drawn (or not in time) lets the keys kept go on. When it is due again (0: nothing waits).
 static f64 normal_edit_tick(void)
 {
-    if (!normal_edit.waiting)
+    if (!normal_edit_is_waiting())
     {
         return 0;
     }
     if (normal_walk_is_on())
     {
-        if (normal_begin() && normal_box_step())
+        if (normal_box_step())
         {
             return normal_walk_due();
         }
-        normal_walk_stop(); // (its pane may have gone)
+        normal_walk_stop();
         normal_edit.drawn = true;
     }
     if (!normal_edit.drawn && time_now_ms() < normal_edit.waiting_until)

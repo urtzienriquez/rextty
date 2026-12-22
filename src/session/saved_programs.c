@@ -209,8 +209,9 @@ static void nvim_terminals(SaveContext *c, char *exe, char *sock, const char *fi
         s64 k = readlink(link, cwd, sizeof cwd - 1);
         cwd[k > 0 ? k : 0] = 0;
         Buffer run = {0};
-        if (proc_command(c, (s32)fg, cwd, &run, program, sizeof program) && !strstr((char *)run.p, "]==]") &&
-            !strstr(json_get_str(t, "name", ""), "]==]"))
+        // (typed into a shell: a folder's name with a control character would be keys)
+        if (proc_command(c, (s32)fg, cwd, &run, program, sizeof program) && saved_typeable((char *)run.p) &&
+            !strstr((char *)run.p, "]==]") && !strstr(json_get_str(t, "name", ""), "]==]"))
         {
             buffer_append_text(&want, n++ ? "," : "[");
             buffer_append_text(&want, "{\"name\":");

@@ -2,39 +2,76 @@
 // A path or a localhost link the programs in the panes name is valid here when the server is this machine's; on a
 // server on another machine it names that machine, and is refused until rextty can forward it.
 
+// %41 is A
+static void link_decode(const char *text, char *out, u64 size)
+{
+    u64 used = 0;
+    for (const char *c = text; *c && used + 1 < size; c++)
+    {
+        if (c[0] == '%' && isxdigit((u8)c[1]) && isxdigit((u8)c[2]))
+        {
+            char hex[3] = {c[1], c[2], 0};
+            out[used++] = (char)strtol(hex, NULL, 16);
+            c += 2;
+        }
+        else
+        {
+            out[used++] = *c;
+        }
+    }
+    out[used] = 0;
+}
+
+// The whole path of the file a path or a file:// link names, its links followed, into path (PATH_MAX). xdg-open gets
+// it, not the link, which it reads in its own way (as printf's format; a host as a folder): what is looked at here is
+// what opens. False (and fail) if there is none.
+static bool link_file_path(const char *url, char *path)
+{
+    char name[LINK_MAX_BYTES + 1];
+    copy_text(name, sizeof name, url);
+    if (url[0] != '/')
+    {
+        const char *start = url + strlen("file://");
+        start += !strncasecmp(start, "localhost/", 10) ? strlen("localhost") : 0;
+        char host[256];
+        if (*start != '/' && !gethostname(host, sizeof host) && !strncasecmp(start, host, strlen(host)))
+        {
+            start += strlen(host);
+        }
+        copy_text(name, sizeof name, start);
+        name[strcspn(name, "?#")] = 0;
+        char *end = strstr(name, "%00"); // (nothing after it would count)
+        if (*start != '/' || end)
+        {
+            fail("open: not a file of this machine: %.200s", url);
+            return false;
+        }
+        char encoded[LINK_MAX_BYTES + 1];
+        copy_text(encoded, sizeof encoded, name);
+        link_decode(encoded, name, sizeof name);
+    }
+    if (!realpath(name, path))
+    {
+        fail("open: no file %.200s", name);
+        return false;
+    }
+    if (strchr(path, '\\') || !saved_typeable(path))
+    { // (xdg-open's shell would read another name)
+        fail("open: rextty can't open a file with \\ or control characters in its name");
+        return false;
+    }
+    return true;
+}
+
 // A local file the desktop might run rather than show: an executable, or a kind of file whose usual app runs or
 // installs it (a launcher, a Java archive, a Windows program under Wine, a package). A link can hide where it points
 // (OSC 8 shows other text), so opening one must not start a program.
-static bool link_opens_a_program(const char *url)
+static bool link_opens_a_program(const char *path)
 {
-    char path[LINK_MAX_BYTES + 1];
-    u64 k = 0;
-    if (!strncasecmp(url, "file://", 7))
-    {
-        const char *p = strchr(url + 7, '/'); // (past the host: "file:///x", "file://localhost/x")
-        for (; p && *p && *p != '?' && *p != '#' && k + 1 < sizeof path; p++) // (xdg-open drops both)
-        {                                                                     // (%41 is A)
-            if (p[0] == '%' && isxdigit((u8)p[1]) && isxdigit((u8)p[2]))
-            {
-                char hex[3] = {p[1], p[2], 0};
-                path[k++] = (char)strtol(hex, NULL, 16);
-                p += 2;
-            }
-            else
-            {
-                path[k++] = *p;
-            }
-        }
-    }
-    else if (url[0] == '/')
-    {
-        k = (u64)snprintf(path, sizeof path, "%s", url);
-    }
-    path[MIN(k, sizeof path - 1)] = 0;
     struct stat st;
-    if (!path[0] || stat(path, &st) || !S_ISREG(st.st_mode))
+    if (stat(path, &st) || !S_ISREG(st.st_mode))
     {
-        return false; // (a folder, or nothing there: xdg-open says so)
+        return false; // (a folder)
     }
     if (access(path, X_OK) == 0)
     {
@@ -71,8 +108,8 @@ static bool link_is_on_the_server(const char *url)
     for (u64 i = 0; i < array_count(loopback); i++)
     {
         u64 length = strlen(loopback[i]);
-        bool whole = loopback[i][length - 1] == '.' || strchr(":/?#", host[length]); // ("localhost.example.com": no)
-        if (!strncasecmp(host, loopback[i], length) && whole)
+        if (!strncasecmp(host, loopback[i], length) &&
+            (loopback[i][length - 1] == '.' || strchr(":/?#", host[length]))) // ("localhost.example.com": no)
         {
             return true;
         }
@@ -117,33 +154,24 @@ static s32 link_open(const char *url)
         fail("open: %.80s: not a link (http, https, mailto or file) or a file here", url);
         return -1;
     }
-    char decoded[LINK_MAX_BYTES + 1]; // (%61ttach is attach too)
-    u64 k = 0;
-    for (const char *c = url; *c && k + 1 < sizeof decoded; c++)
-    {
-        if (c[0] == '%' && isxdigit((u8)c[1]) && isxdigit((u8)c[2]))
-        {
-            char hex[3] = {c[1], c[2], 0};
-            decoded[k++] = (char)strtol(hex, NULL, 16);
-            c += 2;
-        }
-        else
-        {
-            decoded[k++] = *c;
-        }
-    }
-    decoded[k] = 0;
+    char decoded[LINK_MAX_BYTES + 1], path[PATH_MAX]; // (%61ttach is attach too)
+    link_decode(url, decoded, sizeof decoded);
     if (!strncasecmp(url, "mailto:", 7) && strcasestr(decoded, "attach"))
     { // (some mail programs attach the file named by ?attach=: a link could send one of the user's)
         fail("open: rextty won't open a mail with an attachment: %.200s", url);
         return -1;
     }
-    if (link_opens_a_program(url))
+    bool is_file = url[0] == '/' || !strncasecmp(url, "file://", 7);
+    if (is_file && !link_file_path(url, path))
     {
-        fail("open: rextty won't open a program: %.200s", url);
         return -1;
     }
-    const char *argv[] = {"xdg-open", url, NULL};
+    if (is_file && link_opens_a_program(path))
+    {
+        fail("open: rextty won't open a program: %.200s", path);
+        return -1;
+    }
+    const char *argv[] = {"xdg-open", is_file ? path : url, NULL};
     if (!process_spawn_detached(argv))
     {
         fail("open: couldn't start xdg-open");
@@ -334,7 +362,8 @@ static void link_after_draw(Pane *p)
 #define LINK_BOX_LINES 4  // (of the address; a longer one ends in …)
 #define LINK_BOX_WIDTH 72 // (columns of the address at most, as a hover's)
 
-// The address in lines of at most width columns (a link has no spaces to break at: it breaks anywhere); how many.
+// The address (text_drop_controls' text: every character whole, at most 4 bytes) in lines of at most width columns (a
+// link has no spaces to break at: it breaks anywhere); how many.
 static s32 link_box_lines(const char *url, s32 width, char lines[][LINK_BOX_WIDTH * 4 + 4])
 {
     s32 count = 0;
@@ -345,11 +374,7 @@ static s32 link_box_lines(const char *url, s32 width, char lines[][LINK_BOX_WIDT
         u64 length = 0;
         while (c[length] && columns < width)
         {
-            length++;
-            while (((u8)c[length] & 0xC0) == 0x80)
-            {
-                length++; // (a character's other bytes)
-            }
+            length += (u64)utf8_len((u8)c[length]);
             columns++;
         }
         memcpy(lines[count], c, length);
@@ -384,8 +409,10 @@ static void link_box_draw(void)
     {
         return;
     }
-    char lines[LINK_BOX_LINES][LINK_BOX_WIDTH * 4 + 4];
-    s32 count = link_box_lines(shown->url, width, lines);
+    char lines[LINK_BOX_LINES][LINK_BOX_WIDTH * 4 + 4], url[sizeof shown->url];
+    copy_text(url, sizeof url, shown->url);
+    text_drop_controls(url); // (a program's own bytes, which needn't be text)
+    s32 count = link_box_lines(url, width, lines);
     s32 text_w = 0;
     for (s32 i = 0; i < count; i++)
     {

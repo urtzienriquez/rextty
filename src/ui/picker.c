@@ -328,7 +328,7 @@ static void picker_filter(const char *q)
             app.pick.match[app.pick.match_count++] = i;
         }
     }
-    if (*q && !app.pick.keep_order)
+    if (*q && !app.pick.keep_order && app.pick.match_count > 0)
     {
         qsort(app.pick.match, (u64)app.pick.match_count, sizeof *app.pick.match, picker_by_score);
     }

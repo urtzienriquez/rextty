@@ -404,10 +404,59 @@ static char *keymap_json_text(Arena *arena, const Json *j)
     return (char *)b.p;
 }
 
+// A binding the server sent that runs a command line or a Lua function: is it one of those rextty asked it for? They
+// run on this machine (:lua, :open), so a server on another one adds none of its own.
+static bool keymap_is_ours(const char *action, const Json *args)
+{
+    const char *command = json_get_str(args, "command", NULL);
+    s64 ref = json_get_int(args, "ref", 0, 0, INT32_MAX);
+    if (!strcmp(action, "rextty.cmdline"))
+    {
+        return true; // (it only opens the command line)
+    }
+    if (!strcmp(action, "rextty.lua"))
+    {
+        for (s32 i = 0; ref && i < keymap_state.user_binding_count; i++)
+        {
+            if (keymap_state.user[i].lua_ref == ref)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+    for (u64 i = 0; command && i < array_count(keymap_defaults); i++)
+    {
+        if (keymap_defaults[i].command && !strcmp(keymap_defaults[i].command, command))
+        {
+            return true;
+        }
+    }
+    bool found = false;
+    for (s32 i = 0; command && i < keymap_state.user_binding_count && !found; i++)
+    {
+        const UserEntry *user = &keymap_state.user[i];
+        if (user->action && user->args && !strcmp(user->action, action))
+        {
+            Json *own = json_parse(user->args, strlen(user->args));
+            found = !strcmp(json_get_str(own, "command", ""), command);
+            json_free(own);
+        }
+    }
+    return found;
+}
+
 static void keymap_load_bindings(const Json *bindings)
 {
+    bool is_local = address_is_local(&app.rex.address);
     for (const Json *e = bindings ? bindings->child : NULL; e; e = e->next)
     {
+        const char *action = json_get_str(e, "action", "");
+        if (!is_local && action_hidden(action) && !keymap_is_ours(action, json_get(e, "args")))
+        {
+            LOG("keymap: the server binds %s itself: left out", action);
+            continue;
+        }
         ArenaTemp scratch = scratch_begin(keymap_state.resolved_arena);
         char *args = keymap_json_text(scratch.arena, json_get(e, "args"));
         KeymapKeys keys = {0};
@@ -419,8 +468,7 @@ static void keymap_load_bindings(const Json *bindings)
                 keys.spelling[keys.count] = k->type == J_STR ? k->s : "";
             }
         }
-        keymap_add_binding(&keys, json_get_str(e, "action", ""), args, json_get_str(e, "mode", NULL),
-                           json_get_str(e, "source", NULL));
+        keymap_add_binding(&keys, action, args, json_get_str(e, "mode", NULL), json_get_str(e, "source", NULL));
         scratch_end(scratch);
     }
 }
@@ -902,7 +950,7 @@ static void keymap_perform(const Binding *b, Key last)
     ArenaTemp scratch = scratch_begin(NULL);
     char *action = arena_copy_text(scratch.arena, b->action);
     char *args = arena_copy_text(scratch.arena, b->args);
-    if (keymap_state.typed_count && !strcmp(action, "rextty.cmd"))
+    if (keymap_state.typed_count && args && !strcmp(action, "rextty.cmd"))
     { // the count goes before the command, as a Neovim mapping gets it as a range: 3gt runs :3tabnext
         Json *j = json_parse(args, strlen(args));
         Buffer line = {.arena = scratch.arena}, counted = {.arena = scratch.arena};

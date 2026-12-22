@@ -279,7 +279,13 @@ static void action_run_client_actions(const Json *list)
     for (const Json *a = list ? list->child : NULL; a; a = a->next)
     {
         clear_error();
-        if (action_execute(json_get_str(a, "action", ""), json_get(a, "args"), "api"))
+        const char *name = json_get_str(a, "action", "");
+        if (action_hidden(name))
+        { // (command lines and Lua: only the user's keys run them)
+            LOG("the server asked for %s: refused", name);
+            continue;
+        }
+        if (action_execute(name, json_get(a, "args"), "api"))
         {
             notify_failure(NULL);
         }
@@ -520,6 +526,11 @@ static bool action_url_open_is_allowed(const char *name, const Json *payload)
         json_get_num(principal, "uid", -1) != (f64)getuid())
     {
         fail("%s: only the rex command on this machine may open links in rextty", name);
+        return false;
+    }
+    if (!address_is_local(&app.rex.address))
+    { // (the server on another machine wrote all of the above)
+        fail("%s: only a server on this machine may open links in rextty", name);
         return false;
     }
     static f64 opened_at[5]; // (the last five, oldest first)

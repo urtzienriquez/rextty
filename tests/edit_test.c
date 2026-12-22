@@ -114,7 +114,7 @@ s32 main(void)
 
     Buffer program = {0};
     file_editor_command(&program, &(FilePlace){.path = "it's; rm -rf x", .line = 3});
-    expect("quoted", strstr((char *)program.p, "+3\n$e \"$@\" 'it'\\''s; rm -rf x'") != NULL, true);
+    expect("quoted", strstr((char *)program.p, "+3\n$e \"$@\" ./'it'\\''s; rm -rf x'") != NULL, true);
     buffer_clear(&program);
     file_editor_command(&program, &(FilePlace){.path = "-c"});
     expect("no option", strstr((char *)program.p, " ./-c") != NULL, true);

@@ -599,17 +599,10 @@ static s32 jump_go(const MarkPlace *place, bool first_char)
     mark_state.pending.first_char = first_char;
     mark_state.pending.since = time_now_ms();
     mark_state.pending.rows = -1;
-    mark_state.pending.resolved = false;
     mark_state.pending.place = mark_place_copy(place); // (tracked, or its line's text: to find in a pane shown later)
-    MarkPlace source = *place; // (found again in its pane, if it is here: the original keeps its tracking)
-    if (p && place->has_point && mark_place_point(&source, p, false, &mark_state.pending.at))
-    {
-        mark_state.pending.resolved = true;
-        if (!place->ref && source.ref)
-        {
-            mark_place_free(&source); // (a copy: the original finds its line again when it is used)
-        }
-    }
+    // (found in its pane, if it is here: by the copy, which has its own tracking. What place tracks is its owner's)
+    mark_state.pending.resolved =
+        p && place->has_point && mark_place_point(&mark_state.pending.place, p, false, &mark_state.pending.at);
     mark_state.moving = true;
     if (!here || strcmp(app.focused_buffer, place->block_id))
     {

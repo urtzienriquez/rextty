@@ -228,7 +228,15 @@ static void pane_note_prompt_marks(Pane *p, const u8 *data, u64 size, u64 seam)
     for (const u8 *at = memmem(data, size, "\x1b]", 2); at;
          at = memmem(at + 2, size - (u64)(at + 2 - data), "\x1b]", 2))
     { // (both kinds in the order they came: a command's C after the last line report forgets it)
-        u64 left = size - (u64)(at - data);
+        u64 left = size - (u64)(at - data), length = 2;
+        while (length < left && at[length] != 0x07 && at[length] != 0x1b)
+        {
+            length++;
+        }
+        if (seam && (u64)(at - data) + length < seam)
+        { // (whole in the last read, which had it: a command that ended would begin again)
+            continue;
+        }
         if (left >= line_size && !memcmp(at, line, line_size))
         {
             pane_note_shell_line(p, at + line_size, left - line_size);
@@ -509,8 +517,8 @@ static void pane_apply_record(Pane *p, const char *json, u64 len)
 }
 
 // a record "ESC _ rex1;<nonce>;<json> ESC \" starting at s (len n): its total
-// length, 0 if incomplete, -1 if it isn't one of ours (pass it through)
-static s64 pane_parse_apc(Pane *p, const u8 *s, u64 n)
+// length and its JSON, 0 if incomplete, -1 if it isn't one of ours (pass it through)
+static s64 pane_parse_apc(const Pane *p, const u8 *s, u64 n, const char **json, u64 *json_length)
 {
     if (n < APC_PREFIX_LEN)
     {
@@ -549,7 +557,7 @@ static s64 pane_parse_apc(Pane *p, const u8 *s, u64 n)
     {
         if (s[i] == 0x07)
         { // (BEL ends it too)
-            pane_apply_record(p, (const char *)s + js, i - js);
+            *json = (const char *)s + js, *json_length = i - js;
             return (s64)(i + 1);
         }
         if (s[i] == 0x1b)
@@ -560,7 +568,7 @@ static s64 pane_parse_apc(Pane *p, const u8 *s, u64 n)
             }
             if (s[i + 1] == '\\')
             {
-                pane_apply_record(p, (const char *)s + js, i - js);
+                *json = (const char *)s + js, *json_length = i - js;
                 return (s64)(i + 2);
             }
         }
@@ -580,7 +588,8 @@ static void pane_live_followers(const Pane *own, const u8 *d, u64 n)
     for (s32 i = 0; i < pane_count_streams(); i++)
     {
         Pane *p = pane_stream_at(i);
-        if (p != own && !strcmp(p->buffer_id, own->block_id))
+        // (a second window, not the block itself: moved to the session kept, it can be here twice for a moment)
+        if (p != own && pane_is_second(p) && !strcmp(p->buffer_id, own->block_id))
         {
             p->state == PANE_LIVE ? pane_live(p, d, n) : pane_follow(p, own);
         }
@@ -591,6 +600,10 @@ static void pane_live_followers(const Pane *own, const u8 *d, u64 n)
 static void pane_live(Pane *p, const u8 *d, u64 n)
 {
     normal_on_output(p, false);
+    if (p->pre.len || memmem(d, n, APC_PREFIX, APC_PREFIX_LEN))
+    { // (a resize needs the history, and that starts the buffer's other windows as copies: before any of this is in)
+        pane_history_finish(p);
+    }
     pane_live_write(p, d, n);
     normal_on_output(p, true);
     help_on_output(p); // (after NORMAL's: a jump to a tag wins over holding the view still)
@@ -622,7 +635,9 @@ static void pane_live_write(Pane *p, const u8 *d, u64 n)
             break;
         }
         i = (u64)(record - d);
-        s64 r = pane_parse_apc(p, d + i, n - i);
+        const char *json = NULL;
+        u64 json_length = 0;
+        s64 r = pane_parse_apc(p, d + i, n - i, &json, &json_length);
         if (r < 0)
         {
             i++;
@@ -638,6 +653,7 @@ static void pane_live_write(Pane *p, const u8 *d, u64 n)
             p->dirty = true;
             return;
         }
+        pane_apply_record(p, json, json_length); // (after the output before it: a resize reflows what is there)
         i += (u64)r;
         start = i;
     }
@@ -727,7 +743,8 @@ static s32 pane_make_mirror(Pane *p)
     // images: only what arrives in the stream, never from files or shared memory
     bool off = false;
     ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE, &off);
-    ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE, &off);
+    ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE,
+                         NULL); // (it takes a folder's name, not a bool)
     ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM, &off);
     ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, (const void *)pane_title_changed);
     if (ghostty_render_state_new(NULL, &p->rs) != GHOSTTY_SUCCESS ||
@@ -831,7 +848,7 @@ static void pane_on_stream_bytes(Pane *p, const u8 *d, u64 n)
     for (s32 i = 0; i < pane_count_streams(); i++)
     { // (a stream begun again: its other windows begin again too, once its history is in)
         Pane *other = pane_stream_at(i);
-        if (other != p && !strcmp(other->buffer_id, p->block_id))
+        if (other != p && pane_is_second(other) && !strcmp(other->buffer_id, p->block_id))
         {
             other->state = PANE_CLOSED;
         }

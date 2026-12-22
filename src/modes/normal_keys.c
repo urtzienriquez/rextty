@@ -271,7 +271,7 @@ static bool normal_key(Key k)
         s32 cmd = normal_state.wait_char, count = normal_state.count;
         normal_state.wait_char = -1;
         normal_state.count = 0;
-        if (plain && k.cp >= ' ' && k.cp < 0x110000)
+        if (plain && k.cp >= ' ' && k.cp != KEY_BACKSPACE && k.cp < 0x110000)
         {
             normal_run(cmd, count, (u32)k.cp);
         }

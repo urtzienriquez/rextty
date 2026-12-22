@@ -447,17 +447,20 @@ static void shell_send_new(const char *method, const char *extra, const char *cw
     }
     buffer_append_text(&b, "\"layout\":{\"block\":");
     Buffer returning = {0};
-    if (in_place_of && *in_place_of && program && *program)
+    const char *place = in_place_of ? view_buffer_of(in_place_of) : "";
+    place += strlen(place) - MIN(strlen(place), SHELL_PLACE_ID);
+    // (it goes in a command of sh, and the server chose it)
+    bool is_plain =
+        *place && !place[strspn(place, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_:")];
+    if (is_plain && program && *program)
     { // when the program ends, it says so before its window closes, and the buffer that was there takes it again
       // (set -m: it is the terminal's foreground program, by which Rex knows it, not sh; 145 to 148: ctrl+z, with
       // nothing to go back to, goes on)
-        const char *id = view_buffer_of(in_place_of);
-        id += strlen(id) - MIN(strlen(id), SHELL_PLACE_ID);
         buffer_printf(&returning,
                       "set -m; trap : INT\n%s\ns=$?; while [ $s -ge 145 ] && [ $s -le 148 ]; do fg >/dev/null; s=$?; "
                       "done; printf "
                       "'\\033]7701;Q=%s;%%d\\007' $s; sleep 1; exit $s",
-                      program, id);
+                      program, place);
         buffer_append_byte(&returning, 0);
         program = (char *)returning.p;
     }

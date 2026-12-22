@@ -59,7 +59,11 @@ ports of this machine to them says so instead, for now:
   |:sessionsave|, |:sessionrestore|   saves are files of this machine
   |:ports|, `gx` on a localhost link or a path   they are on the server's
                               machine: rextty can't forward them yet
-  dropping files on the app window    their paths are this machine's
+  dropping files on the app window, pasting an image    their paths are this
+                              machine's
+  `rex open` there            it can't open links or files here
+  `rextty.cmd` in Rex's init.lua   a server elsewhere can't bind keys to
+                              commands that run here (|rex-actions|)
   |'shell_integration'|       new bash shells start without rextty's script
 
 `rextty help` reads the help in a shell anywhere.

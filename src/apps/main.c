@@ -67,6 +67,7 @@
 s32 main(s32 argc, char **argv)
 {
     bool in_terminal = false;
+    signal(SIGPIPE, SIG_IGN); // (a server that hung up: a write that fails. OpenSSL's can't ask for that itself)
     if (getenv("REX_SERVER") && *getenv("REX_SERVER"))
     {
         app_server = getenv("REX_SERVER"); // (as rex reads it: -S goes first)

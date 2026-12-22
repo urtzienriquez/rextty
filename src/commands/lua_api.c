@@ -635,23 +635,16 @@ static s32 lua_api_client_list(lua_State *l)
     return 1;
 }
 
-// the panes of the session opts.session names (none: the one on screen), or a Lua error naming the function
-static s32 lua_api_opts_panes(lua_State *l, const char *function, Arena *arena, PaneInfo **out)
-{
-    char session_id[96];
-    lua_api_opts_session(l, 1, function, session_id, sizeof session_id);
-    s32 count = target_pane_list(arena, *session_id ? session_id : app.session_id, out);
-    clear_error();
-    return count;
-}
-
 // rextty.tab.list({ session = target }): the session's tabs, as { id, name, index, active, session }
 static s32 lua_api_tab_list(lua_State *l)
 {
-    clear_error(); // (a call from Lua starts clean: only the first error is kept)
+    clear_error();       // (a call from Lua starts clean: only the first error is kept)
+    char session_id[96]; // (before the scratch scope: an error in it leaves this function)
+    lua_api_opts_session(l, 1, "tab.list", session_id, sizeof session_id);
     ArenaTemp scratch = scratch_begin(NULL);
     PaneInfo *items;
-    s32 count = lua_api_opts_panes(l, "tab.list", scratch.arena, &items);
+    s32 count = target_pane_list(scratch.arena, *session_id ? session_id : app.session_id, &items);
+    clear_error();
     if (count < 0)
     {
         scratch_end(scratch);
@@ -839,9 +832,12 @@ static s32 lua_api_buffer_list(lua_State *l)
         tab = lua_api_target(l, -1, tab_buffer, sizeof tab_buffer);
         lua_pop(l, 1); // (a string stays in the table)
     }
+    char session_id[96]; // (before the scratch scope: an error in it leaves this function)
+    lua_api_opts_session(l, 1, "buffer.list", session_id, sizeof session_id);
     ArenaTemp scratch = scratch_begin(NULL);
     PaneInfo *items;
-    s32 count = lua_api_opts_panes(l, "buffer.list", scratch.arena, &items);
+    s32 count = target_pane_list(scratch.arena, *session_id ? session_id : app.session_id, &items);
+    clear_error();
     if (count < 0)
     {
         scratch_end(scratch);

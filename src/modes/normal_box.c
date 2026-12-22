@@ -89,6 +89,7 @@ static void normal_box_free(void)
         arena_release(normal_box_history.arena);
     }
     memset(&normal_box_history, 0, sizeof normal_box_history);
+    normal_box.change = NULL; // (it was one of them)
 }
 
 static void normal_box_refuse(void)
@@ -215,7 +216,7 @@ static bool normal_box_is_plain(Point a, Point b)
     {
         return false;
     }
-    for (s32 x = 0; x < a.x; x++)
+    for (s32 x = 0; x < MIN(a.x, MAX_ROW_CELLS); x++)
     {
         u32 c = normal_row_text.cp[x];
         if (c < 0x80 && isalnum((s32)c))
@@ -444,7 +445,9 @@ static WalkResult normal_box_change(void)
     {
         pane_input_type(normal_pane, normal_box.text, strlen(normal_box.text));
     }
-    return normal_walk_changed(normal_box.text[0] ? WALK_NOWHERE : a, MAX(normal_box.count, 1));
+    // (the cursor is at a already when what goes was typed after it: then its coming there says nothing)
+    bool known = !normal_box.text[0] && normal_point_compare(normal_program_cursor(), a);
+    return normal_walk_changed(known ? a : WALK_NOWHERE, MAX(normal_box.count, 1));
 }
 
 // what is before the program's cursor on its row is the end of the text typed (a program can show a long paste as
@@ -463,7 +466,7 @@ static bool normal_box_shows(const char *text, Point program)
     }
     for (s32 i = 1, x = program.x - 1; i <= MIN(count, (s32)array_count(last)) && x >= 0; i++, x--)
     {
-        if (normal_load_row(program.y) && normal_row_text.tail[x])
+        if (normal_is_tail((Point){x, program.y}))
         {
             x--;
         }
@@ -549,7 +552,7 @@ static WalkResult normal_box_finish(Point program)
         !normal_is_blank(normal_codepoint_at((Point){cursor.x - 1, cursor.y})))
     {
         cursor.x--;
-        cursor.x -= normal_load_row(cursor.y) && normal_row_text.tail[cursor.x];
+        cursor.x -= normal_is_tail(cursor);
     }
     normal_box.cursor = cursor;
     normal_box.has_cursor = true;
@@ -899,6 +902,11 @@ static void normal_box_put(s32 cmd, s32 count, Point at, Point after)
         notify(false, "nothing yanked or deleted yet");
         return;
     }
+    if ((size + 1) * (u64)count > BOX_MAX_TEXT - 8)
+    {
+        notify(true, "too long to put here (at most %d characters)", BOX_MAX_TEXT);
+        return;
+    }
     normal_box_begin(OP_NONE, cmd);
     Point program = normal_program_cursor();
     bool empty = !normal_box_has_text_after((Point){normal_walk_text_start(at.y), at.y}) ||
@@ -1073,7 +1081,7 @@ static void normal_box_command(s32 cmd, s32 count, u32 ch)
             for (s32 i = 0; i < n && from.x > normal_walk_text_start(at.y); i++)
             {
                 from.x--;
-                from.x -= normal_load_row(from.y) && from.x > 0 && normal_row_text.tail[from.x];
+                from.x -= normal_is_tail(from);
             }
             if (from.x < at.x)
             {
@@ -1200,7 +1208,7 @@ static void normal_box_entered(void)
         !normal_is_blank(normal_codepoint_at((Point){program.x - 1, program.y})))
     {
         normal_state.cur = (Point){program.x - 1, program.y};
-        normal_state.cur.x -= normal_load_row(program.y) && program.x > 1 && normal_row_text.tail[program.x - 1];
+        normal_state.cur.x -= normal_is_tail(normal_state.cur);
         normal_state.want_x = normal_state.cur.x;
         normal_state.follow = false;
     }

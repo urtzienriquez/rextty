@@ -87,7 +87,8 @@ the `rex` command on this machine only, at most 5 in 30 seconds (|rex-open|).
 cursor (an OSC 8 link, or a URL in the text) or the file named there, and in the app window ctrl+click
 opens one (the pointer becomes a hand while ctrl is held). Only http, https,
 mailto and file links, and paths of files, are opened; a link to a program or
-a `.desktop` file is refused.
+a `.desktop` file is refused, and so is a file of another machine, or one that
+isn't there.
                                                               *link-preview*
 A link is underlined while NORMAL mode's cursor is on it, and in the app window
 while the pointer is: a link a program made (OSC 8) always, a URL in the text

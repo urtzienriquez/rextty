@@ -166,7 +166,7 @@ static void view_layout_node(const Json *node, s32 x, s32 y, s32 w, s32 h, s32 d
     {
         return;
     }
-    f64 ratio = json_get_num(sp, "ratio", 0.5);
+    f64 ratio = MAX(0, MIN(json_get_num(sp, "ratio", 0.5), 1)); // (out of range it would overflow)
     const Json *before = json_get(sp, "before"), *after = json_get(sp, "after");
     Divider d = {0};
     d.z = view_placing_z;

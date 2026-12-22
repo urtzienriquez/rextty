@@ -18,6 +18,7 @@ static s64 websocket_io_read(WebSocket *ws, void *into, u64 n)
     if (ws->tls)
     {
         u64 got = 0;
+        ERR_clear_error(); // (SSL_get_error reads the thread's queue: another connection's failure isn't this one's)
         s32 result = SSL_read_ex(ws->tls, into, n, &got) ? 1 : 0;
         if (result)
         {
@@ -49,6 +50,7 @@ static s32 websocket_write_all(WebSocket *ws, const void *data, u64 n)
         if (ws->tls)
         {
             u64 written = 0;
+            ERR_clear_error();
             s32 result = SSL_write_ex(ws->tls, p, n, &written) ? 1 : 0;
             if (result)
             {
@@ -389,6 +391,10 @@ static s32 websocket_connect(WebSocket *ws, RexAddress *address, const char *pat
     buffer_consume(&in, hdr_len);
     ws->in_off = 0;
     ws->in = in;
+    if (ws->tls && SSL_pending(ws->tls) > 0)
+    { // (the first frames came in the same record: decrypted, they are nothing for poll to see)
+        websocket_read(ws);
+    }
     return 0;
 fail:
     buffer_free(&in);
@@ -448,6 +454,10 @@ static s32 websocket_send(WebSocket *ws, s32 opcode, const void *data, u64 len)
         frame[h + i] = src[i] ^ mask[i & 3];
     }
     s32 r = websocket_write_all(ws, frame, h + len);
+    if (r)
+    { // (part of it may have gone: nothing after it would make sense. The next read says that the connection ended)
+        shutdown(ws->fd, SHUT_RDWR);
+    }
     scratch_end(scratch);
     return r;
 }
@@ -632,6 +642,7 @@ static void websocket_close(WebSocket *ws)
         websocket_send(ws, WS_CLOSE, code, 2);
         if (ws->tls)
         {
+            ERR_clear_error();
             SSL_shutdown(ws->tls); // (its close_notify; the answer isn't waited for)
             SSL_free(ws->tls);
             ws->tls = NULL;

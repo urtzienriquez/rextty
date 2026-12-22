@@ -55,6 +55,8 @@ static s32 cli_sessions(void)
     }
     for (s32 i = 0; i < count; i++)
     {
+        text_drop_controls(sessions[i].label); // (whoever named it could hold escapes in it)
+        text_drop_controls(sessions[i].id);
         printf("%-20s %s\n", sessions[i].label[0] ? sessions[i].label : "?", sessions[i].id);
     }
     scratch_end(scratch);
@@ -176,7 +178,11 @@ static s32 cli_events(s32 seconds)
         u64 len;
         while (websocket_next(&rex.ws, &op, &d, &len) == 1)
         {
-            printf("%.*s\n", (s32)len, (const char *)d);
+            ArenaTemp scratch = scratch_begin(NULL);
+            char *text = arena_push_text(scratch.arena, (const char *)d, len);
+            text_drop_controls(text);
+            puts(text);
+            scratch_end(scratch);
         }
         fflush(stdout);
     }

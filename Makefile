@@ -23,6 +23,8 @@ LUAJIT  := vendor/luajit/src
 CC       ?= cc
 WARN     := -Wall -Wextra -Wshadow -Wno-unused-parameter -Wformat=2 -Wvla -Werror=implicit-function-declaration
 CFLAGS   ?= -O2 -g
+# (a bug in the C code that writes past a buffer, or over a function's address, ends the program instead of running on)
+HARDEN   := -fstack-protector-strong -fstack-clash-protection -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -Wl,-z,relro,-z,now
 DEBUG    := -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined
 CPPFLAGS += -I$(VT)/include -I$(LUAJIT) $(shell pkg-config --cflags openssl) -DGHOSTTY_STATIC -D_GNU_SOURCE
 LIBS     := $(VT)/lib/libghostty-vt.a $(LUAJIT)/libluajit.a $(shell pkg-config --libs openssl) -lpng -lz -lm -ldl
@@ -34,7 +36,7 @@ GUI_LIBS    = $(shell pkg-config --libs $(GUI_PKGS))
 
 HELP_PAGES := src/help/help_pages.h
 SOURCES := $(sort $(shell find src -name '*.[ch]') $(HELP_PAGES))
-TESTS   := json keys rexkey keyenc fuzzy pane themes saved keymap help tutor scripting address commands marks focus font watch walk hidden edit
+TESTS   := json keys rexkey keyenc fuzzy pane themes saved keymap help tutor scripting address commands marks focus font watch walk hidden edit hostile
 
 all: build/rextty
 debug: build/rextty-debug
@@ -54,7 +56,7 @@ $(LUAJIT)/libluajit.a:
 	$(MAKE) -C $(LUAJIT) libluajit.a BUILDMODE=static
 
 build/rextty: $(SOURCES) $(DEPS) | build
-	$(CC) -std=c11 $(WARN) $(CFLAGS) $(CPPFLAGS) $(GUI_CFLAGS) -o $@ src/apps/main.c $(LDFLAGS) $(GUI_LIBS) $(LIBS)
+	$(CC) -std=c11 $(WARN) $(HARDEN) $(CFLAGS) $(CPPFLAGS) $(GUI_CFLAGS) -o $@ src/apps/main.c $(LDFLAGS) $(GUI_LIBS) $(LIBS)
 
 build/rextty-debug: $(SOURCES) $(DEPS) | build
 	$(CC) -std=c11 $(WARN) $(DEBUG) $(CPPFLAGS) $(GUI_CFLAGS) -o $@ src/apps/main.c $(LDFLAGS) $(GUI_LIBS) $(LIBS)

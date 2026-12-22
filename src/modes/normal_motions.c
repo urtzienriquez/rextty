@@ -296,7 +296,7 @@ static bool normal_motion(s32 cmd, Point p, s32 count, u32 ch, Point *out)
             break;
         case M_RIGHT:
             t.x = MIN(p.x + count, normal_width - 1);
-            if (t.x < MAX_ROW_CELLS && t.x + 1 < normal_width && normal_load_row(t.y) && normal_row_text.tail[t.x])
+            if (t.x + 1 < normal_width && normal_is_tail(t))
             {
                 t.x++; // (past a wide character's second half: the clamp would take it back to where it was)
             }

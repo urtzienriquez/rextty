@@ -44,7 +44,9 @@ static void log_message(const char *fmt, ...)
         const char *path = getenv("REXTTY_LOG");
         if (path && *path)
         {
-            log_file = fopen(path, "ae"); // (e: close-on-exec, so programs rextty starts don't keep it)
+            // (only the user may read it: it says what runs and where; programs rextty starts don't keep it)
+            s32 fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+            log_file = fd >= 0 ? fdopen(fd, "a") : NULL;
         }
     }
     if (!log_file)
@@ -499,6 +501,7 @@ static _Noreturn void process_exec_quiet(const char *const *argv)
         dup2(fd, 0), dup2(fd, 1), dup2(fd, 2);
     }
     close_range(3, ~0u, 0);
+    signal(SIGPIPE, SIG_DFL); // (rextty ignores it, and that would go on in the program)
     execvp(argv[0], (char *const *)argv);
     _exit(127);
 }

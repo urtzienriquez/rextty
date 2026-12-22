@@ -266,12 +266,18 @@ static s32 normal_last_line(void)
     return y;
 }
 
+// p is the second half of a wide character
+static bool normal_is_tail(Point p)
+{
+    return p.x > 0 && p.x < MAX_ROW_CELLS && normal_load_row(p.y) && normal_row_text.tail[p.x];
+}
+
 static bool normal_step_forward(Point *p)
 { // one cell on (across rows); false at the very end
     if (p->x + 1 < normal_width)
     {
         p->x++;
-        if (p->x < MAX_ROW_CELLS && normal_load_row(p->y) && normal_row_text.tail[p->x])
+        if (normal_is_tail(*p))
         {
             return normal_step_forward(p);
         }
@@ -290,7 +296,7 @@ static bool normal_back(Point *p)
     if (p->x > 0)
     {
         p->x--;
-        if (p->x < MAX_ROW_CELLS && normal_load_row(p->y) && normal_row_text.tail[p->x])
+        if (normal_is_tail(*p))
         {
             return normal_back(p);
         }
@@ -301,7 +307,7 @@ static bool normal_back(Point *p)
         return false;
     }
     p->y--, p->x = normal_width - 1;
-    if (p->x > 0 && p->x < MAX_ROW_CELLS && normal_load_row(p->y) && normal_row_text.tail[p->x])
+    if (normal_is_tail(*p))
     {
         p->x--; // (a wide character's first half)
     }
@@ -326,7 +332,7 @@ static void normal_clamp(Point *p)
 {
     p->y = MIN(MAX(p->y, 0), normal_rows - 1);
     p->x = MIN(MAX(p->x, 0), normal_width - 1);
-    if (p->x > 0 && p->x < MAX_ROW_CELLS && normal_load_row(p->y) && normal_row_text.tail[p->x])
+    if (normal_is_tail(*p))
     {
         p->x--;
     }

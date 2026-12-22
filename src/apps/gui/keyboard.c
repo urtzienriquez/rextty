@@ -142,6 +142,13 @@ static void gui_on_paste_texture(GObject *src, GAsyncResult *res, gpointer user_
         g_clear_object(&texture);
         return;
     }
+    if (servers_refuse_remote())
+    {
+        g_object_unref(texture);
+        notify_failure("paste");
+        gui_after_events();
+        return;
+    }
     char dir[600], path[700];
     const char *cache = getenv("XDG_CACHE_HOME");
     if (cache && *cache)

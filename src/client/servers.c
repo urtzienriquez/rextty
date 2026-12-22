@@ -126,7 +126,7 @@ static s32 servers_connect(Rex *rex, const char *server, bool start_local)
 
 static s32 servers_switch(const char *server)
 {
-    Rex next;
+    Rex next = {0}; // (a name that is no server's leaves it so)
     if (servers_connect(&next, server, true))
     {
         address_close(&next.address); // (an ssh forward made for a server that then didn't answer)

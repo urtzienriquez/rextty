@@ -202,7 +202,7 @@ static void pane_input_send_key(Pane *p, Key key, s32 count)
     {
         return;
     }
-    for (s32 i = 0; i < MIN(count, 4000); i++)
+    for (s32 i = 0; i < MIN(count, 4096); i++)
     {
         pane_input_add_key(queue, key);
     }
