@@ -10,7 +10,6 @@ static s32 config_pcall(s32 nargs, s32 nresults);
 static void config_unref(s32 ref);
 // call a stored function; 0 or -1 (notified)
 static s32 config_call_ref(s32 ref, const char *arg);
-static void config_push_tab(s32 i);
 // its string result (malloc'd), or NULL
 static char *config_call_string(Arena *arena, s32 ref, const char *window_id);
 static s32 config_user_command(s32 ref, s32 argc, char **argv, bool bang);

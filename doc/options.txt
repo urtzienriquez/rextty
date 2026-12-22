@@ -140,9 +140,13 @@ PANES AND SESSIONS
         Cells a border moves for `:paneresize` without a count and
         <M-S-h/j/k/l>.
 
+'pane_hidden'           boolean (default true)                      *'pane_hidden'*
+        Closing a pane or a tab hides its panes, their programs running
+        (|hidden-panes|), as Neovim's 'hidden'. false: they end.
+
 'undo_seconds'          0 to 600, or false (default 300)           *'undo_seconds'*
-        How long a close can be undone (|undo|). false or 0: closes are
-        final.
+        How long what ended can be brought back (|undo|). false or 0: not at
+        all. What is hidden waits as long as you like.
 
 'confirm_kill'          boolean (default true)                     *'confirm_kill'*
         Ask before `:sessionclose` and `:serverstop`.

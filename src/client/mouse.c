@@ -388,10 +388,6 @@ static void mouse_handle(const Mouse *m)
         {
             navigation_history_reset();
             pane_focus_block(p->block_id);
-            jump_focus_left(app.focused);
-            copy_text(app.previous_focused, sizeof app.previous_focused, app.focused);
-            copy_text(app.focused, sizeof app.focused, p->block_id); // (at once; the view follows)
-            app.layout_dirty = true;
         }
         app.drag_pane_gen = p->gen;
         app.click_x = m->x, app.click_y = m->y, app.click_plain = m->button == 0;

@@ -9,6 +9,16 @@ static void normal_matches_clear(void)
     normal_state.cur_match = -1;
 }
 
+static void normal_search_close(void)
+{
+    if (normal_state.search)
+    {
+        ghostty_search_free(normal_state.search);
+    }
+    normal_state.search = NULL;
+    normal_matches_clear();
+}
+
 static bool normal_point_of(const GhosttyGridRef *ref, Point *out)
 {
     GhosttyPointCoordinate c;
@@ -187,33 +197,12 @@ static void normal_search_open(bool backward)
 
 static void normal_search_word(bool backward)
 {
-    Point a = normal_state.cur, b = normal_state.cur;
-    if (normal_class(a, false) != 1)
+    char word[256];
+    if (normal_class(normal_state.cur, false) != 1 || !normal_word_under_cursor(false, word, sizeof word))
     {
         notify(true, "no word under the cursor");
         return;
     }
-    Point t = a;
-    while (normal_back(&t) && t.y == normal_state.cur.y && normal_class(t, false) == 1)
-    {
-        a = t;
-    }
-    t = b;
-    while (normal_step_forward(&t) && t.y == normal_state.cur.y && normal_class(t, false) == 1)
-    {
-        b = t;
-    }
-    char word[256];
-    u64 n = 0;
-    for (Point p = a; normal_point_compare(p, b) <= 0 && n + 4 < sizeof word;)
-    {
-        n += (u64)utf8_encode(normal_codepoint_at(p), word + n);
-        if (!normal_step_forward(&p))
-        {
-            break;
-        }
-    }
-    word[n] = 0;
     normal_state.search_back = backward;
     normal_search_run(word);
     normal_go_match(normal_match_from(normal_state.cur, backward, false));

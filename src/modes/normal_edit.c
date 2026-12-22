@@ -78,15 +78,6 @@ static struct
     s32 held_count;
 } normal_edit = {.last = {.cmd = -1}};
 
-static Point normal_edit_shell_cursor(void)
-{
-    u16 cursor_x = 0, cursor_y = 0, rows = 0;
-    ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_CURSOR_X, &cursor_x);
-    ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cursor_y);
-    ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_ROWS, &rows);
-    return (Point){cursor_x, normal_rows - rows + cursor_y};
-}
-
 // a row of NORMAL mode's text holds a command: a prompt's row, or one with characters typed at a prompt
 static bool normal_edit_row_has_command(s32 y)
 {
@@ -136,7 +127,7 @@ static bool normal_edit_find(s32 y, EditLine *line)
     {
         last++;
     }
-    Point shell = normal_edit_shell_cursor();
+    Point shell = normal_program_cursor();
     line->live = normal_pane->at_prompt && shell.y >= first && shell.y <= last + 1;
     if (line->live)
     { // (the lines before a continuation prompt's went to the shell already: only the last is being typed)
@@ -194,7 +185,7 @@ static bool normal_edit_find(s32 y, EditLine *line)
 // the command at the shell's prompt now (false: the shell isn't at its prompt)
 static bool normal_edit_find_live(EditLine *line)
 {
-    return normal_pane->at_prompt && normal_edit_find(normal_edit_shell_cursor().y, line) && line->live;
+    return normal_pane->at_prompt && normal_edit_find(normal_program_cursor().y, line) && line->live;
 }
 
 // the first character at or after cell p
@@ -655,7 +646,7 @@ static void normal_edit_range(s32 op, Point a, Point b, s32 mode)
         s32 left = MIN(a.x, b.x), right = MAX(a.x, b.x);
         a.x = left, b.x = right;
     }
-    Point input = line->count ? line->at[0] : normal_edit_shell_cursor(); // (where the command starts)
+    Point input = line->count ? line->at[0] : normal_program_cursor(); // (where the command starts)
     if (mode != V_LINE && normal_point_compare(b, input) < 0)
     {
         normal_edit_refuse(); // (the prompt's own text: ciw on its words)

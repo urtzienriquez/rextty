@@ -247,6 +247,36 @@ static void save_layout(SaveContext *c, const char *sid, const Json *layer, cons
     save_block(c, sid, layer, bid, tmp, final, j);
 }
 
+// the hidden panes, in a list of their own: their number
+static s32 save_hidden(SaveContext *c, const char *sid, const char *tmp, const char *final, Buffer *j)
+{
+    Buffer request = {0};
+    session_payload(&request, sid);
+    Json *list = rex_call_sync(&app.rex, "session.list_blocks", (char *)request.p, saved_time_left(5000));
+    buffer_free(&request);
+    if (!list)
+    {
+        clear_error();
+        saved_add_warning(c, "couldn't list the %s panes: they aren't saved", "hidden");
+        return 0;
+    }
+    s32 count = 0;
+    const Json *blocks = json_get(list, "blocks");
+    for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+    {
+        HiddenPane hidden;
+        if (!hidden_from_block(b, &hidden) || help_block_is_unsaved(hidden.label))
+        {
+            continue;
+        }
+        buffer_append_text(j, count++ ? "," : ",\"hidden\":[");
+        save_block(c, sid, list, hidden.block_id, tmp, final, j);
+    }
+    buffer_append_text(j, count ? "]" : "");
+    json_free(list);
+    return count;
+}
+
 // Saves the session as name. -1 on an error (errors.h); else msg says what was saved, and 1
 // means it holds warnings too (unsaved Neovim buffers…).
 static s32 save_now_in(const char *name, char *msg, u64 msglen)
@@ -272,9 +302,7 @@ static s32 save_now_in(const char *name, char *msg, u64 msglen)
         return -1;
     }
     Buffer q = {0};
-    buffer_append_text(&q, "{\"session_id\":");
-    json_quote_str(&q, app.session_id);
-    buffer_append_byte(&q, '}');
+    session_payload(&q, app.session_id);
     Json *view = rex_call_sync(&app.rex, "session.view", (char *)q.p, saved_time_left(10000));
     buffer_free(&q);
     if (!view)
@@ -339,16 +367,8 @@ static s32 save_now_in(const char *name, char *msg, u64 msglen)
             {
                 continue;
             }
-            const Json *bd = json_get(l, "bounds");
-            f64 b[4] = {0.1, 0.1, 0.8, 0.8};
-            if (bd && bd->type == J_ARR && json_len(bd) == 4)
-            {
-                s32 k = 0;
-                for (const Json *x = bd->child; x; x = x->next)
-                {
-                    b[k++] = x->n;
-                }
-            }
+            f64 b[4];
+            float_bounds(l, b);
             if (nf++)
             {
                 buffer_append_byte(&j, ',');
@@ -359,7 +379,9 @@ static s32 save_now_in(const char *name, char *msg, u64 msglen)
         }
         buffer_printf(&j, "],\"focused\":%d}", focus_at >= 0 ? focus_at - first + stand_ins : 0);
     }
-    buffer_printf(&j, "],\"active\":%d}\n", active_at);
+    buffer_printf(&j, "],\"active\":%d", active_at);
+    s32 hidden_count = save_hidden(&c, sid, tmp, final, &j);
+    buffer_append_text(&j, "}\n");
     json_free(view);
     char path[1300];
     snprintf(path, sizeof path, "%s/session.json", tmp);
@@ -395,8 +417,13 @@ static s32 save_now_in(const char *name, char *msg, u64 msglen)
     {
         file_remove_dir(old);
     }
-    snprintf(msg, msglen, "saved %s: %d tab%s, %d pane%s%s%s%s%s", name, wi, wi == 1 ? "" : "s", c.pane_count,
-             c.pane_count == 1 ? "" : "s", *c.programs ? " (" : "", c.programs, *c.programs ? ")" : "",
+    char hidden[32] = "";
+    if (hidden_count)
+    {
+        snprintf(hidden, sizeof hidden, " (%d hidden)", hidden_count);
+    }
+    snprintf(msg, msglen, "saved %s: %d tab%s, %d pane%s%s%s%s%s%s", name, wi, wi == 1 ? "" : "s", c.pane_count,
+             c.pane_count == 1 ? "" : "s", hidden, *c.programs ? " (" : "", c.programs, *c.programs ? ")" : "",
              *c.warn ? ". " : "");
     if (*c.warn)
     {

@@ -1,0 +1,61 @@
+// What the rest of rextty uses from hidden.c (the file says what it does).
+#ifndef REXTTY_SESSION_HIDDEN_H
+#define REXTTY_SESSION_HIDDEN_H
+
+// a hidden pane of the session shown: in no tab, its program running
+typedef struct
+{
+    char block_id[96];
+    char label[128]; // Rex's label, the made-up ones too ("shell")
+    char name[128];  // its own name (:panerename), "" while Rex's made-up one
+} HiddenPane;
+
+// a pane, hidden or in any tab, moved into a split beside one that is in a tab (ratio 0: Rex's, half)
+typedef struct
+{
+    const char *block_id, *anchor;
+    bool vertical, after;
+    f64 ratio;
+} HiddenMove;
+
+static void hidden_move(const HiddenMove *move);
+static bool hidden_has(const char *block_id);
+// it is in a tab again
+static void hidden_remove(const char *block_id);
+// its own name, or NULL while it has the one Rex made up
+static const char *hidden_name(const char *block_id);
+// one block of a session.list_blocks reply is a hidden terminal: true, and what is known of it in out
+static bool hidden_from_block(const Json *block, HiddenPane *out);
+// the hidden pane focused last, NULL if there is none
+static const char *hidden_recent(void);
+// ask Rex for the session's hidden panes: waited for (the session was just attached), or before a view (run: app's
+// view_run, an older answer counts no more)
+static void hidden_fetch(void);
+static void hidden_request(void);
+// a block ended: true if it was a hidden pane
+static bool hidden_on_closed(const char *block_id);
+// the most urgent state of the hidden panes' programs (ACT_), and the pane it is
+static s32 hidden_state(const char **block_id);
+// a hidden pane in the focused one's place, which is hidden (Neovim's :buffer); with no pane, in a new tab
+static void hidden_show(const char *block_id);
+// a hidden pane in a split of the focused one
+static void hidden_show_beside(const char *block_id, const char *direction, const char *side);
+// what the closing commands do: the panes leave their tab, hidden; the session's last visible pane or tab ends, and the
+// hidden pane focused last takes its place
+static void hidden_close_pane(const char *block_id);
+static void hidden_close_tab(const char *window_id);
+static void hidden_close_others(void);
+static void hidden_close_layer(const Json *layer);
+// end a pane, visible or hidden (ask: a hidden one with a program running asks first); -1 with an error
+static s32 hidden_delete(const char *session_id, const char *block_id, bool ask);
+// Rex holds a close it can undo: :undo takes it and the panes hidden in their order
+static void hidden_note_close(void);
+// put back what was hidden last; false: a close of Rex's came after it, or nothing was hidden
+static bool hidden_undo(void);
+static void hidden_free(void);
+static s32 command_panedelete(Args *a);
+static s32 command_panerestore(Args *a);
+static s32 command_panenext(Args *a);
+static s32 command_paneprevious(Args *a);
+
+#endif

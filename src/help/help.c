@@ -136,19 +136,13 @@ static s32 help_lookup(const char *topic)
         }
     }
     u64 best_size = 0;
-    for (s32 i = 0; found < 0 && i < help_state.tag_count; i++)
+    bool exact = found >= 0;
+    for (s32 i = 0; !exact && i < help_state.tag_count; i++) // (else the shortest it is a part of)
     {
         const char *name = help_state.tags[i].name;
         if (strcasestr(name, topic) && (!best_size || strlen(name) < best_size))
         {
             best_size = strlen(name);
-            found = i;
-        }
-    }
-    for (s32 i = 0; i < help_state.tag_count && found < 0; i++)
-    {
-        if (strcasestr(help_state.tags[i].name, topic))
-        {
             found = i;
         }
     }
@@ -543,18 +537,6 @@ static u64 help_reader_next(HelpReader *reader)
     return ++reader->generation;
 }
 
-static Pane *help_pane_find(const char *block_id)
-{
-    for (s32 i = 0; i < app.pane_count && *block_id; i++)
-    {
-        if (!strcmp(app.panes[i]->block_id, block_id))
-        {
-            return app.panes[i];
-        }
-    }
-    return NULL;
-}
-
 // a pane of the help or the tutor: not saved with the session (session/save.c)
 static bool help_block_is_unsaved(const char *label)
 {
@@ -597,11 +579,10 @@ static void help_on_replaced(void *context, const Json *payload, const Json *err
     }
     copy_text(replace->reader->block_id, sizeof replace->reader->block_id, ids->child->s);
     copy_text(replace->reader->made_block_id, sizeof replace->reader->made_block_id, ids->child->s);
-    Buffer b = {0}; // (now that the new one holds its place: a float with one pane would go with it)
-    buffer_append_text(&b, "\"block_id\":");
-    json_quote_str(&b, replace->old_block_id);
-    session_call("block.close", (char *)b.p);
-    buffer_free(&b);
+    if (replace->old_block_id[0])
+    { // (now that the new one holds its place: a float with one pane would go with it)
+        session_call_ids("block.close", "block_id", replace->old_block_id, NULL, NULL);
+    }
 }
 
 static void help_on_replace_dropped(void *context)
@@ -636,7 +617,7 @@ static void help_reader_replace(HelpReader *reader, Pane *p, const char *label, 
 // (reader->opening). NULL if there's none.
 static Pane *help_reader_pane(HelpReader *reader, const char *label, const char *path)
 {
-    Pane *p = help_pane_find(reader->block_id);
+    Pane *p = pane_by_id(reader->block_id);
     if (p || reader->opening)
     {
         return p;
@@ -650,7 +631,7 @@ static Pane *help_reader_pane(HelpReader *reader, const char *label, const char 
             const Json *blocks = json_get(l, "blocks");
             for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
             {
-                p = help_pane_find(json_get_str(b, "block_id", ""));
+                p = pane_by_id(json_get_str(b, "block_id", ""));
                 if (p && !strcmp(json_get_str(b, "label", ""), label))
                 {
                     if (strcmp(p->block_id, reader->made_block_id) != 0)
@@ -676,7 +657,7 @@ static Pane *help_reader_pane(HelpReader *reader, const char *label, const char 
 // Shows what is pending (a tag, else a row) once the pane holds all of its text: the reader's mark is there.
 static void help_reader_try_jump(HelpReader *reader)
 {
-    Pane *p = help_pane_find(reader->block_id);
+    Pane *p = pane_by_id(reader->block_id);
     if ((!reader->pending[0] && !reader->place_pending) || !p || !p->term)
     {
         return;
@@ -748,24 +729,6 @@ static const char *help_file(void)
     return help_state.path;
 }
 
-static void help_on_layer(void *context, const Json *payload, const Json *error)
-{
-    help_state.reader.opening = false;
-    const Json *ids = json_get(payload, "block_ids");
-    if (error || !ids || !ids->child || ids->child->type != J_STR)
-    {
-        notify(true, "help: %s", json_get_str(error, "message", "Rex made no pane"));
-        return;
-    }
-    copy_text(help_state.reader.block_id, sizeof help_state.reader.block_id, ids->child->s);
-    copy_text(help_state.reader.made_block_id, sizeof help_state.reader.made_block_id, ids->child->s);
-}
-
-static void help_on_layer_dropped(void *context)
-{
-    help_state.reader.opening = false;
-}
-
 static void help_focus(Pane *p)
 {
     if (strcmp(app.focused, p->block_id))
@@ -835,7 +798,9 @@ static s32 help_show(const char *tag)
     buffer_append_text(&b, ",\"bounds\":[0.1,0.08,0.8,0.84],\"focus\":true,\"layout\":{\"block\":");
     help_reader_command(&b, reader->generation, path, HELP_LABEL);
     buffer_append_text(&b, "}}");
-    rex_call_with(&app.rex, "session.new_layer", (char *)b.p, help_on_layer, help_on_layer_dropped, NULL, 0);
+    HelpReplace made = {.reader = reader}; // (in no other's place)
+    rex_call_with(&app.rex, "session.new_layer", (char *)b.p, help_on_replaced, help_on_replace_dropped, &made,
+                  sizeof made);
     buffer_free(&b);
     return 0;
 }
@@ -904,7 +869,7 @@ static void help_on_focus(void)
     HelpReader *readers[] = {&help_state.reader, tutor_reader()};
     for (s32 i = 0; i < (s32)array_count(readers); i++)
     {
-        Pane *p = help_pane_find(readers[i]->block_id);
+        Pane *p = pane_by_id(readers[i]->block_id);
         if (p && p != focused && normal_state.on && p->gen == normal_state.gen)
         {
             readers[i]->shown = help_reader_place(readers[i], p);
@@ -940,7 +905,7 @@ static s32 help_follow(void)
     {
         r = help_show(url + strlen(HELP_LINK_SCHEME));
     }
-    else if (normal_word_under_cursor(word, sizeof word))
+    else if (normal_word_under_cursor(true, word, sizeof word))
     {
         r = help_word(word);
     }

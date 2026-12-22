@@ -44,6 +44,8 @@
 #include <lua.h>
 #include <lualib.h>
 #include <openssl/err.h>
+#include <openssl/evp.h>
+#include <openssl/sha.h>
 #include <openssl/ssl.h>
 #include <openssl/x509v3.h>
 #include <png.h>
@@ -112,6 +114,7 @@
 #include "session/navigation.h"
 #include "session/targets.h"
 #include "session/pane_commands.h"
+#include "session/hidden.h"
 #include "session/marks.h"
 #include "session/watch.h"
 #include "session/activity.h"

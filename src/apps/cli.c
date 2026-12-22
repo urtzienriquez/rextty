@@ -33,6 +33,12 @@ static s32 cli_connect(Rex *rex, bool start)
     return 0;
 }
 
+static void cli_disconnect(Rex *rex)
+{
+    rex_disconnect(rex);
+    address_close(&rex->address);
+}
+
 static s32 cli_sessions(void)
 {
     Rex rex;
@@ -40,23 +46,20 @@ static s32 cli_sessions(void)
     {
         return 1;
     }
-    Json *r = rex_call_sync(&rex, "session.list", "{}", 5000);
-    if (!r)
+    ArenaTemp scratch = scratch_begin(NULL);
+    SessionInfo *sessions;
+    s32 count = session_list_from(&rex, scratch.arena, &sessions);
+    if (count < 0)
     {
         fprintf(stderr, "rextty: %s\n", error_message());
-        rex_disconnect(&rex);
-        address_close(&rex.address);
-        return 1;
     }
-    const Json *list = json_get(r, "sessions");
-    for (const Json *s = list ? list->child : NULL; s; s = s->next)
+    for (s32 i = 0; i < count; i++)
     {
-        printf("%-20s %s\n", json_get_str(s, "label", "?"), json_get_str(s, "session_id", "?"));
+        printf("%-20s %s\n", sessions[i].label[0] ? sessions[i].label : "?", sessions[i].id);
     }
-    json_free(r);
-    rex_disconnect(&rex);
-    address_close(&rex.address);
-    return 0;
+    scratch_end(scratch);
+    cli_disconnect(&rex);
+    return count < 0;
 }
 
 static s32 cli_sessionclose(const char *name)
@@ -66,24 +69,24 @@ static s32 cli_sessionclose(const char *name)
     {
         return 1;
     }
-    Json *r = rex_call_sync(&rex, "session.list", "{}", 5000);
-    if (!r)
-    { // (not "no session": the list itself failed, and why)
-        fprintf(stderr, "rextty: can't list the sessions: %s\n", error_message());
-        rex_disconnect(&rex);
-        address_close(&rex.address);
-        return 1;
-    }
-    const Json *list = json_get(r, "sessions");
+    ArenaTemp scratch = scratch_begin(NULL);
+    SessionInfo *sessions;
+    s32 count = session_list_from(&rex, scratch.arena, &sessions);
     char id[96] = "";
-    for (const Json *s = list ? list->child : NULL; s; s = s->next)
+    for (s32 i = 0; i < count; i++)
     {
-        if (!strcmp(json_get_str(s, "label", ""), name) || !strcmp(json_get_str(s, "session_id", ""), name))
+        if (!strcmp(sessions[i].label, name) || !strcmp(sessions[i].id, name))
         {
-            snprintf(id, sizeof id, "%s", json_get_str(s, "session_id", ""));
+            copy_text(id, sizeof id, sessions[i].id);
         }
     }
-    json_free(r);
+    scratch_end(scratch);
+    if (count < 0)
+    { // (not "no session": the list itself failed, and why)
+        fprintf(stderr, "rextty: can't list the sessions: %s\n", error_message());
+        cli_disconnect(&rex);
+        return 1;
+    }
     s32 status = 1;
     if (!id[0])
     {
@@ -92,11 +95,9 @@ static s32 cli_sessionclose(const char *name)
     else
     {
         Buffer b = {0};
-        buffer_append_text(&b, "{\"session_id\":");
-        json_quote_str(&b, id);
-        buffer_append_byte(&b, '}');
+        session_payload(&b, id);
         // (a connection may only destroy a session it's attached to)
-        r = rex_call_sync(&rex, "session.attach", (char *)b.p, 10000);
+        Json *r = rex_call_sync(&rex, "session.attach", (char *)b.p, 10000);
         if (r)
         {
             json_free(r);
@@ -113,8 +114,7 @@ static s32 cli_sessionclose(const char *name)
         }
         json_free(r);
     }
-    rex_disconnect(&rex);
-    address_close(&rex.address);
+    cli_disconnect(&rex);
     return status;
 }
 
@@ -145,8 +145,7 @@ static s32 cli_serverstop(bool yes)
     {
         fprintf(stderr, "rextty: %s\n", error_message());
     }
-    rex_disconnect(&rex);
-    address_close(&rex.address);
+    cli_disconnect(&rex);
     return status;
 }
 
@@ -181,8 +180,7 @@ static s32 cli_events(s32 seconds)
         }
         fflush(stdout);
     }
-    rex_disconnect(&rex);
-    address_close(&rex.address);
+    cli_disconnect(&rex);
     return 0;
 }
 

@@ -393,19 +393,9 @@ static void link_box_draw(void)
     const Options *o = &app.opt;
     u32 bg = o->c_bar_bg, border = o->c_border;
     screen_fill(s, x, y, w, h, o->c_message, bg);
-    screen_put(s, x, y, "╭", border, bg);
-    screen_put(s, x + w - 1, y, "╮", border, bg);
-    screen_put(s, x, y + h - 1, "╰", border, bg);
-    screen_put(s, x + w - 1, y + h - 1, "╯", border, bg);
-    for (s32 i = 1; i < w - 1; i++)
-    {
-        screen_put(s, x + i, y, "─", border, bg);
-        screen_put(s, x + i, y + h - 1, "─", border, bg);
-    }
+    screen_frame(s, x, y, w, h, border, bg);
     for (s32 i = 0; i < count; i++)
     {
-        screen_put(s, x, y + 1 + i, "│", border, bg);
-        screen_put(s, x + w - 1, y + 1 + i, "│", border, bg);
         screen_text(s, x + 2, y + 1 + i, text_w, lines[i], o->c_message, bg, 0);
     }
     s->cover_x = x, s->cover_y = y, s->cover_w = w, s->cover_h = h;

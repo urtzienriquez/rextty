@@ -83,6 +83,7 @@ static s32 app_attach(const char *name, s32 depth)
     }
     // open streams with the tickets that came along, then ask for the rest
     app.attaching = true;
+    hidden_fetch();
     view_apply(json_clone(view));
     const Json *tickets = json_get(r, "data_tickets");
     for (const Json *t = tickets ? tickets->child : NULL; t; t = t->next)
@@ -124,6 +125,7 @@ static void app_start_reconnecting(void)
     app.reconnect_at = time_now_ms() + 500;
     rex_disconnect(&app.rex);
     app.view_pending = app.view_again = false;
+    app.view_run++, app.view_change_count = 0;
     app.bar_dirty = true;
     LOG("rex: lost the connection; reconnecting");
 }
@@ -167,6 +169,7 @@ static void app_finish(void)
     pane_input_forget();
     keymap_free();
     activity_free();
+    hidden_free();
     action_free_all();
     picker_close();
     normal_free();
@@ -175,6 +178,7 @@ static void app_finish(void)
     mark_free(); // (after the panes: their marks keep their lines for the next start)
     arena_release(app.arena);
     app.arena = NULL;
+    app.hidden = NULL, app.hidden_count = app.hidden_capacity = 0;
     app.panes = app.kept_panes = NULL, app.divs = NULL, app.titles = NULL, app.activities = NULL;
     app.pane_capacity = app.kept_capacity = app.divider_capacity = app.title_capacity = app.activity_capacity = 0;
     buffer_free(&app.pending_in);

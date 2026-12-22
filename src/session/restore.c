@@ -90,6 +90,31 @@ static void restore_block(const Json *b, const char *dir, Buffer *j)
     buffer_append_text(j, "}}}");
 }
 
+// the hidden panes, in no tab
+static void restore_hidden(const Json *saved, const char *dir, const char *session_id)
+{
+    const Json *hidden = json_get(saved, "hidden");
+    for (const Json *pane = hidden ? hidden->child : NULL; pane; pane = pane->next)
+    {
+        Buffer block = {0}, request = {0};
+        restore_block(json_get(pane, "block"), dir, &block);
+        buffer_append_text(&request, "{\"session_id\":");
+        json_quote_str(&request, session_id);
+        buffer_append_byte(&request, ',');
+        u64 start = strlen("{\"block\":{"); // (a layout's block: session.new_block takes what is in it)
+        buffer_append(&request, block.p + start, block.len - start - 1);
+        Json *reply = rex_call_sync(&app.rex, "session.new_block", (char *)request.p, MAX(saved_time_left(5000), 1));
+        if (!reply)
+        {
+            LOG("restore: a hidden pane: %s", error_message());
+            clear_error(); // (only logged, as a float)
+        }
+        json_free(reply);
+        buffer_free(&request);
+        buffer_free(&block);
+    }
+}
+
 static void restore_layout(const Json *node, const char *dir, Buffer *j, s32 depth)
 {
     const Json *sp = json_get(node, "split");
@@ -236,6 +261,7 @@ static s32 saved_restore_in(const char *name, char *label, u64 labellen, char *s
     }
     const char *sid = json_get_str(r, "session_id", "");
     snprintf(sid_out, sidlen, "%s", sid);
+    restore_hidden(s, dir, sid);
     // floats, then each tab's focused pane (the active tab's last: focusing activates)
     const Json *made = json_get(r, "initial_windows");
     s32 nwin = json_len(tabs), active = (s32)json_get_int(s, "active", nwin - 1, 0, INT32_MAX);
@@ -257,16 +283,8 @@ static s32 saved_restore_in(const char *name, char *label, u64 labellen, char *s
         const Json *fl = json_get(w, "floats");
         for (const Json *f = fl ? fl->child : NULL; f; f = f->next)
         {
-            const Json *bd = json_get(f, "bounds");
-            f64 b[4] = {0.1, 0.1, 0.8, 0.8};
-            if (bd && bd->type == J_ARR && json_len(bd) == 4)
-            {
-                s32 k = 0;
-                for (const Json *x = bd->child; x; x = x->next)
-                {
-                    b[k++] = x->n;
-                }
-            }
+            f64 b[4];
+            float_bounds(f, b);
             Buffer L = {0};
             buffer_append_text(&L, "{\"session_id\":");
             json_quote_str(&L, sid);

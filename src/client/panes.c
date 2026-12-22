@@ -45,6 +45,31 @@ static s32 pane_count_in_tab(void)
     return count;
 }
 
+static void pane_number_new(void)
+{
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        app.last_pane_number = MAX(app.last_pane_number, app.panes[i]->number);
+    }
+    for (;;)
+    { // (one pass a new pane: they come one by one, or all when a session is first shown)
+        Pane *first = NULL;
+        for (s32 i = 0; i < app.pane_count; i++)
+        {
+            Pane *p = app.panes[i];
+            if (!p->number && (!first || strcmp(p->block_id, first->block_id) < 0)) // (Rex's ids grow with time)
+            {
+                first = p;
+            }
+        }
+        if (!first)
+        {
+            return;
+        }
+        first->number = ++app.last_pane_number;
+    }
+}
+
 static Pane *pane_focused(void)
 {
     return app.focused[0] ? pane_by_id(app.focused) : NULL;

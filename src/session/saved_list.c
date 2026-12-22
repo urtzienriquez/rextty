@@ -285,7 +285,7 @@ static void saved_delete_now(const char *name)
     notify(false, "deleted the saved session %s", name);
 }
 
-static void saved_on_confirm_delete(void *context, const char *text)
+static void saved_on_confirm_delete(void *context, s32 index, const char *text, const char *key)
 {
     if (text && (text[0] == 'y' || text[0] == 'Y'))
     {

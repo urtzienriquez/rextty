@@ -63,7 +63,8 @@ have runs nothing and says which they are (`:tab`). Your own commands
                         com.superlogical.terminal.reset`. It completes every
                         action's name, Rex's block methods too.
 :u[ndo]                 Bring back what you closed last (a pane, tab or       *:u* *:undo*
-                        session), its programs still running, within
+                        session), its programs still running: a pane or tab
+                        that was hidden where it was, one that ended within
                         |'undo_seconds'|. <leader>u.
 :historyback            Go back to the pane you were in, in any session.    *:historyback*
                         <leader><.
@@ -116,14 +117,20 @@ Each opens a list in the minibuffer (|minibuffer.txt|): type to filter,
                         restart, or why not (|program-resume|). <leader>fr.
 :themes                 The themes, each shown as you move to it; <Enter>        *:themes*
                         keeps it, <Esc> goes back (|themes.txt|).
-:panes                  Every pane of every session, as Neovim's `:ls`:            *:panes*
-                        its id (|pane-target|), its marks, where it is, its
-                        program and state. Type `claude` or `blocked` and
-                        <Enter> goes there. The marks:
+:panes                  The session's panes, as Neovim's `:ls` its buffers:        *:panes*
+                        number (`:b 3`), marks, name and program, tab, state.
+                        Type `claude` or `blocked` and <Enter> goes there.
+                        <leader>fb.
+                        Another session has its own: `:sessions` first. The
+                        marks:
                           `%`  the focused pane   `#`  the one before it
-                          `a`  shown              `h`  in a tab out of sight
+                          `a`  in a tab           `h`  hidden
                           `R`  its program runs   `F`  it finished
                           `>`  its shell is at its prompt
+                        On a |hidden-panes| row <Enter> shows it in this
+                        pane's place, <C-v> and <C-s> in a split, <C-t> in a
+                        new tab after this one. <C-x> ends the pane.
+                                                  *:ls* *:buffers*
 :ports                  The ports the tab's programs listen on; <Enter>            *:ports*
                         opens `http://localhost:PORT`.
 :floats                 The tab's floating panes: <Enter> brings one back and     *:floats*
@@ -176,7 +183,7 @@ shown before.
                         and `forward`: a place.
 :tabtosession [next|previous|name]  Move the tab to another session;      *:tabtosession*
                         none: choose one. <leader>ts.
-:tabc[lose] [N]         Close this tab and its panes, or tab N; the  *:tabc* *:tabclose*
+:tabc[lose] [N]         Close this tab (its panes hidden), or tab N; *:tabc* *:tabclose*
                         tab on the right comes (on the left from the last),
                         as Neovim's.
 :tabo[nly] [N]          Close every other tab (but tab N).          *:tabo* *:tabonly*
@@ -190,21 +197,24 @@ shown before.
 See |layout.txt|.
 
                                                                  *pane-target*
-A pane is named as Rex's own commands name it (`rex focus`, `rex send -b`), so
-one name works in rextty, in Lua and in a script:
+A session's panes have numbers and names of their own, as a Neovim's buffers:
   `0`             the focused pane (in Lua, nil too)
-  `c7c819`        its id, or the end of it (4 characters or more): |:panes|
-                  shows the last 6, a shell in the pane has the whole id in
-                  `$REX_BLOCK`
+  `3`             its number (`:ls`). It keeps it while you're attached, and no
+                  other pane gets it
+  `#`             the pane focused before this one (Neovim's `:b #`)
   `tests`         its name (|:panerename|)
-This session's panes come first; a name two of them have is an error that
-asks for the id. >
+  `c7c819`        its Rex id, or the end of it (4 characters or more)
+A name two of them have is an error that asks for the number. A script names a
+pane by its name or its Rex id (`rex focus`, `rex send -b`), which a shell in it
+has in `$REX_BLOCK`; the whole id works from any session. >
     :panerename tests
     :pane tests
     rextty.pane.send("make<CR>", { pane = "tests", keys = true })
     rex send --submit -b tests make
 <
-:pane {target}          Go to the pane, in any session (as Neovim's `:buffer`).      *:pane*
+:pane {target}          Go to the pane. A hidden one comes in                  *:pane* *:b*
+:b[uffer] {target}      this one's place, which is hidden (|hidden-panes|).
+                        `:b #`: the pane before this one.
 :panesplit [{dir}|auto] [{program}]                                      *:panesplit*
                         Split the pane: a new shell to the {dir} (`right`
                         when none), in the same directory. `auto` splits
@@ -224,6 +234,10 @@ asks for the id. >
 :panetotab [new]        Move the pane to another tab: choose one. `new`: to a  *:panetotab*
                         new tab after this one, as Neovim's <C-w>T.
                         <leader>pt.
+:panetosession [next|previous|name]                              *:panetosession*
+                        Move the pane to another session, its program still
+                        running: it has a tab of its own there. You stay
+                        here. None: choose one. <leader>ps.
 :panezoom               Zoom the pane to fill the tab; again: back. <C-w>z.    *:panezoom*
 :panerename [name]      Name the pane: on its float, its tab and the         *:panerename*
                         lists. Empty: its own name again.
@@ -249,8 +263,23 @@ asks for the id. >
 :panereset [{pane}]     Reset the pane's terminal: modes and colours as at      *:panereset*
                         the start, the screen cleared; the program keeps
                         running. For a terminal left in a strange state.
-:paneclose              Close the pane. <C-w>q.                                *:paneclose*
-:paneonly               Close every other pane in the tab. <C-w>o.              *:paneonly*
+:paneclose              Close the pane: it is hidden, its program running     *:paneclose* *:clo*
+:clo[se]                (|hidden-panes|). <C-w>q.
+:paneonly               Close every other pane in the tab: hidden too.       *:paneonly* *:on*
+:on[ly]                 <C-w>o.
+:panedelete[!] [{pane}] End the pane and its program, in a tab or hidden   *:panedelete* *:bd*
+:bd[elete][!] [{pane}]  ({pane}: a |pane-target|; none: this one). `:undo`
+                        brings back one that was in a tab. A hidden one is
+                        gone for good, so rextty asks first while a program
+                        runs in it (`!`: it doesn't).
+:panerestore [{dir}] [{pane}]                              *:panerestore* *:sb*
+:sb[uffer] [{dir}] [{pane}]
+                        Bring a hidden pane back in a split, to the right or
+                        the {dir}. None named: the one focused last.
+:panenext               The next hidden pane, in this one's place. Going     *:panenext* *:bn*
+:bn[ext]                on shows each in turn.
+:paneprevious           The one before.                                  *:paneprevious* *:bp*
+:bp[revious]
 
 ==============================================================================
 6. Floats                                                    *commands-floats*
@@ -264,7 +293,7 @@ See |float|.
                         bottom edge (`up`, `down`) N cells.
 :floatraise             Bring the float in front of the others.              *:floatraise*
 :floatlower             Put the float behind the others.                     *:floatlower*
-:floatclose             Close the float and every pane in it.                *:floatclose*
+:floatclose             Close the float: its panes are hidden.               *:floatclose*
 :floatminimize [all]    Minimize the focused float; `all`: every float of   *:floatminimize*
                         the tab. With no float focused: bring them all back.
 :floats                 The tab's floats (|:floats|).

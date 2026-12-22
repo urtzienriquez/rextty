@@ -3,8 +3,6 @@
 #include "../src/rextty.c"
 #include "frontend_none.c"
 
-static s32 failures;
-
 static void expect(bool ok, const char *what)
 {
     if (!ok)

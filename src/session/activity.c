@@ -88,32 +88,17 @@ static bool activity_any_muted(void)
 static const char *activity_window_in(const Json *view, const char *block_id, s32 *position)
 {
     const Json *tabs = json_get(view, "windows");
-    s32 tab_position = 0;
-    for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
+    const Json *tab = tabs ? tabs->child : NULL;
+    s32 tab_position = 1;
+    for (; tab && !view_tab_has_block(tab, block_id); tab = tab->next)
     {
         tab_position++;
-        const Json *layers = json_get(w, "layers");
-        for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
-        {
-            const Json *blocks = json_get(l, "blocks");
-            for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
-            {
-                if (!strcmp(json_get_str(b, "block_id", ""), block_id))
-                {
-                    if (position)
-                    {
-                        *position = tab_position;
-                    }
-                    return json_get_str(w, "window_id", "");
-                }
-            }
-        }
     }
     if (position)
     {
-        *position = 0;
+        *position = tab ? tab_position : 0;
     }
-    return "";
+    return json_get_str(tab, "window_id", "");
 }
 
 static Activity *activity_find(const char *block_id, bool make);
@@ -141,9 +126,7 @@ static bool activity_is_muted(const char *block_id)
         else
         {
             Buffer request = {0};
-            buffer_append_text(&request, "{\"session_id\":");
-            json_quote_str(&request, a->session_id);
-            buffer_append_byte(&request, '}');
+            session_payload(&request, a->session_id);
             Json *view = rex_call_sync(&app.rex, "session.view", (char *)request.p, 1000);
             buffer_free(&request);
             clear_error(); // (no view: not muted, as before)
@@ -781,8 +764,8 @@ static void activity_forget_closed(const Json *view)
         {
             app.activities[k++] = *a;
         }
-        else if (view_has_block(view, a->block_id))
-        {
+        else if (view_has_block(view, a->block_id) || hidden_has(a->block_id) || strcmp(session_id, app.session_id))
+        { // (one of another session that its view hasn't may be hidden: activity_forget_pane, when it ends)
             a->window_id[0] = 0;
             activity_window_in(view, a->block_id, &a->tab_position);
             copy_text(a->session_label, sizeof a->session_label, json_get_str(view, "label", ""));
@@ -810,6 +793,18 @@ static void activity_forget_closed(const Json *view)
         }
     }
     app.tab_mark_count = k;
+}
+
+static void activity_forget_pane(const char *block_id)
+{
+    const Activity *a = activity_find(block_id, false);
+    if (a)
+    {
+        s32 i = (s32)(a - app.activities);
+        memmove(&app.activities[i], &app.activities[i + 1], sizeof *a * (u64)(app.activity_count - i - 1));
+        app.activity_count--;
+        activity_marks_changed();
+    }
 }
 
 static s32 activity_shown_state(const Activity *a)
@@ -882,26 +877,15 @@ static s32 activity_urgency(s32 state)
 static s32 activity_tab_state(const char *window_id)
 {
     s32 state = ACT_IDLE;
-    const Json *tabs = json_get(app.view, "windows");
-    for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
+    const Json *layers = json_get(view_tab_json(window_id), "layers");
+    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
     {
-        if (strcmp(json_get_str(w, "window_id", ""), window_id) != 0)
+        const Json *blocks = json_get(l, "blocks");
+        for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
         {
-            continue;
-        }
-        const Json *layers = json_get(w, "layers");
-        for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
-        {
-            const Json *blocks = json_get(l, "blocks");
-            for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
-            {
-                const Activity *a = activity_get(json_get_str(b, "block_id", ""));
-                s32 shown = a ? activity_shown_state(a) : ACT_IDLE;
-                if (activity_urgency(shown) > activity_urgency(state))
-                {
-                    state = shown;
-                }
-            }
+            const Activity *a = activity_get(json_get_str(b, "block_id", ""));
+            s32 shown = a ? activity_shown_state(a) : ACT_IDLE;
+            state = activity_urgency(shown) > activity_urgency(state) ? shown : state;
         }
     }
     return state;
@@ -1114,7 +1098,7 @@ static void activity_fetch(void)
 {
     ArenaTemp scratch = scratch_begin(NULL);
     PaneInfo *panes;
-    s32 count = target_pane_list(scratch.arena, true, &panes);
+    s32 count = target_pane_list(scratch.arena, NULL, &panes);
     clear_error(); // (no list: the marks come as the programs report)
     for (s32 i = 0; i < count; i++)
     {
@@ -1155,9 +1139,7 @@ static void activity_session_changed(const char *session_id)
         return;
     }
     Buffer request = {0};
-    buffer_append_text(&request, "{\"session_id\":");
-    json_quote_str(&request, session_id);
-    buffer_append_byte(&request, '}');
+    session_payload(&request, session_id);
     rex_call(&app.rex, "session.view", (char *)request.p, activity_on_session_view, NULL);
     buffer_free(&request);
 }
@@ -1179,7 +1161,7 @@ static void activity_free(void)
 }
 
 // the activity picker: terminals that are doing something, most urgent first
-static void activity_on_pick(void *context, s32 idx, const char *query)
+static void activity_on_pick(void *context, s32 idx, const char *query, const char *key)
 {
     if (idx >= 0 && idx < choice.count)
     {

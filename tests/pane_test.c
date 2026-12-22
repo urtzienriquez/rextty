@@ -3,8 +3,6 @@
 #include "../src/rextty.c"
 #include "frontend_none.c"
 
-static s32 failures;
-
 // the stream cut once at every byte: the record is applied once, and the text around it is all the terminal gets
 static void expect_stream(const char *what, const char *stream, const char *text_before, u64 text_len, s32 exit_code)
 {

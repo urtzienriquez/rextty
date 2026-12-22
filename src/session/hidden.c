@@ -1,0 +1,800 @@
+// Hidden panes, Neovim's hidden buffers: closing a pane takes it out of its tab and leaves its program running (Rex
+// calls the block detached), until :panedelete or its own end. Rex's view doesn't have them: session.list_blocks does.
+// Their terminals stay up to date as another tab's do (view_relayout), so that showing one is as quick as a tab.
+//
+// A hidden pane goes in another's place in three steps (there is no swap with one in no tab): moved beside it, the
+// focus, and the other out. The split made for it goes again with the other, so it has exactly the other's place.
+
+static HiddenPane *hidden_find(const char *block_id)
+{
+    for (s32 i = 0; i < app.hidden_count; i++)
+    {
+        if (!strcmp(app.hidden[i].block_id, block_id))
+        {
+            return &app.hidden[i];
+        }
+    }
+    return NULL;
+}
+
+static bool hidden_has(const char *block_id)
+{
+    return hidden_find(block_id) != NULL;
+}
+
+static const char *hidden_name(const char *block_id)
+{
+    const HiddenPane *hidden = hidden_find(block_id);
+    return hidden && *hidden->name ? hidden->name : NULL;
+}
+
+static bool hidden_from_block(const Json *block, HiddenPane *out)
+{
+    const char *block_id = json_get_str(block, "block_id", "");
+    if (!strcmp(json_get_str(block, "placement", "placed"), "placed") || !*block_id ||
+        strcmp(json_get_str(block, "creator_name", TERMINAL_CREATOR), TERMINAL_CREATOR) != 0 ||
+        !strcmp(block_id, app.own_block_id))
+    { // (rex cp has blocks in no tab too, which are no terminals)
+        return false;
+    }
+    *out = (HiddenPane){0};
+    copy_text(out->block_id, sizeof out->block_id, block_id);
+    copy_text(out->label, sizeof out->label, json_get_str(block, "label", ""));
+    const char *name = view_label_of(block);
+    copy_text(out->name, sizeof out->name, name ? name : "");
+    return true;
+}
+
+static void hidden_set(const Json *reply)
+{
+    app.hidden_count = 0;
+    const Json *blocks = json_get(reply, "blocks");
+    for (const Json *block = blocks ? blocks->child : NULL; block; block = block->next)
+    {
+        HiddenPane hidden;
+        if (hidden_from_block(block, &hidden))
+        {
+            *arena_array_push(app_arena(), app.hidden, app.hidden_count, app.hidden_capacity) = hidden;
+        }
+    }
+    app.bar_dirty = true;
+}
+
+// known here at once; Rex's list says the same once it has done it
+static void hidden_add(const char *block_id)
+{
+    if (hidden_has(block_id))
+    {
+        return;
+    }
+    HiddenPane hidden = {0};
+    const char *name = view_block_label(block_id);
+    copy_text(hidden.block_id, sizeof hidden.block_id, block_id);
+    copy_text(hidden.name, sizeof hidden.name, name ? name : "");
+    copy_text(hidden.label, sizeof hidden.label, name ? name : "shell");
+    *arena_array_push(app_arena(), app.hidden, app.hidden_count, app.hidden_capacity) = hidden;
+    app.bar_dirty = true;
+}
+
+static void hidden_remove(const char *block_id)
+{
+    HiddenPane *hidden = hidden_find(block_id);
+    if (hidden)
+    {
+        s32 i = (s32)(hidden - app.hidden);
+        memmove(hidden, hidden + 1, sizeof *hidden * (u64)(app.hidden_count - i - 1));
+        app.hidden_count--;
+        app.bar_dirty = true;
+    }
+}
+
+static const char *hidden_recent(void)
+{
+    const char *recent = NULL;
+    u64 order = 0;
+    for (s32 i = 0; i < app.hidden_count; i++)
+    {
+        const Pane *p = pane_by_id(app.hidden[i].block_id);
+        if (!recent || (p && p->focus_order >= order))
+        {
+            recent = app.hidden[i].block_id, order = p ? p->focus_order : 0;
+        }
+    }
+    return recent;
+}
+
+static void hidden_fetch(void)
+{
+    Buffer b = {0};
+    session_payload(&b, app.session_id);
+    Json *reply = rex_call_sync(&app.rex, "session.list_blocks", (char *)b.p, 5000);
+    buffer_free(&b);
+    if (!reply)
+    {
+        LOG("hidden panes: %s", error_message());
+        clear_error(); // (none known: the next view asks again)
+    }
+    hidden_set(reply);
+    json_free(reply);
+}
+
+static void hidden_on_list(void *context, const Json *payload, const Json *error)
+{
+    if (*(u32 *)context == app.view_run && !error)
+    {
+        hidden_set(payload);
+    }
+}
+
+static void hidden_request(void)
+{
+    Buffer b = {0};
+    session_payload(&b, app.session_id);
+    rex_call_with(&app.rex, "session.list_blocks", (char *)b.p, hidden_on_list, NULL, &app.view_run,
+                  sizeof app.view_run);
+    buffer_free(&b);
+}
+
+static bool hidden_on_closed(const char *block_id)
+{
+    if (!hidden_has(block_id))
+    {
+        return false;
+    }
+    hidden_remove(block_id);
+    AutocmdArgs args = {0};
+    copy_text(args.pane, sizeof args.pane, block_id);
+    config_emit_later("pane_closed", &args);
+    view_relayout(); // (its terminal goes)
+    return true;
+}
+
+static s32 hidden_state(const char **block_id)
+{
+    s32 state = ACT_IDLE;
+    for (s32 i = 0; i < app.hidden_count; i++)
+    {
+        const Activity *a = activity_get(app.hidden[i].block_id);
+        s32 shown = a ? activity_shown_state(a) : ACT_IDLE;
+        if (activity_urgency(shown) > activity_urgency(state))
+        {
+            state = shown, *block_id = app.hidden[i].block_id;
+        }
+    }
+    return state;
+}
+
+// ---------------------------------------------------------------------------
+// what :undo puts back
+
+typedef struct
+{
+    Json *tab;           // the tab as it was before its panes were hidden; NULL: a close that Rex can undo
+    char session_id[96]; // (the tab's)
+    char next_tab[96];   // the tab after it ("": it was the last)
+    f64 closed_at;       // (Rex's: it holds it for undo_seconds)
+} HiddenUndo;
+
+static HiddenUndo hidden_undos[32]; // the oldest first
+static s32 hidden_undo_count;
+
+static void hidden_undo_drop(s32 i)
+{
+    json_free(hidden_undos[i].tab);
+    hidden_undo_count--;
+    memmove(&hidden_undos[i], &hidden_undos[i + 1], sizeof hidden_undos[0] * (u64)(hidden_undo_count - i));
+}
+
+static HiddenUndo *hidden_undo_push(void)
+{
+    if (hidden_undo_count == (s32)array_count(hidden_undos))
+    {
+        hidden_undo_drop(0);
+    }
+    HiddenUndo *undo = &hidden_undos[hidden_undo_count++];
+    *undo = (HiddenUndo){.closed_at = time_now_ms()};
+    return undo;
+}
+
+static void hidden_note_close(void)
+{
+    if (app.opt.undo_seconds > 0)
+    {
+        hidden_undo_push();
+    }
+}
+
+static void hidden_note_tab(const Json *tab)
+{
+    if (!tab)
+    {
+        return;
+    }
+    HiddenUndo *undo = hidden_undo_push();
+    undo->tab = json_clone(tab);
+    copy_text(undo->session_id, sizeof undo->session_id, app.session_id);
+    copy_text(undo->next_tab, sizeof undo->next_tab, tab->next ? json_get_str(tab->next, "window_id", "") : "");
+}
+
+typedef struct
+{
+    Arena *arena;
+    const char **placed; // the panes in the tab, as far as the moves have come
+    s32 placed_count, placed_capacity;
+    HiddenMove *moves;
+    s32 move_count, move_capacity;
+} HiddenPlan;
+
+static bool hidden_plan_has(const HiddenPlan *plan, const char *block_id)
+{
+    for (s32 i = 0; i < plan->placed_count; i++)
+    {
+        if (!strcmp(plan->placed[i], block_id))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void hidden_plan_place(HiddenPlan *plan, const char *block_id)
+{
+    *arena_array_push(plan->arena, plan->placed, plan->placed_count, plan->placed_capacity) = block_id;
+}
+
+// a pane of a part of the layout: one in the tab, or (hidden) one still to come; NULL if it has none
+static const char *hidden_pane_in(const HiddenPlan *plan, const Json *node, bool hidden, bool last_first, s32 depth)
+{
+    if (!node || depth > 64)
+    {
+        return NULL;
+    }
+    const char *id = json_get_str(node, "block_id", NULL);
+    if (id)
+    {
+        bool placed = hidden_plan_has(plan, id);
+        return (hidden ? !placed && hidden_has(id) : placed) ? id : NULL;
+    }
+    const Json *split = json_get(node, "split");
+    const char *first =
+        hidden_pane_in(plan, json_get(split, last_first ? "after" : "before"), hidden, last_first, depth + 1);
+    return first
+               ? first
+               : hidden_pane_in(plan, json_get(split, last_first ? "before" : "after"), hidden, last_first, depth + 1);
+}
+
+// The moves that make a layout again, from the outside in: while a split's other side has one pane only, that pane has
+// all of the split's place, so a move beside it makes the split as it was. The panes that ended meanwhile are left out.
+static void hidden_plan_layout(HiddenPlan *plan, const Json *node, s32 depth)
+{
+    const Json *split = json_get(node, "split");
+    if (!split || depth > 64)
+    {
+        return;
+    }
+    const Json *before = json_get(split, "before"), *after = json_get(split, "after");
+    const char *in_before = hidden_pane_in(plan, before, false, true, 0); // (the ones nearest the split's border)
+    const char *in_after = hidden_pane_in(plan, after, false, false, 0);
+    if (!in_before != !in_after)
+    {
+        const char *comes = hidden_pane_in(plan, in_before ? after : before, true, false, 0);
+        if (comes)
+        {
+            *arena_array_push(plan->arena, plan->moves, plan->move_count, plan->move_capacity) = (HiddenMove){
+                comes, in_before ? in_before : in_after, !strcmp(json_get_str(split, "direction", ""), "vertical"),
+                in_before != NULL, json_get_num(split, "ratio", 0.5)};
+            hidden_plan_place(plan, comes);
+        }
+    }
+    hidden_plan_layout(plan, before, depth + 1);
+    hidden_plan_layout(plan, after, depth + 1);
+}
+
+static void hidden_move(const HiddenMove *move)
+{
+    Buffer b = {0};
+    buffer_append_text(&b, "\"block_id\":");
+    json_quote_str(&b, move->block_id);
+    json_kv(&b, "anchor_block_id", move->anchor);
+    buffer_printf(&b, ",\"direction\":\"%s\",\"side\":\"%s\"", move->vertical ? "vertical" : "horizontal",
+                  move->after ? "after" : "before");
+    if (move->ratio > 0 && move->ratio < 1)
+    {
+        buffer_printf(&b, ",\"ratio\":%.6f", move->ratio);
+    }
+    session_call("session.move_block", (char *)b.p);
+    buffer_free(&b);
+}
+
+static void hidden_run_moves(HiddenPlan *plan)
+{
+    for (s32 i = 0; i < plan->move_count; i++)
+    {
+        hidden_move(&plan->moves[i]);
+        hidden_remove(plan->moves[i].block_id);
+    }
+    plan->move_count = 0;
+}
+
+// the panes that are hidden go back in the tab as it was; plan has those in it now, one at least
+static void hidden_place_tab(HiddenPlan *plan, const Json *tab)
+{
+    const Json *layers = json_get(tab, "layers");
+    const char *focused = json_get_str(tab, "focused_block_id", "");
+    bool focus = hidden_has(focused);
+    const char *tiled = plan->placed[0];
+    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+    {
+        const Json *layout = json_get(l, "layout");
+        bool floating = strcmp(json_get_str(l, "kind", ""), "tiled") != 0;
+        if (!hidden_pane_in(plan, layout, false, false, 0))
+        { // (nothing of this layer is here: its first pane beside another, then out of the layout as a float)
+            const char *first = hidden_pane_in(plan, layout, true, false, 0);
+            if (!first)
+            {
+                continue;
+            }
+            hidden_move(&(HiddenMove){first, tiled, false, true, 0.5});
+            hidden_remove(first);
+            hidden_plan_place(plan, first);
+            if (floating)
+            {
+                Buffer b = {0};
+                buffer_append_text(&b, "\"block_id\":");
+                json_quote_str(&b, first);
+                buffer_append_text(&b, ",\"bounds\":");
+                const Json *bounds = json_get(l, "bounds");
+                bounds ? json_write(&b, bounds) : buffer_append_text(&b, "[0.1,0.1,0.8,0.8]");
+                session_call("session.float_block", (char *)b.p);
+                buffer_free(&b);
+            }
+        }
+        hidden_plan_layout(plan, layout, 0);
+        hidden_run_moves(plan);
+        if (!floating)
+        {
+            const char *in_layout = hidden_pane_in(plan, layout, false, false, 0);
+            tiled = in_layout ? in_layout : tiled;
+        }
+    }
+    if (focus)
+    {
+        pane_focus_block(focused);
+    }
+}
+
+static HiddenUndo hidden_coming_back; // a tab made again, while Rex makes the tab for it
+
+// its first pane has a tab: the others
+static void hidden_on_tab_back(const char *window_id, const char *block_id)
+{
+    const Json *tab = hidden_coming_back.tab;
+    if (!tab)
+    {
+        return;
+    }
+    if (!strcmp(hidden_coming_back.session_id, app.session_id))
+    {
+        view_change_begin();
+        const char *label = json_get_str(tab, "label", "");
+        if (*label && strncmp(label, "Window ", 7) != 0)
+        {
+            session_call_ids("session.set_window_label", "window_id", window_id, "label", label);
+        }
+        ArenaTemp scratch = scratch_begin(NULL);
+        HiddenPlan plan = {.arena = scratch.arena};
+        hidden_plan_place(&plan, block_id);
+        hidden_place_tab(&plan, tab);
+        scratch_end(scratch);
+        view_change_end();
+    }
+    json_free(hidden_coming_back.tab);
+    hidden_coming_back.tab = NULL;
+}
+
+// false: nothing of it is hidden any more
+static bool hidden_undo_tab(HiddenUndo *undo)
+{
+    const Json *layers = json_get(undo->tab, "layers");
+    const Json *now = view_tab_json(json_get_str(undo->tab, "window_id", ""));
+    ArenaTemp scratch = scratch_begin(NULL);
+    HiddenPlan plan = {.arena = scratch.arena};
+    const char *first = NULL; // (of the layout, if it has one: the tiled layer comes first)
+    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+    {
+        const char *in_layer = hidden_pane_in(&plan, json_get(l, "layout"), true, false, 0);
+        first = first ? first : in_layer;
+        const Json *blocks = json_get(l, "blocks");
+        for (const Json *b = now && blocks ? blocks->child : NULL; b; b = b->next)
+        {
+            const char *block_id = json_get_str(b, "block_id", "");
+            if (view_tab_has_block(now, block_id))
+            {
+                hidden_plan_place(&plan, block_id);
+            }
+        }
+    }
+    if (first && plan.placed_count)
+    {
+        view_change_begin();
+        hidden_place_tab(&plan, undo->tab);
+        view_change_end();
+    }
+    else if (first)
+    { // (the tab went with its last pane, or holds none of its panes)
+        json_free(hidden_coming_back.tab);
+        hidden_coming_back = *undo;
+        undo->tab = NULL;
+        bool next_is_here = view_tab_json(hidden_coming_back.next_tab) != NULL;
+        pane_to_new_tab(first, next_is_here ? hidden_coming_back.next_tab : "", hidden_on_tab_back);
+    }
+    scratch_end(scratch);
+    return first != NULL;
+}
+
+static bool hidden_undo(void)
+{
+    for (s32 i = hidden_undo_count - 1; i >= 0; i--)
+    {
+        HiddenUndo *undo = &hidden_undos[i];
+        if (!undo->tab)
+        {
+            bool held = time_now_ms() - undo->closed_at < app.opt.undo_seconds * 1000.0;
+            hidden_undo_drop(i);
+            if (held)
+            {
+                return false;
+            }
+        }
+        else if (!strcmp(undo->session_id, app.session_id))
+        {
+            bool back = hidden_undo_tab(undo);
+            hidden_undo_drop(i);
+            if (back)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static void hidden_free(void)
+{
+    while (hidden_undo_count)
+    {
+        hidden_undo_drop(0);
+    }
+    json_free(hidden_coming_back.tab);
+    hidden_coming_back.tab = NULL;
+}
+
+// ---------------------------------------------------------------------------
+// hiding and showing
+
+// the panes in every tab of the session
+static s32 hidden_count_visible(void)
+{
+    s32 count = 0;
+    const Json *tabs = json_get(app.view, "windows");
+    for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
+    {
+        const Json *layers = json_get(w, "layers");
+        for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+        {
+            count += json_len(json_get(l, "blocks"));
+        }
+    }
+    return count;
+}
+
+// a pane out of its tab; the help's and the tutor's end (they are opened again as easily, and would fill the lists)
+static void hidden_take_out(const char *block_id)
+{
+    const char *name = view_block_label(block_id);
+    if (!app.opt.pane_hidden || (name && help_block_is_unsaved(name)))
+    {
+        command_close_block(block_id);
+        return;
+    }
+    hidden_add(block_id);
+    session_call_ids("session.detach_block", "block_id", block_id, NULL, NULL);
+}
+
+// a hidden pane in the place of one in a tab, which is hidden, or ends
+static void hidden_show_at(const char *hidden_id, const char *at_id, bool end)
+{
+    char block_id[96], place[96]; // (copies: the ids may be in the lists that change here)
+    copy_text(block_id, sizeof block_id, hidden_id);
+    copy_text(place, sizeof place, at_id);
+    bool zoomed = !strcmp(place, app.focused) && app.zoomed;
+    view_change_begin();
+    hidden_move(&(HiddenMove){block_id, place, false, true, 0.5});
+    hidden_remove(block_id);
+    Buffer b = {0};
+    buffer_append_text(&b, "\"block_id\":");
+    json_quote_str(&b, block_id);
+    session_call("session.focus_block", (char *)b.p);
+    end ? command_close_block(place) : hidden_take_out(place);
+    if (zoomed)
+    { // (a zoom belongs to its pane in Rex: the place stays zoomed)
+        buffer_append_text(&b, ",\"zoom\":true");
+        session_call("session.zoom_block", (char *)b.p);
+    }
+    buffer_free(&b);
+    view_change_end();
+}
+
+static void hidden_show(const char *block_id)
+{
+    if (app.focused[0])
+    {
+        hidden_show_at(block_id, app.focused, false);
+    }
+    else
+    {
+        pane_to_new_tab(block_id, "", NULL);
+    }
+}
+
+static void hidden_show_beside(const char *hidden_id, const char *direction, const char *side)
+{
+    if (!app.focused[0])
+    {
+        hidden_show(hidden_id);
+        return;
+    }
+    char block_id[96];
+    copy_text(block_id, sizeof block_id, hidden_id);
+    view_change_begin();
+    hidden_move(&(HiddenMove){block_id, app.focused, !strcmp(direction, "vertical"), !strcmp(side, "after"), 0.5});
+    hidden_remove(block_id);
+    session_call_ids("session.focus_block", "block_id", block_id, NULL, NULL);
+    view_change_end();
+}
+
+static const Json *hidden_tab_of(const char *block_id)
+{
+    const Json *tabs = json_get(app.view, "windows");
+    const Json *tab = tabs ? tabs->child : NULL;
+    while (tab && !view_tab_has_block(tab, block_id))
+    {
+        tab = tab->next;
+    }
+    return tab;
+}
+
+// the pane really ends; the session's last visible one leaves its place to a hidden one
+static void hidden_end_visible(const char *block_id)
+{
+    const char *recent = hidden_count_visible() == 1 ? hidden_recent() : NULL;
+    recent ? hidden_show_at(recent, block_id, true) : command_close_block(block_id);
+}
+
+static void hidden_close_pane(const char *block_id)
+{
+    if (!app.opt.pane_hidden || hidden_count_visible() < 2)
+    {
+        hidden_end_visible(block_id);
+        return;
+    }
+    view_change_begin();
+    hidden_note_tab(hidden_tab_of(block_id));
+    hidden_take_out(block_id);
+    view_change_end();
+}
+
+static void hidden_close_others(void)
+{
+    if (app.opt.pane_hidden && pane_count_in_tab() > 1)
+    {
+        hidden_note_tab(hidden_tab_of(app.focused));
+    }
+    view_change_begin();
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        if (strcmp(app.panes[i]->block_id, app.focused) != 0 && !app.panes[i]->in_other_tab)
+        {
+            hidden_take_out(app.panes[i]->block_id);
+        }
+    }
+    view_change_end();
+}
+
+static void hidden_close_layer(const Json *layer)
+{
+    const Json *blocks = json_get(layer, "blocks");
+    hidden_note_tab(blocks && blocks->child ? hidden_tab_of(json_get_str(blocks->child, "block_id", "")) : NULL);
+    view_change_begin();
+    for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+    {
+        hidden_take_out(json_get_str(b, "block_id", ""));
+    }
+    view_change_end();
+}
+
+static char hidden_last_tab[96]; // the session's only tab, which ends once a hidden pane has another
+
+static void hidden_on_last_tab(const char *window_id, const char *block_id)
+{
+    if (view_tab_json(hidden_last_tab))
+    {
+        command_close_tab(hidden_last_tab);
+    }
+}
+
+static void hidden_close_tab(const char *window_id)
+{
+    if (app.tab_count < 2 && hidden_recent())
+    {
+        copy_text(hidden_last_tab, sizeof hidden_last_tab, window_id);
+        pane_to_new_tab(hidden_recent(), "", hidden_on_last_tab);
+        return;
+    }
+    if (!app.opt.pane_hidden || app.tab_count < 2)
+    {
+        command_close_tab(window_id);
+        return;
+    }
+    const Json *tab = view_tab_json(window_id), *layers = json_get(tab, "layers");
+    hidden_note_tab(tab);
+    view_change_begin();
+    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+    {
+        const Json *blocks = json_get(l, "blocks");
+        for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+        {
+            hidden_take_out(json_get_str(b, "block_id", ""));
+        }
+    }
+    view_change_end();
+}
+
+// ---------------------------------------------------------------------------
+// :panedelete, :panerestore, :panenext, :paneprevious
+
+typedef struct
+{
+    char session_id[96], block_id[96];
+} HiddenDelete;
+
+static s32 hidden_delete_now(const char *session_id, const char *block_id)
+{
+    Buffer b = {0};
+    buffer_append_text(&b, "{\"session_id\":");
+    json_quote_str(&b, session_id);
+    json_kv(&b, "block_id", block_id);
+    buffer_append_byte(&b, '}');
+    Json *reply = rex_call_sync(&app.rex, "block.close", (char *)b.p, 5000);
+    buffer_free(&b);
+    if (!reply)
+    {
+        return -1;
+    }
+    json_free(reply);
+    return 0; // (block_closed says the rest: hidden_on_closed)
+}
+
+static void hidden_on_confirm_delete(void *context, s32 index, const char *text, const char *key)
+{
+    const HiddenDelete *pane = context;
+    if (text && (text[0] == 'y' || text[0] == 'Y') && hidden_delete_now(pane->session_id, pane->block_id))
+    {
+        notify_failure("panedelete");
+    }
+}
+
+static s32 hidden_delete(const char *session_id, const char *block_id, bool ask)
+{
+    bool here = !strcmp(session_id, app.session_id);
+    if (here && !hidden_has(block_id))
+    {
+        hidden_end_visible(block_id); // (:undo brings it back)
+        return 0;
+    }
+    const Pane *p = pane_by_id(block_id);
+    if (!ask || !app.opt.confirm_kill || (p && (p->at_prompt || p->exited)))
+    {
+        return hidden_delete_now(session_id, block_id);
+    }
+    HiddenDelete pane = {0};
+    copy_text(pane.session_id, sizeof pane.session_id, session_id);
+    copy_text(pane.block_id, sizeof pane.block_id, block_id);
+    char title[160], question[256];
+    snprintf(question, sizeof question, "end %.150s, for good? (y/n) ", title_of_block(block_id, title, sizeof title));
+    prompt_open(question, NULL, true, hidden_on_confirm_delete, &pane, sizeof pane);
+    return 0;
+}
+
+// :panedelete[!] [PANE], Neovim's :bdelete
+static s32 command_panedelete(Args *a)
+{
+    PaneInfo info;
+    if (target_pane(a->rest, &info))
+    {
+        return -1;
+    }
+    return hidden_delete(info.session_id, info.block_id, !a->bang);
+}
+
+// :panerestore [DIR] [PANE], Neovim's :sbuffer: a hidden pane in a split (no name: the one focused last)
+static s32 command_panerestore(Args *a)
+{
+    const char *direction, *side;
+    bool has_direction = command_arg(a, 1) && !command_split_side(command_arg(a, 1), &direction, &side);
+    if (!has_direction)
+    {
+        command_split_side("right", &direction, &side);
+    }
+    const char *target = has_direction ? command_text_after(a, 1) : a->rest;
+    if (!target || !*target)
+    {
+        const char *recent = hidden_recent();
+        if (!recent)
+        {
+            fail("no hidden pane");
+            return -1;
+        }
+        hidden_show_beside(recent, direction, side);
+        return 0;
+    }
+    PaneInfo info;
+    if (target_pane(target, &info))
+    {
+        return -1;
+    }
+    if (!info.hidden)
+    {
+        fail("%s is in a tab: :pane goes to it", target);
+        return -1;
+    }
+    if (strcmp(info.session_id, app.session_id) != 0)
+    {
+        fail("%s is in session %s", target, info.session_name);
+        return -1;
+    }
+    hidden_show_beside(info.block_id, direction, side);
+    return 0;
+}
+
+// The hidden pane after the focused one (before it), in the order they were made, round the ends: the focused one is
+// hidden among them in turn, so going on shows each.
+static const char *hidden_step(const char *from, s32 step)
+{
+    const char *next = NULL, *end = NULL;
+    for (s32 i = 0; i < app.hidden_count; i++)
+    { // (Rex's ids grow with time)
+        const char *id = app.hidden[i].block_id;
+        if (strcmp(id, from) * step > 0 && (!next || strcmp(id, next) * step < 0))
+        {
+            next = id;
+        }
+        if (!end || strcmp(id, end) * step < 0)
+        {
+            end = id;
+        }
+    }
+    return next ? next : end;
+}
+
+static s32 hidden_go(s32 step)
+{
+    const char *next = hidden_step(app.focused, step);
+    if (!next)
+    {
+        notify(false, "no hidden pane");
+        return 0;
+    }
+    hidden_show(next);
+    return 0;
+}
+
+static s32 command_panenext(Args *a)
+{
+    return hidden_go(1);
+}
+
+static s32 command_paneprevious(Args *a)
+{
+    return hidden_go(-1);
+}

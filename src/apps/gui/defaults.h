@@ -5,7 +5,6 @@
 // the window's part of frontend.h: its option defaults, a pane's colours, and the theme
 static void gui_option_defaults(Options *o);
 static void gui_pane_created(Pane *p);
-static bool gui_has_colors(void);
 static void gui_theme_changed(const Theme *theme);
 
 #endif

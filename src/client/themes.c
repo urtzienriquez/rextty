@@ -399,7 +399,7 @@ static const char *theme_color_name(s32 index)
 static const char *theme_chosen(void)
 {
     const char *name = app.scheme == 2 ? app.opt.theme_light : app.opt.theme_dark;
-    if (!name[0] && !frontend_has_colors())
+    if (!name[0] && frontend_draws_pixels())
     {
         name = app.scheme == 2 ? "nvim_light" : "nvim_dark"; // (a window: colours of its own)
     }
@@ -433,7 +433,7 @@ static s32 theme_apply(void)
     {
         return 0;
     }
-    if (!app.theme_on && !frontend_has_colors())
+    if (!app.theme_on && frontend_draws_pixels())
     { // (a window with nothing shown yet: Neovim's colours, not none; the error still says what was wrong)
         theme_show_named(app.scheme == 2 ? "nvim_light" : "nvim_dark");
     }

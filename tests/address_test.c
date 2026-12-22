@@ -3,18 +3,6 @@
 #include "../src/rextty.c"
 #include "frontend_none.c"
 
-static s32 failures;
-
-#define CHECK(what, cond)                                                                                              \
-    do                                                                                                                 \
-    {                                                                                                                  \
-        if (!(cond))                                                                                                   \
-        {                                                                                                              \
-            printf("FAIL %s\n", what);                                                                                 \
-            failures++;                                                                                                \
-        }                                                                                                              \
-    } while (0)
-
 // text reads as kind, host, port, path, user and tries
 static void parses(const char *text, AddressKind kind, const char *host, s32 port, const char *path, const char *user,
                    bool tries)

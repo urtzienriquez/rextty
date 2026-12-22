@@ -43,6 +43,7 @@ static bool json_is_number(const char *s);
 static void json_quote(Buffer *b, const char *s, u64 len);
 static void json_quote_str(Buffer *b, const char *s);
 // a value back to JSON text
+static void json_write_number(Buffer *b, f64 number);
 static void json_write(Buffer *b, const Json *j);
 static void json_kv(Buffer *b, const char *key, const char *val);
 

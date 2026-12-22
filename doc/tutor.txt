@@ -69,7 +69,9 @@ the keys are Neovim's: <C-w> and a letter. |layout.txt|
 
 {x:close} 6. <C-w>q closes the pane. Close the one you made.
 
-Closed the wrong one? `:undo` brings it back, program and all.
+It is hidden, not gone: its program keeps running, as a buffer without a
+window. `:undo` puts it back, `:ls` lists it, `:b` and its name shows it in
+this pane's place, and `:bd` (or `exit` in it) ends it (|hidden-panes|).
 
 ==============================================================================
 LESSON 4: FLOATS                                                   *tutor-4*
@@ -98,7 +100,8 @@ A tab is a layout of panes. |tab|
 {x:tabnext} 3. `gt` goes to the next tab, `gT` to the one before, `1gt` to the
 first.
 
-{x:tabclose} 4. `:tabclose` closes the tab you made (go to it first).
+{x:tabclose} 4. `:tabclose` closes the tab you made (go to it first). Its panes are
+     hidden.
 
 ==============================================================================
 LESSON 6: THE COMMAND LINE                                         *tutor-6*

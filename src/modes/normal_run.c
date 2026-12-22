@@ -43,12 +43,7 @@ static void normal_enter(bool by_wheel)
     if (by_wheel || !normal_place_restore()) // (back on a pane it left: where it was)
     {
         // start on the terminal's cursor (or the bottom of the screen when it's scrolled away)
-        u16 cx = 0, cy = 0;
-        ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_CURSOR_X, &cx);
-        ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cy);
-        u16 rows = 0;
-        ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_ROWS, &rows);
-        normal_state.cur = (Point){cx, normal_rows - rows + cy};
+        normal_state.cur = normal_program_cursor();
         normal_cursor_into_view();
         normal_state.want_x = normal_state.cur.x;
         if (!by_wheel)
@@ -89,12 +84,7 @@ static void normal_leave(bool keep_place)
         }
         normal_pane->dirty = normal_pane->redraw = true;
     }
-    if (normal_state.search)
-    {
-        ghostty_search_free(normal_state.search);
-    }
-    normal_state.search = NULL;
-    normal_matches_clear();
+    normal_search_close();
     normal_state.yank_until = 0; // (its light goes with NORMAL: the pane is drawn again above)
     normal_state.on = false;
     normal_reset_keys();
@@ -119,12 +109,7 @@ static void normal_pane_gone(Pane *p)
     {
         picker_close();
     }
-    if (normal_state.search)
-    {
-        ghostty_search_free(normal_state.search); // (before its terminal goes)
-    }
-    normal_state.search = NULL;
-    normal_matches_clear();
+    normal_search_close(); // (before its terminal goes)
     normal_reset_keys();
     app.bar_dirty = true;
 }
@@ -140,12 +125,7 @@ static void normal_free(void)
         }
     }
     normal_state.on = false;
-    if (normal_state.search)
-    {
-        ghostty_search_free(normal_state.search);
-    }
-    normal_state.search = NULL;
-    normal_matches_clear();
+    normal_search_close();
     normal_binds_free();
     buffer_free(&normal_state.register_text);
     normal_edit_free();
@@ -543,7 +523,7 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
             {
                 break; // (a link: where it goes, as Neovim's hover)
             }
-            if (!normal_word_under_cursor(word, sizeof word))
+            if (!normal_word_under_cursor(true, word, sizeof word))
             {
                 notify(false, "no word under the cursor");
             }

@@ -4,18 +4,6 @@
 #include "../src/rextty.c"
 #include "frontend_none.c"
 
-static s32 failures;
-
-#define CHECK(what, cond)                                                                                              \
-    do                                                                                                                 \
-    {                                                                                                                  \
-        if (!(cond))                                                                                                   \
-        {                                                                                                              \
-            printf("FAIL %s\n", what);                                                                                 \
-            failures++;                                                                                                \
-        }                                                                                                              \
-    } while (0)
-
 // typed resolves to want
 static void resolves(const char *typed, const char *want)
 {
@@ -54,6 +42,14 @@ int main(void)
     resolves("tabs", "tabs");
     resolves("pane", "pane"); // (though panes, panesplit... begin so)
     resolves("panes", "panes");
+    // Neovim's buffer commands
+    resolves("b", "pane");
+    resolves("bd", "panedelete");
+    resolves("bdelete", "panedelete");
+    resolves("bn", "panenext");
+    resolves("bp", "paneprevious");
+    resolves("ls", "panes");
+    resolves("sb", "panerestore");
     // a beginning only one name has
     resolves("tabc", "tabclose");
     resolves("tabcl", "tabclose");

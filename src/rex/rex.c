@@ -324,7 +324,6 @@ static void rex_handle(Rex *rex, Json *m)
             p.cb(p.context_size ? p.context : p.context_pointer, e ? NULL : json_get(m, "payload"), e);
             break;
         }
-        json_free(m);
     }
     else if (!strcmp(type, "event"))
     {
@@ -332,12 +331,8 @@ static void rex_handle(Rex *rex, Json *m)
         {
             rex->on_event(rex->event_context, json_get(m, "payload"));
         }
-        json_free(m);
     }
-    else
-    {
-        json_free(m);
-    }
+    json_free(m);
 }
 
 // the queued reply to request id, taken out of the queue (NULL: not there)
@@ -432,7 +427,7 @@ static void rex_drain(Rex *rex)
     s32 op;
     const u8 *d;
     u64 len;
-    while (rex->ws.in.len > rex->ws.in_off && websocket_next(&rex->ws, &op, &d, &len) == 1)
+    while (websocket_next(&rex->ws, &op, &d, &len) == 1)
     {
         Json *m = op == WS_TEXT ? json_parse((const char *)d, len) : NULL;
         if (m)
@@ -446,18 +441,7 @@ static void rex_drain(Rex *rex)
 static s32 rex_on_readable(Rex *rex)
 {
     s32 r = websocket_read(&rex->ws);
-    s32 op;
-    const u8 *d;
-    u64 len;
-    while (websocket_next(&rex->ws, &op, &d, &len) == 1)
-    {
-        Json *m = op == WS_TEXT ? json_parse((const char *)d, len) : NULL;
-        if (m)
-        {
-            rex_queue_message(rex, m); // (after what a synchronous call queued before it: in order)
-        }
-    }
-    rex_dispatch_queued(rex);
+    rex_drain(rex);
     return r < 0 || rex->ws.closed ? -1 : 0;
 }
 

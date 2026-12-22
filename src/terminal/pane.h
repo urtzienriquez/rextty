@@ -25,6 +25,7 @@ typedef struct Pane
 {
     Arena *arena; // the pane's own: the Pane itself and its image list
     char block_id[96];
+    s32 number;          // what :ls shows and :b takes, its session's own (pane_number_new)
     u64 gen;             // unique: identifies the pane in async replies
     bool ticket_pending; // a data.connect is in flight
     u64 focus_order;     // greater: focused later (0: not since rextty attached); see pane_to_focus

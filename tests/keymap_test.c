@@ -4,28 +4,16 @@
 #include "../src/rextty.c"
 #include "frontend_none.c"
 
-static s32 failures;
-
-#define CHECK(what, cond)                                                                                              \
-    do                                                                                                                 \
-    {                                                                                                                  \
-        if (!(cond))                                                                                                   \
-        {                                                                                                              \
-            printf("FAIL %s\n", what);                                                                                 \
-            failures++;                                                                                                \
-        }                                                                                                              \
-    } while (0)
-
 static void expect_json(const char *keys, bool is_default, const char *want)
 {
     Buffer b = {0};
     if (is_default)
     {
-        keymap_default_keys_json(&b, keys);
+        keymap_keys_json(&b, keymap_default_key_next, keys);
     }
     else
     {
-        keymap_user_keys_json(&b, keys);
+        keymap_keys_json(&b, keymap_user_key_next, keys);
     }
     buffer_append_byte(&b, 0);
     char what[200];

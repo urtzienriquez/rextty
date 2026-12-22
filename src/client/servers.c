@@ -31,23 +31,14 @@ static s32 servers_list(Arena *arena, ServerHost **hosts)
         return 0;
     }
     const Json *list = json_get(reply, "hosts");
+    *hosts = arena_push_array(arena, ServerHost, (u64)MAX(json_len(list), 1));
     s32 count = 0;
-    for (const Json *host = list ? list->child : NULL; host; host = host->next)
-    {
-        count++;
-    }
-    *hosts = arena_push_array(arena, ServerHost, (u64)MAX(count, 1));
-    count = 0;
     for (const Json *host = list ? list->child : NULL; host; host = host->next)
     {
         ServerHost *one = &(*hosts)[count];
         copy_text(one->label, sizeof one->label, json_get_str(host, "label", ""));
         const Json *endpoints = json_get(host, "endpoints");
-        for (const Json *e = endpoints ? endpoints->child : NULL; e; e = e->next)
-        {
-            one->endpoint_count++;
-        }
-        one->endpoints = arena_push_array(arena, const char *, (u64)MAX(one->endpoint_count, 1));
+        one->endpoints = arena_push_array(arena, const char *, (u64)MAX(json_len(endpoints), 1));
         one->endpoint_count = 0;
         for (const Json *e = endpoints ? endpoints->child : NULL; e; e = e->next)
         {
@@ -165,13 +156,6 @@ static s32 servers_switch(const char *server)
 // how often server_stop lists the sessions again: another client can make one while they are closed
 #define SERVER_STOP_PASSES 3
 
-static void server_session_payload(Buffer *b, const char *session_id)
-{
-    buffer_append_text(b, "{\"session_id\":");
-    json_quote_str(b, session_id);
-    buffer_append_byte(b, '}');
-}
-
 static s32 server_stop(Rex *rex)
 {
     if (rex->address.kind == ADDRESS_HTTPS || rex->address.kind == ADDRESS_HTTP)
@@ -192,7 +176,7 @@ static s32 server_stop(Rex *rex)
         for (s32 i = 0; i < count && !rex->ws.closed; i++)
         { // (a connection may only destroy a session it's attached to; its reply has the view)
             Buffer b = {.arena = scratch.arena};
-            server_session_payload(&b, sessions[i].id);
+            session_payload(&b, sessions[i].id);
             Json *attached = rex_call_sync(rex, "session.attach", (char *)b.p, 10000);
             if (own_block_id && *own_block_id && view_has_block(json_get(attached, "view"), own_block_id))
             {
@@ -209,7 +193,7 @@ static s32 server_stop(Rex *rex)
                 continue;
             }
             Buffer b = {.arena = scratch.arena};
-            server_session_payload(&b, sessions[i].id);
+            session_payload(&b, sessions[i].id);
             Json *reply = rex_call_sync(rex, "session.destroy", (char *)b.p, 10000);
             all_closed &= reply != NULL;
             json_free(reply);
@@ -233,7 +217,7 @@ static s32 server_stop(Rex *rex)
         if (own_session_id[0])
         { // (not waited for: we may be gone before the reply)
             Buffer b = {.arena = scratch.arena};
-            server_session_payload(&b, own_session_id);
+            session_payload(&b, own_session_id);
             rex_call(rex, "session.destroy", (char *)b.p, NULL, NULL);
         }
         json_free(rex_call_sync(rex, "server.stop", "{}", 10000));

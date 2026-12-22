@@ -4,18 +4,6 @@
 #include "../src/rextty.c"
 #include "frontend_none.c"
 
-static s32 failures;
-
-#define CHECK(what, cond)                                                                                              \
-    do                                                                                                                 \
-    {                                                                                                                  \
-        if (!(cond))                                                                                                   \
-        {                                                                                                              \
-            printf("FAIL %s\n", what);                                                                                 \
-            failures++;                                                                                                \
-        }                                                                                                              \
-    } while (0)
-
 static bool has_tag(const char *name)
 {
     return help_tag_find(name, false) >= 0;

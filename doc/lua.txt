@@ -149,7 +149,11 @@ The events:
                     `"normal"` or `"terminal"`)
   pane_opened       a pane was made in the session shown        *pane_opened*
                     (`pane`, `tab`)
-  pane_closed       a pane of the session shown went (`pane`,   *pane_closed*
+  pane_closed       a pane of the session shown ended (`pane`,   *pane_closed*
+                    `tab`: "" for a hidden one)
+  pane_hidden       a pane left its tab, still running (`pane`,  *pane_hidden*
+                    `tab`: |hidden-panes|)
+  pane_shown        a hidden pane is in a tab again (`pane`,      *pane_shown*
                     `tab`)
   command_finished  a shell's command ended (`pane`,       *command_finished*
                     `exit_code`): in a pane shown, by its prompt marks
@@ -202,19 +206,23 @@ rextty.client.list([{opts}])                            *rextty.client.list()*
             end
 <
 rextty.tab.list([{opts}])                                  *rextty.tab.list()*
-        Every tab of every session: `{ id, name, index, active, session }`
-        (`active`: the tab its session shows). `opts.session` keeps one
-        session's: a session's name, id or the end of it, `0` the current
-        one.
+        The session's tabs: `{ id, name, index, active, session }` (`active`:
+        the one it shows). `opts.session`: another session's, by its name, id
+        or the end of it. >
+            for _, s in ipairs(rextty.session.list()) do    -- every tab
+              for _, t in ipairs(rextty.tab.list({ session = s.id })) do
+                print(s.name, t.name)
+              end
+            end
+<
 rextty.pane.list([{opts}])                                *rextty.pane.list()*
-        Every pane of every session, as |:panes| (Neovim's
-        `nvim_list_bufs()`). `opts.session` and `opts.tab` keep one session's
-        or one tab's: a |pane-target| of a session or tab, or its number for
-        a tab; `0` is the current one. A tab is of the session given, else of
-        the one on screen. >
+        The session's panes, as |:panes| (Neovim's `nvim_list_bufs()`).
+        `opts.session`: another session's, as above. `opts.tab`: one tab's, by
+        its number, name or id; `0` is the current one. >
             rextty.pane.list({ tab = 0 })   -- the panes of this tab
 <       Each pane is a table:
           `id`, `short_id`   its id, and the end of it Rex's lists show
+          `number`          as `:ls` shows it (a pane of the session shown)
           `name`            its own name (|:panerename|), or ""
           `session`, `tab`  their ids
           `program`         the program in front ("nvim"), `panetype`
@@ -222,7 +230,8 @@ rextty.pane.list([{opts}])                                *rextty.pane.list()*
           `status`          what its programs last reported (|activity|):
                             `"working"`, `"blocked"` (waits for you),
                             `"done"`, `"error"`, or `""`
-          `focused`, `shown`, `floating`
+          `focused`, `shown`, `floating`, `hidden` (|hidden-panes|: `tab`
+                            is "")
           `exited`, `exit_code`  its program ended, and how
           `at_prompt`       its shell waits at its prompt (a pane shown, with
                             |shell-integration|)

@@ -492,7 +492,7 @@ static gboolean gui_on_drop(GtkDropTarget *target, const GValue *value, f64 x, f
             {
                 buffer_append_byte(&b, ' ');
             }
-            gui_quote_path(&b, path);
+            shell_quote(&b, path);
             g_free(path);
         }
     }

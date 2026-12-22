@@ -4,8 +4,6 @@
 #include "../src/rextty.c"
 #include "frontend_none.c"
 
-static s32 failures;
-
 static void expect(const char *what, s64 got, s64 want)
 {
     if (got != want)

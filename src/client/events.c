@@ -1,6 +1,6 @@
 // Rex's events: titles and processes of the panes, and every other change the server reports.
 
-static Title *title_entry(const char *block_id)
+static Title *title_find(const char *block_id)
 {
     for (s32 i = 0; i < app.title_count; i++)
     {
@@ -9,9 +9,18 @@ static Title *title_entry(const char *block_id)
             return &app.titles[i];
         }
     }
-    Title *t = arena_array_push(app_arena(), app.titles, app.title_count, app.title_capacity);
-    *t = (Title){0};
-    copy_text(t->block_id, sizeof t->block_id, block_id);
+    return NULL;
+}
+
+static Title *title_entry(const char *block_id)
+{
+    Title *t = title_find(block_id);
+    if (!t)
+    {
+        t = arena_array_push(app_arena(), app.titles, app.title_count, app.title_capacity);
+        *t = (Title){0};
+        copy_text(t->block_id, sizeof t->block_id, block_id);
+    }
     return t;
 }
 
@@ -23,30 +32,17 @@ static void title_set(const char *block_id, const char *title)
 
 static const char *title_own(const char *block_id)
 {
-    for (s32 i = 0; i < app.title_count; i++)
-    {
-        if (!strcmp(app.titles[i].block_id, block_id))
-        {
-            return app.titles[i].own;
-        }
-    }
-    return "";
+    const Title *t = title_find(block_id);
+    return t ? t->own : "";
 }
 
 // A tab's name: what runs in its focused pane, and the title that program set. Asked
 // once per pane (events keep them current); a tab in the background has no Pane.
 static void title_ask_names(const char *block_id)
 {
-    if (!*block_id)
+    if (!*block_id || title_find(block_id))
     {
-        return;
-    }
-    for (s32 i = 0; i < app.title_count; i++)
-    {
-        if (!strcmp(app.titles[i].block_id, block_id))
-        {
-            return; // (asked already, or known from events)
-        }
+        return; // (asked already, or known from events)
     }
     title_entry(block_id);
     pane_block_method_with(block_id, "process", "{}", title_on_process, block_id, strlen(block_id) + 1);
@@ -70,14 +66,8 @@ static void title_on_reply(void *context, const Json *payload, const Json *error
 
 static const char *title_get(const char *block_id)
 {
-    for (s32 i = 0; i < app.title_count; i++)
-    {
-        if (!strcmp(app.titles[i].block_id, block_id))
-        {
-            return app.titles[i].title;
-        }
-    }
-    return NULL;
+    const Title *t = title_find(block_id);
+    return t ? t->title : NULL;
 }
 
 // a call another client asks rextty to make (client_call_requested): rextty makes none, and says so at once, so the
@@ -248,6 +238,16 @@ static void event_on_rex(void *context, const Json *ev)
     if (!strcmp(et, "session_label_changed"))
     {
         picker_refresh("sessions");
+    }
+    if (!strcmp(et, "block_closed"))
+    { // (a hidden pane's end changes no view)
+        const char *block_id = json_get_str(ep, "block_id", "");
+        activity_forget_pane(block_id);
+        if (!strcmp(json_get_str(pl, "session_id", ""), app.session_id))
+        {
+            hidden_on_closed(block_id);
+        }
+        return;
     }
     if (strcmp(json_get_str(pl, "session_id", ""), app.session_id) != 0)
     {

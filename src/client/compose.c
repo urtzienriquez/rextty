@@ -96,7 +96,7 @@ static bool pane_cursor_unfocused(Pane *p, s32 *x, s32 *y)
 static void pane_cursor_paint(Pane *p)
 {
     s32 x, y;
-    if (!frontend_draws_pane_cursors() && pane_cursor_unfocused(p, &x, &y))
+    if (!frontend_draws_pixels() && pane_cursor_unfocused(p, &x, &y))
     {
         screen_mark(&app.scr, p, p->x + x, p->y + y, app_theme_known() ? theme_color(app.theme.cursor) : COLOR_DEFAULT);
     }
@@ -120,7 +120,7 @@ static bool app_compose(bool *held_out)
         app.hold_until = 0;
     }
     normal_sync(); // (NORMAL mode follows the focus)
-    bool marks = !frontend_draws_pane_cursors();
+    bool marks = !frontend_draws_pixels();
     for (s32 i = 0; i < app.pane_count; i++) // (the focus moved: the panes that fade or come back)
     {
         Pane *p = app.panes[i];

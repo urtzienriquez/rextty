@@ -131,34 +131,6 @@ static void gui_paste_text(char *text, u64 len)
     }
 }
 
-// a path as a shell reads it: as it is when it's plain, else in single quotes (a ' in it as '\'')
-static void gui_quote_path(Buffer *b, const char *path)
-{
-    bool plain = *path != 0;
-    for (const char *c = path; *c && plain; c++)
-    {
-        plain = isalnum((u8)*c) || strchr("_./-+@%:,", *c);
-    }
-    if (plain)
-    {
-        buffer_append_text(b, path);
-        return;
-    }
-    buffer_append_byte(b, '\'');
-    for (const char *c = path; *c; c++)
-    {
-        if (*c == '\'')
-        {
-            buffer_append_text(b, "'\\''");
-        }
-        else
-        {
-            buffer_append_byte(b, *c);
-        }
-    }
-    buffer_append_byte(b, '\'');
-}
-
 // An image pasted (a screenshot: no text on the clipboard): kept as a PNG in rextty's cache and its path typed, so
 // a program such as Claude Code can read it. The Rex server is on this machine (a Unix socket), so the path is
 // valid where the program runs.
@@ -193,7 +165,7 @@ static void gui_on_paste_texture(GObject *src, GAsyncResult *res, gpointer user_
     else
     {
         Buffer b = {0};
-        gui_quote_path(&b, path);
+        shell_quote(&b, path);
         gui_paste_text((char *)b.p, b.len);
         buffer_free(&b);
     }

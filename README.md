@@ -267,7 +267,7 @@ and what they do, like mini.clue. `+name` marks a group of more keys.
 | `ctrl+w t / b` | the first pane (top left) / the last |
 | `ctrl+w T` | move the pane to a new tab |
 | `ctrl+w gt / gT / g tab` | as `gt`, `gT`, `g tab` |
-| `ctrl+w q / o` | close the pane / the others |
+| `ctrl+w q / o` | close the pane / the others (hidden, still running) |
 | `ctrl+w z / =` | zoom the pane (again: back) / balance the panes |
 
 As in Neovim, the `ctrl+w` keys also work with ctrl held on the second key
@@ -276,6 +276,15 @@ As in Neovim, the `ctrl+w` keys also work with ctrl held on the second key
 A zoomed pane shows `[Z]` on its tab, or `ZOOM` in the bottom-right corner
 with no bar. A tab has two zooms, as in Rex: a tiled pane zooms behind the floating
 panes, and a floating pane zooms in front of everything.
+
+A closed pane is hidden, not ended, as Neovim hides a buffer when its window closes: its program
+keeps running, and the bar says how many are hidden (with the mark of an agent there that needs
+you). `:ls` lists them, `:b NAME` shows one in this pane's place (which is hidden in turn), `:b #`
+the one before, `:bn` and `:bp` the next and previous, `:sb NAME` shows one in a split, and
+`:bd [NAME]` ends one. Their full names are `:panes`, `:pane`, `:panenext`, `:paneprevious`,
+`:panerestore` and `:panedelete`. `:tabclose`, `:tabonly` and `:floatclose` hide their panes too;
+`:undo` puts back what was hidden last, a tab with its layout. The session's last visible pane ends
+when closed, and a hidden one takes its place. `rextty.opt.pane_hidden = false`: closing ends panes.
 
 Only a floating pane can be minimized (`:floatminimize`; Rex's `pane.minimize_floating`).
 Its program keeps running, and the tab shows `[min N]` (with no bar, the corner says
@@ -321,6 +330,7 @@ tabs use Neovim's keys (above). Keys are written in Rex's spelling: `shift+5` is
 | `tn` | `:tabnew` | a new tab, after this one |
 | `tr` | `:tabrename` | |
 | `ts` | `:tabtosession` | move the tab to another session |
+| `ps` | `:panetosession` | move the pane to another session |
 | **`p`** | **pane** | |
 | `pf` / `po` | `:floatnew` / `:panefloat` | a floating shell / float or unfloat this pane |
 | `pt` | `:panetotab` | move the pane to another tab |
@@ -435,12 +445,13 @@ you, as a tinted badge after the session's name (`default  work ?`, a click goes
 `:sessions` lists each session's agents, working ones too. `]a` and `[a` go to the next and
 previous agent that needs you in every session, the waiting ones first, and `<C-o>` comes back: you can stay
 in NORMAL mode and still see, and answer, what needs you (`rextty.opt.activity_marks = false`
-leaves only the tab's ●). `:panes` lists every pane of every session, as Neovim's
-`:ls`: its id, marks (`%` focused, `#` the one before, `a` shown, `h` hidden, `R` running, `F`
-finished, `>` at its prompt), where it is, its program and state: type `claude` or `blocked` and
-enter goes there. A pane is named as `rex` names it, so one name works in rextty, in Lua and in a
-script: its name (`:panerename tests`), its id or the end of it (`:panes` shows the last 6), `0`
-for the focused one. `:pane tests` goes there, from any session. `:ports` lists the ports
+leaves only the tab's ●). A session is what a running Neovim is:
+its panes, as buffers, and its tabs are its own. `:ls` (`:panes`) lists its panes: number, marks
+(`%` focused, `#` the one before, `a` in a tab, `h` hidden, `R` running, `F` finished, `>` at its
+prompt), name, program, tab and state: type `claude` or `blocked` and enter goes there. `:b 3` and
+`:b tests` (`:panerename tests`) go to one; in Lua and in a script a pane has the same name, or its
+Rex id. `:sessions` goes to another session, and `:tabtosession` and `:panetosession` move a tab or
+a pane there, still running. `:ports` lists the ports
 the tab's programs listen on; enter opens `http://localhost:PORT`. `:panerename NAME` names
 a pane (empty gives back its own name): the name shows on its float, its tab and the lists.
 `:tabmute` keeps a tab quiet (no bells, marks or notifications; again unmutes), and
@@ -555,7 +566,7 @@ Neovim has take Neovim's short forms (`:tabn`, `:se`, `:h`, `:u`); an ambiguous 
 | lists | `:keys`, `:commands`, `:sessions`, `:servers`, `:clients`, `:normalcommands`, `:activity`, `:resumes`, `:themes`, `:floats`, `:panes`, `:ports` |
 | sessions | `:session NAME`, `:sessionnew`, `:sessionnext`, `:sessionprevious`, `:sessionrename`, `:sessionclose[!]`, `:sessionsave`, `:sessionrestore`, `:sessiondelete[!]` |
 | tabs | `:tabs`, `:tabnew`, `:tabnext [N\|+N\|-N\|$\|#]`, `:tabprevious [N]`, `:tabfirst`, `:tablast`, `:tabrename`, `:tabmove [N\|+N\|-N\|$]`, `:tabtosession [next\|previous\|NAME]`, `:tabclose [N]`, `:tabonly [N]`, `:tabmute`, `:tabunread`; a count before the name as in Neovim (`:3tabnext`, `:0tabnew`) |
-| panes | `:panesplit [right\|left\|down\|up\|auto] [PROGRAM]`, `:panefocus DIR\|next\|previous`, `:panenavigate DIR`, `:paneresize DIR [N]`, `:paneswap DIR`, `:panetotab`, `:panezoom`, `:panerename [NAME]`, `:panebalance`, `:panefloat`, `:pane NAME\|ID`, `:panesend [TEXT]` (`make<CR>`, `<C-c>`, `<leader>`; none: the next key as it is), `:panescroll N\|pageup\|pagedown\|top\|bottom\|prompt next\|prompt previous`, `:paneclear [PANE]`, `:panereset [PANE]`, `:paneclose`, `:paneonly` |
+| panes | `:panesplit [right\|left\|down\|up\|auto] [PROGRAM]`, `:panefocus DIR\|next\|previous`, `:panenavigate DIR`, `:paneresize DIR [N]`, `:paneswap DIR`, `:panetotab`, `:panetosession [next\|previous\|NAME]`, `:panezoom`, `:panerename [NAME]`, `:panebalance`, `:panefloat`, `:pane N\|NAME`, `:panesend [TEXT]` (`make<CR>`, `<C-c>`, `<leader>`; none: the next key as it is), `:panescroll N\|pageup\|pagedown\|top\|bottom\|prompt next\|prompt previous`, `:paneclear [PANE]`, `:panereset [PANE]`, `:paneclose`, `:paneonly`, `:panedelete[!] [PANE]`, `:panerestore [DIR] [PANE]`, `:panenext`, `:paneprevious` |
 | floats | `:floatnew [PROGRAM]`, `:floatmove DIR [N]`, `:floatresize DIR [N]`, `:floatraise`, `:floatlower`, `:floatclose`, `:floatminimize [all]`, `:floats` |
 | the theme | `:theme [NAME]` (none: which is shown) |
 | the font | `:fontincrease`, `:fontdecrease`, `:fontreset` (the window) |
@@ -576,6 +587,7 @@ local r = rextty
 r.opt.leader = ","                 -- NORMAL mode's leader (default: space)
 r.opt.start_mode = "terminal"      -- (default: "normal")
 r.opt.clue_delay_ms = 1000         -- before the clue box shows; false: never (default: 500)
+r.opt.pane_hidden = true            -- closing a pane hides it, still running; false: it ends
 r.opt.pane_dim_unfocused = 0.25    -- fade the panes without the focus, text and background; 0: off (default: 0.18)
 r.opt.minimum_contrast = 4.5       -- text too faint for its background made readable (default: 1, as the program set it)
 r.opt.notify_command_seconds = 30  -- notify when a command that ran 30 s ends out of sight (default: false)
@@ -616,11 +628,11 @@ r.autocmd.set("session_changed", function() r.notify(r.session.current().name) e
 | `rextty.feedkeys(keys)` | keys as if typed (`"<leader>ff"`), as `nvim_feedkeys`; `:normal KEYS` runs them in NORMAL mode |
 | `rextty.keymap.set/del/list/group` | key bindings |
 | `rextty.command.set/del/list` | your own commands |
-| `rextty.autocmd.set/del/list` | events: `attached`, `session_changed`, `tab_changed`, `pane_changed`, `panetype`, `theme_changed`, `mode_changed`, `pane_opened`, `pane_closed`, `command_finished`, `pane_exited`, `bell`, `client_attached`, `client_detached`; the callback gets a table (`args.pane`, `args.exit_code`...) |
+| `rextty.autocmd.set/del/list` | events: `attached`, `session_changed`, `tab_changed`, `pane_changed`, `panetype`, `theme_changed`, `mode_changed`, `pane_opened`, `pane_closed`, `pane_hidden`, `pane_shown`, `command_finished`, `pane_exited`, `bell`, `client_attached`, `client_detached`; the callback gets a table (`args.pane`, `args.exit_code`...) |
 | `rextty.action.run(name, args)`, `rextty.action.list()` | Rex's actions (`:action`) |
 | `rextty.server.list/current` | this machine's Rex server and those of `rex hosts`; the one attached to |
 | `rextty.client.list({session})` | the server's clients (other rextty, `rex`, apps, phones), as `:clients` |
-| `rextty.session.list/current`, `rextty.tab.list`, `rextty.pane.list/get/current` | what is open: every tab and pane of every session (`{ session = 0 }`, `{ tab = 0 }` keep this one's) |
+| `rextty.session.list/current`, `rextty.tab.list`, `rextty.pane.list/get/current` | what is open: the session's tabs and panes (`{ session = "work" }`: another's; `{ tab = 0 }`: this tab's) |
 | `rextty.pane.send(text, { pane, keys, submit })`, `rextty.pane.text(pane, { scrollback, lines })` | type into a pane (`"make<CR>"`), read its lines: any pane, in any session |
 | `rextty.timer.set/del/list`, `rextty.system(argv, opts, on_exit)` | timers, and programs run without waiting for them (as `vim.system`) |
 | `rextty.notify(msg, level)`, `rextty.ui.select`, `rextty.ui.input` | messages and questions |

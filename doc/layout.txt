@@ -3,6 +3,10 @@
 ==============================================================================
 TABS                                                                  *tab*
 
+A session is to rextty what a running Neovim is: its panes (buffers), tabs and
+layouts are its own, and `:ls`, `:b` and `:tabs` see only them. `:sessions`
+goes to another; `:tabtosession` and `:panetosession` move things there.
+
 A session holds tabs; a tab holds a layout of panes (Rex's "window", |rex-objects|).
 With a bar (|'bar'|) the tabs show in it, numbered from |'tab_base_index'|; a
 tab's marks follow its name:
@@ -113,11 +117,37 @@ and `:floats` lists them: <CR> brings one back, <C-x> minimizes it. A tab
 keeps one pane visible, so its last visible panes can't be minimized.
 
 ==============================================================================
+HIDDEN PANES                                                  *hidden-panes*
+
+A closed pane isn't gone: as Neovim hides a buffer when its window closes,
+rextty hides the pane, and its program keeps running. <C-w>q, <C-w>o,
+`:tabclose`, `:tabonly` and `:floatclose` all hide. The bar says how many are
+hidden, with the mark of a program there that needs you (|activity-marks|;
+]a goes to it). They stay when you detach, and |:sessionsave| keeps them.
+
+  `:ls`           lists them with the others (|:panes|)
+  `:b` {pane}       shows one in this pane's place; this one is hidden
+  `:b #`          the pane that was here before
+  `:bn` `:bp`       the next, the previous hidden one, here
+  `:sb` {pane}      shows one in a split (|:panerestore|)
+  `:bd` [{pane}]    ends one, hidden or not (|:panedelete|)
+  `:undo`         puts back what was hidden last, a tab with its layout
+
+A pane also ends when its shell does (`exit`, <C-d>). The session's last
+visible pane isn't hidden by closing it: it ends, and the hidden pane you were
+in last takes its place. Unlike a buffer, a pane is in one place at a time.
+The help's and the tutor's panes just close.
+
+`rextty.opt.pane_hidden = false` ends what you close, as before
+(|'pane_hidden'|).
+
+==============================================================================
 UNDO                                                                  *undo*
 
-Closing a pane, a tab or a session can be undone for |'undo_seconds'|: `:undo`
-(<leader>u) brings back the last one, its programs still running. Rex keeps
-what you close for that long before ending it.
+`:undo` (<leader>u) brings back what you closed last: a hidden pane or tab
+goes back where it was. One that ended (`:bd`, a session) comes back for
+|'undo_seconds'|, its programs still running: Rex keeps it for that long. A
+pane that was already hidden when `:bd` ended it can't come back.
 
 `:historyback` (<leader><) and `:historyforward` (<leader>>) go back and
 forth through the panes you were in, across tabs and sessions, as a browser

@@ -91,16 +91,14 @@ static s32 command_normalcommands(Args *a)
 {
     Buffer b = {0};
     s32 wn = 4;
-    for (s32 i = 0; i < normal_command_count(); i++)
+    for (s32 i = 0; i < NCMDS; i++)
     {
-        const char *desc, *name = normal_command(i, &desc);
-        wn = MAX(wn, screen_text_columns(name));
+        wn = MAX(wn, screen_text_columns(normal_commands[i].name));
     }
-    for (s32 i = 0; i < normal_command_count(); i++)
+    for (s32 i = 0; i < NCMDS; i++)
     {
-        const char *desc, *name = normal_command(i, &desc);
-        draw_text_cell(&b, name, MIN(wn, 30));
-        buffer_printf(&b, "  %s\n", desc ? desc : "");
+        draw_text_cell(&b, normal_commands[i].name, MIN(wn, 30));
+        buffer_printf(&b, "  %s\n", normal_commands[i].desc);
     }
     PickerOptions o = {
         .prompt = "normal command ", .hint = "rextty.keymap.set(\"n\", keys, command)", .keep_order = true};
@@ -236,9 +234,9 @@ static s32 command_action(Args *a)
 static s32 command_commands(Args *a);
 
 // Every command: its name, its function, the words its first argument takes (for completion:
-// words, or @session @pane @saved @tab @action @option @theme @help @lesson for the names of those; :set completes
-// its own, in command_complete), and its help,
-// "ARGS what it does". Names are the object and the verb fused, as in Neovim (CLAUDE.md, The API).
+// words, or @session @pane @hidden @saved @tab @action @option @theme @help @lesson for the names of those; :set
+// completes its own, in command_complete), and its help, "ARGS what it does". Names are the object and the verb fused,
+// as in Neovim (CLAUDE.md, The API).
 typedef struct
 {
     const char *name;
@@ -275,7 +273,7 @@ static const Command commands[] = {
     {"help",            command_help,            "@help",                              "[TOPIC] the help for a topic: a command (:tabnew), option ('leader'), key, Lua function"},
     {"tutor",           command_tutor,           "@lesson",                            "[LESSON] learn rextty by doing: lessons beside a shell, in a session of their own"},
     {"action",          command_action,          "@action",                            "NAME [ARGS] perform an action (pane.split direction=down)"},
-    {"undo",            command_undo,            NULL,                                 "reopen what you closed last, its programs still running"},
+    {"undo",            command_undo,            NULL,                                 "bring back what you closed or hid last, its programs still running"},
     {"historyback",     command_historyback,     NULL,                                 "go back to the pane you were in (in any session)"},
     {"historyforward",  command_historyforward,  NULL,                                 "return to where historyback left"},
     {"marks",           command_marks,           NULL,                                 "this pane's marks and the global ones (m), to go to one"},
@@ -298,8 +296,8 @@ static const Command commands[] = {
     {"activityprevious", command_activityprevious, NULL,                               "go to the previous agent that needs you, in every session"},
     {"resumes",         command_resumes,         NULL,                                 "what Rex would start again here after a restart"},
     {"themes",          command_themes,          NULL,                                 "the themes, each shown as you move to it (enter keeps it)"},
-    {"panes",           command_panes,           NULL,                                 "every pane of every session, with its id and marks, to go to one (as :ls)"},
-    {"pane",            command_pane,            "@pane",                              "NAME|ID go to a pane, in any session (:panes lists them)"},
+    {"panes",           command_panes,           NULL,                                 "the session's panes, hidden ones too, to go to one (:ls)"},
+    {"pane",            command_pane,            "@pane",                              "N|NAME|# go to a pane; a hidden one comes here (:ls lists them)"},
     {"ports",           command_ports,           NULL,                                 "the ports the tab's programs listen on (enter opens it)"},
     {"floats",          command_floats,          NULL,                                 "the tab's floating panes, to bring one back (ctrl-x minimizes it)"},
     // sessions
@@ -326,7 +324,7 @@ static const Command commands[] = {
     {"panerename",      command_panerename,      NULL,                                 "[NAME] name this pane (empty: give back its own name)"},
     {"tabmove",         command_tabmove,         "backward forward $",                 "[N|+N|-N|$|backward|forward] move the tab after tab N (0: first), N places, or last"},
     {"tabtosession",    command_tabtosession,    "@session next previous",             "[next|previous|NAME] move the tab to another session"},
-    {"tabclose",        command_tabclose,        "@tab $ #",                           "[N|+N|-N|$|#] close this tab and its panes, or that tab"},
+    {"tabclose",        command_tabclose,        "@tab $ #",                           "[N|+N|-N|$|#] close this tab, or that one (its panes hidden)"},
     {"tabonly",         command_tabonly,         "@tab $ #",                           "[N|+N|-N|$|#] close every other tab (but that one)"},
     // panes
     {"panesplit",       command_panesplit,       "right left down up auto",            "[right|left|down|up|auto] [PROGRAM] split the pane: a shell, or the program"},
@@ -335,6 +333,7 @@ static const Command commands[] = {
     {"paneresize",      command_paneresize,      "left down up right",                 "left|down|up|right [N] move the pane's border"},
     {"paneswap",        command_paneswap,        "left down up right",                 "left|down|up|right swap the pane with its neighbour"},
     {"panetotab",       command_panetotab,       "new",                                "[new] move the pane to another tab, or to a new one"},
+    {"panetosession",   command_panetosession,   "@session next previous",             "[next|previous|NAME] move the pane to another session, in a tab of its own"},
     {"panezoom",        command_panezoom,        NULL,                                 "zoom the pane (again to undo)"},
     {"panebalance",     command_panebalance,     NULL,                                 "share the space evenly between the panes"},
     {"panefloat",       command_panefloat,       NULL,                                 "float the pane, or put a float back in the layout"},
@@ -342,15 +341,19 @@ static const Command commands[] = {
     {"panescroll",      command_panescroll,      "pageup pagedown top bottom prompt",  "N|pageup|pagedown|top|bottom|prompt next|prompt previous scroll the pane (prompt: to the shell's prompt, in NORMAL mode)"},
     {"paneclear",       command_paneclear,       "@pane",                              "[PANE] clear the pane's screen and scrollback, keeping the line typed (not while a full-screen program runs)"},
     {"panereset",       command_panereset,       "@pane",                              "[PANE] reset the pane's terminal: its modes and colours as at the start, the screen cleared; the program keeps running"},
-    {"paneclose",       command_paneclose,       NULL,                                 "close the pane"},
-    {"paneonly",        command_paneonly,        NULL,                                 "close every other pane in the tab"},
+    {"paneclose",       command_paneclose,       NULL,                                 "close the pane: hidden, its program running ('pane_hidden')"},
+    {"paneonly",        command_paneonly,        NULL,                                 "close every other pane in the tab (hidden)"},
+    {"panedelete",      command_panedelete,      "@pane",                              "[PANE] end the pane and its program (a hidden one running a program: ! skips the question)"},
+    {"panerestore",     command_panerestore,     "right left down up @hidden",         "[right|left|down|up] [PANE] a hidden pane back, in a split (none: the last one)"},
+    {"panenext",        command_panenext,        NULL,                                 "the next hidden pane, in this one's place"},
+    {"paneprevious",    command_paneprevious,    NULL,                                 "the hidden pane before, in this one's place"},
     // floats
     {"floatnew",        command_floatnew,        NULL,                                 "[PROGRAM] open a floating shell, or the program"},
     {"floatmove",       command_floatmove,       "left down up right",                 "left|down|up|right [N] move the float N cells"},
     {"floatresize",     command_floatresize,     "left down up right",                 "left|down|up|right [N] move the float's right or bottom edge N cells"},
     {"floatraise",      command_floatraise,      NULL,                                 "bring the float in front of the others"},
     {"floatlower",      command_floatlower,      NULL,                                 "put the float behind the others"},
-    {"floatclose",      command_floatclose,      NULL,                                 "close the float and every pane in it"},
+    {"floatclose",      command_floatclose,      NULL,                                 "close the float (its panes hidden)"},
     {"floatminimize",   command_floatminimize,   "all",                                "[all] minimize the float (all: every float), or bring the floats back"},
     // the theme
     {"theme",           command_theme,           "@theme",                             "[NAME] show a theme, for dark and light (none: say which is shown)"},
@@ -384,6 +387,17 @@ static const struct
     {"redr", "redraw"},   {"mod", "mode"},         {"h", "help"},          {"u", "undo"},
 };
 
+// Neovim's buffer commands, for the panes: a pane is what a buffer is there, and hidden when no tab shows it. (Names of
+// their own, not beginnings of ours.)
+static const struct
+{
+    const char *shortest, *full, *name;
+} command_buffer[] = {
+    {"b", "buffer", "pane"},          {"ls", "ls", "panes"},         {"buffers", "buffers", "panes"},
+    {"bd", "bdelete", "panedelete"},  {"bn", "bnext", "panenext"},   {"bp", "bprevious", "paneprevious"},
+    {"sb", "sbuffer", "panerestore"}, {"clo", "close", "paneclose"}, {"on", "only", "paneonly"},
+};
+
 // a name and the n letters typed: does it begin so?
 static bool command_begins(const char *name, const char *typed, u64 n)
 {
@@ -410,6 +424,14 @@ static s32 command_resolve(const char *typed, char *name, u64 size)
         if (n >= strlen(command_short[i].shortest) && command_begins(command_short[i].name, typed, n))
         {
             copy_text(name, size, command_short[i].name);
+            return 0;
+        }
+    }
+    for (u64 i = 0; i < array_count(command_buffer); i++)
+    {
+        if (n >= strlen(command_buffer[i].shortest) && command_begins(command_buffer[i].full, typed, n))
+        {
+            copy_text(name, size, command_buffer[i].name);
             return 0;
         }
     }
@@ -477,27 +499,10 @@ typedef struct
 // the actions' names, with their titles (:action's completion): the client's, then the server's
 static void command_complete_actions(void)
 {
-    for (s32 i = 0;; i++)
+    const char *name, *title;
+    for (s32 i = 0; action_next(&i, &name, &title);)
     {
-        const char *title, *an = action_at(i, &title);
-        if (!an)
-        {
-            break;
-        }
-        if (action_hidden(an))
-        {
-            continue;
-        }
-        picker_complete_add(an, title);
-    }
-    for (s32 i = 0; i < keymap_server_actions(); i++)
-    {
-        const char *an, *title, *kind;
-        if (!keymap_server_action(i, &an, &title, &kind) || action_hidden(an) || action_find(an))
-        {
-            continue; // (rextty's own: above)
-        }
-        picker_complete_add(an, title);
+        picker_complete_add(name, title);
     }
 }
 
@@ -605,21 +610,27 @@ static u64 command_complete(void *context, const char *line, u64 cur)
                                     !strcmp(c->sessions[i].id, app.session_id) ? "(this one)" : "session");
             }
         }
-        else if (!strcmp(w, "@pane"))
-        { // a pane's name where it has one, else the end of its id
+        else if (!strcmp(w, "@pane") || !strcmp(w, "@hidden"))
+        { // a pane's name where it has one, else its number
             if (!c->panes_loaded)
             {
                 c->panes_loaded = true;
-                c->pane_count = MAX(target_pane_list(c->arena, true, &c->panes), 0);
+                c->pane_count = MAX(target_pane_list(c->arena, app.session_id, &c->panes), 0);
                 clear_error();
             }
             for (s32 i = 0; i < c->pane_count; i++)
             {
                 const PaneInfo *info = &c->panes[i];
-                char where[400];
-                snprintf(where, sizeof where, "%s › %d %s%s", info->session_name, info->tab_index, info->tab_name,
-                         strcmp(info->block_id, app.focused) ? "" : " (this one)");
-                picker_complete_add(*info->name ? info->name : target_short_id(info->block_id), where);
+                if (!strcmp(w, "@hidden") && !hidden_has(info->block_id))
+                {
+                    continue;
+                }
+                char number[16], where[400];
+                const char *program = title_get(info->block_id);
+                snprintf(number, sizeof number, "%d", info->number);
+                snprintf(where, sizeof where, "%s  %s%s%s", program ? program : "", info->hidden ? "hidden" : "tab ",
+                         info->tab_name, strcmp(info->block_id, app.focused) ? "" : " (this one)");
+                picker_complete_add(*info->name ? info->name : number, where);
             }
         }
         else if (!strcmp(w, "@saved"))

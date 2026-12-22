@@ -34,7 +34,8 @@ r.opt.tab_base_index = 1            -- the first tab's number
 r.opt.scroll_enters_normal = true   -- scrolling back with the wheel in TERMINAL mode goes to NORMAL (and back at the bottom)
 r.opt.yank_enters_terminal = false  -- y goes back to TERMINAL mode
 r.opt.yank_highlight_ms = 150       -- how long a yank's text stays lit; false: not lit
-r.opt.undo_seconds = 300            -- how long closes can be undone (<leader>u, :undo), at most 600
+r.opt.pane_hidden = true            -- closing a pane hides it, still running (:ls, :b, :bd); false: it ends
+r.opt.undo_seconds = 300            -- how long what ended can be undone (<leader>u, :undo), at most 600
 r.opt.title = true                  -- set the terminal's title: "● 2 · session · tab"
 r.opt.notify_desktop = true         -- desktop notifications too, of agents and programs out of sight (false: only rextty's own notes)
 r.opt.notify_command_seconds = false -- notify when a command that ran this long ends out of sight (false: never)
@@ -130,7 +131,8 @@ end, { desc = "[NAME] a throwaway session" })
 
 -- Events ----------------------------------------------------------------------
 -- attached, session_changed, tab_changed, pane_changed, panetype, theme_changed, mode_changed,
--- pane_opened, pane_closed, command_finished, pane_exited, bell, client_attached, client_detached.
+-- pane_opened, pane_closed, pane_hidden, pane_shown, command_finished, pane_exited, bell, client_attached,
+-- client_detached.
 -- The callback gets one table, as Neovim's: { event, session, and what it is about: tab, pane,
 -- panetype, theme, mode, exit_code, client }.
 
@@ -159,11 +161,11 @@ end, { desc = "say when the tests fail" })
 -- r.autocmd.set(event, fn, opts) -> id, r.autocmd.del(id), r.autocmd.list()
 -- r.action.run("dev"), r.action.list()   Rex's actions (:action), from Rex's init.lua
 -- r.session.list() / current()            { id, name, current }
--- r.tab.list({ session = 0 })             every tab (or one session's): { id, name, index, active, session }
+-- r.tab.list({ session = "work" })        the session's tabs (or another's): { id, name, index, active, session }
 -- r.pane.list({ session, tab }) / get(target) / current()
---                                         every pane (or one session's, one tab's: tab = 0 is this one):
---                                         { id, short_id, name, session, tab, program, panetype, cwd, title,
---                                           focused, shown, floating, exited, exit_code, at_prompt, x, y, cols, rows }
+--                                         the session's panes (or another's, one tab's: tab = 0 is this one):
+--                                         { id, short_id, number, name, session, tab, program, panetype, cwd, title,
+--                                           focused, shown, floating, hidden, exited, exit_code, at_prompt, x, y, cols, rows }
 --                                         a pane target: 0 (the focused one), its name, its id or the end of it
 -- r.pane.send(text, { pane, keys, submit })  type into a pane; keys: "<CR>", "<C-c>"; submit: paste, then Enter
 -- r.pane.text(target, { scrollback, lines = N })  its lines, as nvim_buf_get_lines

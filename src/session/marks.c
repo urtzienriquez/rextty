@@ -849,7 +849,7 @@ static void mark_describe_line(const MarkInfo *info, const char *head, char *out
              title ? title : "", info->text);
 }
 
-static void mark_on_pick(void *context, s32 index, const char *query)
+static void mark_on_pick(void *context, s32 index, const char *query, const char *key)
 {
     if (index >= 0 && index < choice.count)
     {
@@ -930,7 +930,7 @@ static s32 mark_delete_named(const char *names)
     return 0;
 }
 
-static void mark_on_delete_prompt(void *context, const char *text)
+static void mark_on_delete_prompt(void *context, s32 index, const char *text, const char *key)
 {
     if (text && *text)
     {
@@ -952,7 +952,7 @@ static s32 command_markdelete(Args *a)
     return mark_delete_named(a->rest);
 }
 
-static void jump_on_pick(void *context, s32 index, const char *query)
+static void jump_on_pick(void *context, s32 index, const char *query, const char *key)
 {
     if (index >= 0 && index < mark_state.jump_count)
     {

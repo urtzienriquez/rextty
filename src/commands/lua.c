@@ -14,10 +14,11 @@ static lua_State *config_state(void)
 #define THEMES "rextty.themes"     // registry: name -> a table of colours (rextty.theme.set)
 
 // the events rextty.autocmd.set takes
-static const char *const autocmd_events[] = {"attached",        "session_changed",  "tab_changed",  "pane_changed",
-                                             "panetype",        "theme_changed",    "mode_changed", "pane_opened",
-                                             "pane_closed",     "command_finished", "pane_exited",  "bell",
-                                             "client_attached", "client_detached"};
+static const char *const autocmd_events[] = {
+    "attached",       "session_changed",  "tab_changed", "pane_changed", "panetype",
+    "theme_changed",  "mode_changed",     "pane_opened", "pane_closed",  "pane_hidden",
+    "pane_shown",     "command_finished", "pane_exited", "bell",         "client_attached",
+    "client_detached"};
 static s32 config_autocmd_last_id; // (ids are never given twice in one Lua state)
 
 // ---------------------------------------------------------------------------

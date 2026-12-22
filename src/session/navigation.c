@@ -18,25 +18,14 @@ static const Json *view_tab_json(const char *window_id)
 // the layer of the active tab that holds a block (NULL if none)
 static const Json *view_layer_of(const char *block_id)
 {
-    const Json *w = view_tab_json(view_active_tab_id());
-    const Json *layers = json_get(w, "layers");
-    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
-    {
-        const Json *blocks = json_get(l, "blocks");
-        for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
-        {
-            if (!strcmp(json_get_str(b, "block_id", ""), block_id))
-            {
-                return l;
-            }
-        }
-    }
-    return NULL;
+    const Json *layer = NULL;
+    view_tab_block(view_tab_json(app.active_tab), block_id, &layer);
+    return layer;
 }
 
 static const Json *view_tiled_layer(void)
 {
-    const Json *w = view_tab_json(view_active_tab_id());
+    const Json *w = view_tab_json(app.active_tab);
     const Json *layers = json_get(w, "layers");
     for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
     {
@@ -103,7 +92,11 @@ static void navigation_run_deferred(void)
         notify_failure(NULL);
         return;
     }
-    if (bid[0])
+    if (hidden_has(bid))
+    {
+        hidden_show(bid);
+    }
+    else if (bid[0])
     {
         pane_focus_block(bid);
     }
@@ -130,6 +123,10 @@ static void navigation_on_undo(void *context, const Json *payload, const Json *e
 
 static s32 command_undo(Args *a)
 {
+    if (hidden_undo())
+    {
+        return 0; // (hidden, not closed: put back here)
+    }
     rex_call(&app.rex, "client.undo_close", "{}", navigation_on_undo, NULL);
     return 0;
 }

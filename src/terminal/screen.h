@@ -60,6 +60,8 @@ static void screen_mark(Screen *s, const Pane *p, s32 x, s32 y, u32 color);
 static bool screen_unmark(Screen *s, const Pane *p);
 static bool screen_marked(const Screen *s, const Pane *p, s32 *x, s32 *y);
 static void screen_fill(Screen *s, s32 x, s32 y, s32 w, s32 h, u32 fg, u32 bg);
+// a frame with round corners on the edge of the rectangle; what is inside stays
+static void screen_frame(Screen *s, s32 x, s32 y, s32 w, s32 h, u32 fg, u32 bg);
 static void screen_put(Screen *s, s32 x, s32 y, const char *glyph, u32 fg, u32 bg);
 // text at x,y clipped to max columns; returns the columns used
 static s32 screen_char_columns(const char *c);

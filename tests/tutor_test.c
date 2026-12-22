@@ -4,18 +4,6 @@
 #include "../src/rextty.c"
 #include "frontend_none.c"
 
-static s32 failures;
-
-#define CHECK(what, cond)                                                                                              \
-    do                                                                                                                 \
-    {                                                                                                                  \
-        if (!(cond))                                                                                                   \
-        {                                                                                                              \
-            printf("FAIL %s\n", what);                                                                                 \
-            failures++;                                                                                                \
-        }                                                                                                              \
-    } while (0)
-
 // how many times {x:name} is in the text
 static s32 marks_of(const char *name)
 {

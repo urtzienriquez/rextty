@@ -153,6 +153,14 @@ static void key_csi_params(const u8 *p, u64 n, s32 out[3][3])
     }
 }
 
+// the key of a CSI or SS3 sequence's last letter: arrows, home, end, F1 to F4 (-1: none)
+static s32 key_of_letter(u8 letter)
+{
+    static const char letters[] = "ABDCHF"; // (in the order of KEY_UP to KEY_END)
+    const char *at = strchr(letters, letter);
+    return at ? KEY_UP + (s32)(at - letters) : letter >= 'P' && letter <= 'S' ? KEY_F1 + letter - 'P' : -1;
+}
+
 static inline u64 key_next(const u8 *p, u64 n, InputKind *kind, Key *key, Mouse *mouse)
 {
     *kind = IN_KEY;
@@ -205,38 +213,9 @@ static inline u64 key_next(const u8 *p, u64 n, InputKind *kind, Key *key, Mouse 
                     mods = (pr[0][0] - 1) & 0x0F; // (not caps or num lock)
                 }
             }
-            switch (fin)
-            {
-                case 'A':
-                    *key = (Key){KEY_UP, mods};
-                    break;
-                case 'B':
-                    *key = (Key){KEY_DOWN, mods};
-                    break;
-                case 'C':
-                    *key = (Key){KEY_RIGHT, mods};
-                    break;
-                case 'D':
-                    *key = (Key){KEY_LEFT, mods};
-                    break;
-                case 'H':
-                    *key = (Key){KEY_HOME, mods};
-                    break;
-                case 'F':
-                    *key = (Key){KEY_END, mods};
-                    break;
-                case 'P':
-                case 'Q':
-                case 'R':
-                case 'S':
-                    *key = (Key){KEY_F1 + fin - 'P', mods};
-                    break;
-                case 'M':
-                    *key = (Key){KEY_ENTER, mods};
-                    break;
-                default:
-                    *kind = IN_OTHER;
-            }
+            s32 cp = fin == 'M' ? KEY_ENTER : key_of_letter(fin);
+            *kind = cp < 0 ? IN_OTHER : *kind;
+            *key = cp < 0 ? *key : (Key){cp, mods};
             return len;
         }
         if (p[2] == '<' && (fin == 'M' || fin == 'm'))
@@ -298,29 +277,6 @@ static inline u64 key_next(const u8 *p, u64 n, InputKind *kind, Key *key, Mouse 
                 }
                 return len;
             }
-            case 'A':
-                *key = (Key){KEY_UP, mods};
-                break;
-            case 'B':
-                *key = (Key){KEY_DOWN, mods};
-                break;
-            case 'C':
-                *key = (Key){KEY_RIGHT, mods};
-                break;
-            case 'D':
-                *key = (Key){KEY_LEFT, mods};
-                break;
-            case 'H':
-                *key = (Key){KEY_HOME, mods};
-                break;
-            case 'F':
-                *key = (Key){KEY_END, mods};
-                break;
-            case 'P':
-            case 'Q':
-            case 'S':
-                *key = (Key){KEY_F1 + fin - 'P', mods};
-                break;
             case 'Z':
                 *key = (Key){KEY_TAB, MOD_SHIFT};
                 break;
@@ -336,8 +292,17 @@ static inline u64 key_next(const u8 *p, u64 n, InputKind *kind, Key *key, Mouse 
                 }
                 break;
             }
-            default:
-                *kind = IN_OTHER; // (focus in/out, reports)
+            default: {
+                s32 cp = fin == 'R' ? -1 : key_of_letter(fin); // (R: a cursor report)
+                if (cp < 0)
+                {
+                    *kind = IN_OTHER; // (focus in/out, reports)
+                }
+                else
+                {
+                    *key = (Key){cp, mods};
+                }
+            }
         }
         if (pr[1][1] == 3 && *kind == IN_KEY)
         {

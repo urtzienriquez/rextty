@@ -67,6 +67,7 @@
 #include "session/navigation.c"
 #include "session/targets.c"
 #include "session/pane_commands.c"
+#include "session/hidden.c"
 #include "session/marks.c"
 #include "session/activity.c"
 #include "session/watch.c"

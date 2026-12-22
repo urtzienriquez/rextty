@@ -10,11 +10,17 @@ static void choice_free(void);
 static void choice_begin(void);
 static void choice_add(const char *id, const char *line);
 // refresh: the command that makes the list (PickerOptions.refresh), or NULL
-static s32 choice_open(const char *prompt, SelectDone done, const char *refresh);
+static s32 choice_open(const char *prompt, PickDone done, const char *refresh);
+// a pane, hidden or in a tab, into a new tab before before_tab ("": last); then: called once it is there
+typedef void (*PaneInNewTab)(const char *window_id, const char *block_id);
+static void pane_to_new_tab(const char *block_id, const char *before_tab, PaneInNewTab then);
 static s32 command_panetotab(Args *a);
 static s32 command_tabmove(Args *a);
 static s32 command_tabs(Args *a);
 static s32 command_tabtosession(Args *a);
+static s32 command_panetosession(Args *a);
+// a float's place and size, as fractions of the tab's: x, y, w, h (saved ones have the same)
+static void float_bounds(const Json *layer, f64 bounds[4]);
 static s32 command_panefloat(Args *a);
 static s32 command_floatnew(Args *a);
 static s32 command_floatmove(Args *a);

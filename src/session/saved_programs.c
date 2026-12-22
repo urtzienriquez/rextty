@@ -179,30 +179,6 @@ static bool saved_claude_conversation(SaveContext *c, s32 pid, const char *cwd, 
 
 static bool proc_command(SaveContext *c, s32 pid, const char *shell_cwd, Buffer *run, char *program, u64 plen);
 
-// a process's fields from /proc/PID/stat, by number (5 pgrp, 8 tpgid); -1 if unknown
-static s64 proc_stat_field(s32 pid, s32 field)
-{
-    char st[1024];
-    if (!proc_read(pid, "stat", st, sizeof st, NULL))
-    {
-        return -1;
-    }
-    const char *p = strrchr(st, ')'); // (the name may hold spaces)
-    if (!p)
-    {
-        return -1;
-    }
-    for (s32 f = 2; f < field && *p; p++)
-    {
-        if (*p == ' ')
-        {
-            f++;
-        }
-    }
-    s64 v;
-    return sscanf(p, "%" SCNd64, &v) == 1 ? v : -1;
-}
-
 // Neovim's session brings a terminal buffer back by running its job again: for
 // :terminal, the shell. What ran in that shell (htop, R) is typed into the new one
 // by FILEx.vim, which Neovim runs after the session (matched by the buffer's name).

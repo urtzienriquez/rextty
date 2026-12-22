@@ -424,12 +424,7 @@ static void shell_on_new_tab(void *context, const Json *payload, const Json *err
     {
         return;
     }
-    Buffer b = {0};
-    buffer_append_text(&b, "\"window_id\":");
-    json_quote_str(&b, id);
-    json_kv(&b, "before_window_id", context);
-    session_call("session.move_window", (char *)b.p);
-    buffer_free(&b);
+    session_call_ids("session.move_window", "window_id", id, "before_window_id", context);
 }
 
 // a new shell (tab or split) starts in the focused pane's directory: the

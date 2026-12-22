@@ -11,11 +11,6 @@ static void gui_pane_created(Pane *p)
     app_theme_pane(p);
 }
 
-static bool gui_has_colors(void)
-{
-    return false; // (no theme: nvim_dark or nvim_light, themes.c)
-}
-
 static void gui_theme_changed(const Theme *theme)
 {
     // every row built again: the cells are the same (palette indices), their colors aren't

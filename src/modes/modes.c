@@ -1,5 +1,5 @@
 // rextty's modes, as in Neovim. NORMAL: keys move through the focused pane's
-// text (copy.c) and run rextty's own keys (keymap.c; space is the leader);
+// text (normal*.c) and run rextty's own keys (keymap.c; space is the leader);
 // nothing reaches the program. TERMINAL: every key goes to the program but
 // ctrl+\ ctrl+n (back to NORMAL, as in Neovim's terminal) and the keys mapped for
 // every mode. In a Neovim that's in a mode of its own (its terminal, insert...),
@@ -250,10 +250,6 @@ static const struct
     {'o', "g", "go"},
 };
 
-static void clue_label(Key k, char *buf, u64 n)
-{
-    key_name(k, buf, n);
-} // (as copy.c compares keys)
 static void clue_label_keymap(Key k, char *buf, u64 n)
 {
     key_name(key_spelling_denormalize(k), buf, n);
@@ -428,7 +424,7 @@ static const s32 KM_SIDE = 1, COPY_SIDE = 2;
 
 static void clue_add(void *context, const Key *keys, s32 n, const char *desc)
 {
-    void (*lab)(Key, char *, u64) = context == &KM_SIDE ? clue_label_keymap : clue_label;
+    void (*lab)(Key, char *, u64) = context == &KM_SIDE ? clue_label_keymap : key_name;
     if (n <= clue_box.np)
     {
         return;
@@ -494,7 +490,7 @@ static bool clue_context(bool *keymap_side)
     }
     for (s32 i = 0; i < n; i++)
     {
-        clue_label(keys[i], clue_box.prefix[i], sizeof clue_box.prefix[i]);
+        key_name(keys[i], clue_box.prefix[i], sizeof clue_box.prefix[i]);
     }
     clue_box.np = n;
     clue_box.mode = m;
@@ -705,20 +701,7 @@ static void clue_draw(void)
     {
         app.overlays[app.overlay_count++] = (OverlayBox){x0, y0, width, h + 2};
     }
-    for (s32 x = x0 + 1; x < x0 + width - 1; x++)
-    {
-        screen_put(s, x, y0, "─", frame, bg);
-        screen_put(s, x, y0 + h + 1, "─", frame, bg);
-    }
-    for (s32 y = y0 + 1; y <= y0 + h; y++)
-    {
-        screen_put(s, x0, y, "│", frame, bg);
-        screen_put(s, x0 + width - 1, y, "│", frame, bg);
-    }
-    screen_put(s, x0, y0, "╭", frame, bg);
-    screen_put(s, x0 + width - 1, y0, "╮", frame, bg);
-    screen_put(s, x0, y0 + h + 1, "╰", frame, bg);
-    screen_put(s, x0 + width - 1, y0 + h + 1, "╯", frame, bg);
+    screen_frame(s, x0, y0, width, h + 2, frame, bg);
     char title[200];
     u64 used = (u64)snprintf(title, sizeof title, " ");
     for (s32 i = 0; i < clue_box.np; i++)

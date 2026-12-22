@@ -94,7 +94,7 @@ static void tui_on_stdin(const u8 *data, u64 n)
             case IN_MOUSE:
                 if (!app_modal())
                 {
-                    key_flush_typed();
+                    key_flush_forward();
                     mouse_handle(&m);
                 }
                 break;
@@ -142,7 +142,7 @@ static void tui_on_stdin(const u8 *data, u64 n)
                 break;
         }
     }
-    key_flush_typed();
+    key_flush_forward();
     buffer_free(&in);
 }
 
@@ -162,7 +162,7 @@ static void tui_flush_pending_input(void)
     {
         app_forward(in.p, in.len); // (a character cut short: the program makes what it can of it)
     }
-    tui_on_stdin(in.p + used, in.len - used); // (and key_flush_typed)
+    tui_on_stdin(in.p + used, in.len - used); // (and key_flush_forward)
     buffer_free(&in);
 }
 
@@ -359,18 +359,8 @@ static void host_mirror(Pane *p)
         return;
     }
     GhosttyColorRgb pal[256];
+    theme_default_palette(pal);
     memcpy(pal, host.pal, sizeof host.pal);
-    static const u8 level[6] = {0, 95, 135, 175, 215, 255};
-    for (s32 i = 16; i < 232; i++)
-    {
-        s32 k = i - 16;
-        pal[i] = (GhosttyColorRgb){level[k / 36], level[k / 6 % 6], level[k % 6]};
-    }
-    for (s32 i = 232; i < 256; i++)
-    {
-        u8 g = (u8)(8 + 10 * (i - 232));
-        pal[i] = (GhosttyColorRgb){g, g, g};
-    }
     ghostty_terminal_set(p->term, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &host.fg);
     ghostty_terminal_set(p->term, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &host.bg);
     ghostty_terminal_set(p->term, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, pal);
@@ -501,26 +491,8 @@ static void tui_pane_created(Pane *p)
     app_theme_pane(p);
 }
 
-static void tui_pane_freed(Pane *pane)
-{
-}
-
 static void tui_option_defaults(Options *defaults)
 {
-}
-
-static bool tui_font_step(s32 step)
-{
-    return false;
-}
-
-static void tui_font_changed(void)
-{
-}
-
-static bool tui_has_colors(void)
-{
-    return true;
 }
 
 static void tui_theme_changed(const Theme *theme)
@@ -621,9 +593,9 @@ static s32 tui_run(const char *name)
 
         if (fds[1].revents)
         {
-            bool resized = false, quit = false, child = false;
+            bool resized = false, quit = false;
             bool cont = false;
-            term_read_signals(&resized, &quit, &child, &cont);
+            term_read_signals(&resized, &quit, &cont);
             if (cont)
             { // (stopped, by kill -STOP or -TSTP, and going again)
                 term_continue();

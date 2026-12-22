@@ -26,6 +26,11 @@ static void session_drop_kept(void);
 // ours was destroyed: go to another, or quit
 static void session_gone(void);
 static void session_call(const char *method, const char *extra);
+// one with an id ("block_id", "window_id"...), and another (other_id NULL: none)
+static void session_call_ids(const char *method, const char *key, const char *id, const char *other_key,
+                             const char *other_id);
+// {"session_id": ...}, what many methods of one session take
+static void session_payload(Buffer *b, const char *session_id);
 // the same, with a callback for the reply (context: copied, as rex_call_with)
 static s32 session_call_with(const char *method, const char *extra, RexReply reply, const void *context,
                              u64 context_size);

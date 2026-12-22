@@ -38,6 +38,10 @@ here. When a rule and the code disagree, fix the code or, if the rule is wrong, 
 - The session shown before stays attached with its panes in `app.kept_panes` (`session_swap_panes`): going back shows
   them at once. They are apart from `app.panes` so that no lookup finds a pane that isn't shown; only the loops that
   read streams see both (`pane_stream_at`), and what a kept pane's output would tell the user is left out (`Pane.kept`).
+- A closed pane is hidden (`session/hidden.c`; Rex: a detached block), its terminal kept in `app.panes` as another
+  tab's, so that showing it is as quick. Rex's view hasn't it: `app.hidden` (from `session.list_blocks`) does, asked for
+  before each view. A change made of several requests goes between `view_change_begin` and `_end`: Rex
+  does changes in order, but can read for a view before it does them, so the view is asked for after the last answer.
 - Work that can wait has a budget per tick, for all panes together (`HISTORY_TICK_MS`, `COMPRESS_TICK_MS`);
   with `REXTTY_LOG` a tick over 4 ms is logged, and how long each focus, tab or session change took.
 - Understand a problem before fixing it. A change that hides a symptom is not a fix.
@@ -123,7 +127,7 @@ here. When a rule and the code disagree, fix the code or, if the rule is wrong, 
 | `src/modes/` | `modes` (TERMINAL and NORMAL, the clue box), `normal*` (NORMAL's text: its commands, text, search, motions, running, changing the shell's command line, changing the text typed in a program (`normal_box`, its cursor moved by `normal_walk`), keys, drawing) |
 | `src/commands/` | `options`, `commands` (session, tab and rextty commands), `command_line` (the `:` table and completion), `actions`, `lua` (the state, autocmds), `lua_api` (the `rextty` module), `lua_complete`, `paneplugin` (panetypes and a pane's own keys), `async` (Lua's timers and programs) |
 | `src/ui/` | `picker` (the minibuffer: lists, prompts, completion, history), `ui` (messages, prompts, choosing a session) |
-| `src/session/` | saved sessions (`saved`, `saved_programs`, `save`, `restore`, `saved_list`), `navigation` (undo, focus history), `marks` (marks and the jump list), `targets` (naming sessions, tabs and panes; the list of every pane), `pane_commands`, `activity`, `watch` (agents that report nothing, seen by their screen), `resume`, `nvim` |
+| `src/session/` | saved sessions (`saved`, `saved_programs`, `save`, `restore`, `saved_list`), `navigation` (undo, focus history), `marks` (marks and the jump list), `hidden` (hidden panes: closing, showing, `:undo` of a hide), `targets` (naming sessions, tabs and panes; the list of every pane), `pane_commands`, `activity`, `watch` (agents that report nothing, seen by their screen), `resume`, `nvim` |
 | `src/help/` | `help` (`:help`: the pages compiled in, tags, rendering, the reader pane both use, `K`), `tutor` (`:tutor`: the lessons and their exercises); `help_pages.h` is made from `doc/` |
 | `doc/` | the help's pages in Neovim's help format (`help.txt` is the contents), and `tutor.txt`; `tools/gen_help.py` makes `src/help/help_pages.h` from them (a Makefile rule) |
 | `src/apps/` | `main.c` (the unity file, the arguments, which front end runs), `frontend` (what the shared code asks of a front end, sent to the running one), `cli` (the commands that do their work and end: `rextty sessions`, `help`...) |
@@ -217,7 +221,8 @@ plural noun (`:keys`, `:commands`, `:sessions`, `:servers`, `:clients`, `:resume
 it has no plural (`:activity`). A command with an object and no verb takes the thing's name
 (`:session NAME`). Every command has a one-line help, `ARGS what it does`, shown by
 `:commands` and completion. `:` runs commands only, as Neovim's runs Ex commands: an action
-runs with `:action NAME`, Lua with `:lua`. The full list is the table `commands` in
+runs with `:action NAME`, Lua with `:lua`. Neovim's buffer commands (`:ls :b :bd :bn :bp :sb`) are short forms of the pane commands
+(`command_buffer`): a pane is what a buffer is there. The full list is the table `commands` in
 `commands/command_line.c`; adding one is a line there, its function, (if it takes words)
 its completions in the same table, and its help.
 
@@ -255,18 +260,22 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
 - Colours, as Neovim's highlight groups: `rextty.color.set(name, value)`, `get`, `list` change and read one
   colour of what is shown (a theme's, by name or palette number, or rextty's own); in a `theme_changed`
   autocmd (Neovim's `ColorScheme`) they go with every theme.
+- Scope: a session is what an instance of Neovim is: its panes (buffers: numbers and names) and tabs are its own, and
+  a command, completion or list sees only them. What sees the others says so by its name (`:sessions`, `:tabtosession`,
+  `:panetosession`), is about what needs you anywhere (`:activity`, `]a`), or goes back to where you were (`<C-o>`,
+  global marks). A pane's whole Rex id names it from any session, for scripts and events.
 - Naming things: a session, tab or pane is named as `rex` names it (a *target*, `session/targets.c`): `0`
-  the current one, its id or the end of it (Rex's lists show the last 6), or its name (a tab: its number
-  too). One name works in rextty (`:pane tests`), Lua (`{ pane = "tests" }`) and a script
-  (`rex send -b tests`); a name two have is an error asking for the id. A command that acts on a pane
+  the current one, its id or the end of it (Rex's lists show the last 6), or its name (a tab, a pane: its number
+  too; a pane's is rextty's, `Pane.number`). One name works in rextty (`:pane tests`), Lua (`{ pane = "tests" }`) and a script
+  (`rex send -b tests`); a name two have is an error asking for the number. A command that acts on a pane
   takes a target, as Neovim's API takes a buffer (0: the current one).
-- Data, as Neovim's `nvim_list_bufs` and `getbufinfo`: a `list` lists every one, in every session,
-  and options narrow it (`rextty.tab.list({ session = 0 })`, `rextty.pane.list({ tab = 0 })`);
+- Data, as Neovim's `nvim_list_bufs` and `getbufinfo`: a `list` lists the session's, or another's
+  (`rextty.tab.list({ session = "work" })`), or a tab's (`rextty.pane.list({ tab = 0 })`);
   `rextty.session.list()`, `rextty.session.current()`, `rextty.server.list()`, `rextty.server.current()`, `rextty.client.list()`, `rextty.pane.get(target)`, `rextty.pane.current()`.
   `:panes` is the same list for a person (`:ls`), with Neovim-like marks.
 - Terminals, as Neovim's channels: `rextty.pane.send(text, { pane, keys, submit })` (keys in Neovim's
   notation; submit: paste then Enter, Rex's `input` method), `rextty.pane.text(target, opts)` (Rex's
-  `format`): any pane, in any session. `:panesend` reads the notation (`:panesend make<CR>`).
+  `format`). `:panesend` reads the notation (`:panesend make<CR>`).
 - Later, as Neovim's `vim.defer_fn` and `vim.system`: `rextty.timer.set/del/list` and
   `rextty.system(argv, opts, on_exit)` (`commands/async.c`); their functions run from `app_tick`, and
   the front ends poll the programs' pipes.
@@ -275,7 +284,7 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
 - `rextty.opt.<name>`: read and set any option; a wrong value is an error naming what is
   allowed. A table option (`theme = {dark = …, light = …}`) is assigned whole.
 - Events (`rextty.autocmd`): `attached`, `session_changed`, `tab_changed`, `pane_changed`,
-  `panetype`, `theme_changed`, `mode_changed`, `pane_opened`, `pane_closed`, `command_finished`,
+  `panetype`, `theme_changed`, `mode_changed`, `pane_opened`, `pane_closed`, `pane_hidden`, `pane_shown`, `command_finished`,
   `pane_exited`, `bell`, `client_attached`, `client_detached`. The callback gets one table, as Neovim's: `event`, `session`, and what the
   event is about (`tab`, `pane`, `panetype`, `theme`, `mode`, `exit_code`, `client`). An event found where Lua
   can't run (a pane's output being read) is queued for `app_tick` (`config_emit_later`).
@@ -295,7 +304,7 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
 ### Options (`rextty.opt`)
 
 Named object first, then what they set, with the unit where there is one:
-`tab_base_index`, `pane_resize_step`, `pane_borders`, `pane_dim_unfocused`,
+`tab_base_index`, `pane_resize_step`, `pane_borders`, `pane_hidden`, `pane_dim_unfocused`,
 `undo_seconds`, `clue_delay_ms`, `minibuffer_lines`, `scroll_enters_normal`,
 `yank_enters_terminal`, `yank_highlight_ms`, `bar`, `activity_marks`, `activity_agents`, `bar_right`, `tab_title`, `notify_desktop`,
 `notify_command_seconds`, `remote_control`, `shell`, `shell_integration`, `start_mode`, `leader`, `mouse`,

@@ -40,7 +40,5 @@ static const char *keymap_status(char *buf, u64 n);
 static bool keymap_waiting(void);
 static s32 keymap_count(void);
 static bool keymap_get(s32 i, KeymapInfo *out);
-static s32 keymap_server_actions(void);
-static bool keymap_server_action(s32 i, const char **name, const char **title, const char **kind);
 
 #endif

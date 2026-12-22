@@ -56,42 +56,17 @@ static void notify_failure(const char *prefix)
 // ---------------------------------------------------------------------------
 // a line of text, or a y/n question: the minibuffer too
 
-typedef struct
-{
-    PromptDone done;
-    _Alignas(16) u8 context[UI_CONTEXT_SIZE];
-} PromptContext;
-
-static void prompt_on_done(void *context, s32 idx, const char *text, const char *key)
-{
-    PromptContext *c = context;
-    if (c->done)
-    {
-        c->done(c->context, text);
-    }
-}
-
-static void prompt_open(const char *label, const char *initial, bool confirm, PromptDone done, const void *context,
+static void prompt_open(const char *label, const char *initial, bool confirm, PickDone done, const void *context,
                         u64 context_size)
 {
-    PromptContext c = {.done = done};
-    if (context_size > sizeof c.context)
-    {
-        LOG("prompt: context too large (%" PRIu64 " bytes)", context_size);
-        return;
-    }
-    if (context_size)
-    {
-        memcpy(c.context, context, context_size);
-    }
     PickerOptions o = {.prompt = label, .input = true, .confirm = confirm, .initial = initial};
-    picker_open(NULL, 0, &o, prompt_on_done, &c, sizeof c);
+    picker_open(NULL, 0, &o, done, context, context_size);
 }
 
 // ---------------------------------------------------------------------------
 // the session picker
 
-static void ui_on_rename_picked(void *context, const char *text)
+static void ui_on_rename_picked(void *context, s32 index, const char *text, const char *key)
 {
     if (!text || !*text)
     {
@@ -200,45 +175,6 @@ static void ui_pick_session(void)
                        .arena = arena};
     picker_open(items, l.n, &o, ui_on_session_picked, &l, sizeof l);
     scratch_end(scratch);
-}
-
-// ---------------------------------------------------------------------------
-// rextty.ui.select() and the other lists
-
-typedef struct
-{
-    SelectDone done;
-    _Alignas(16) u8 context[UI_CONTEXT_SIZE];
-} SelectContext;
-
-static void ui_on_selected(void *context, s32 idx, const char *query, const char *key)
-{
-    SelectContext *c = context;
-    c->done(c->context, query ? idx : -1, query);
-}
-
-// a list in the minibuffer, with the options given (prompt, keys, refresh)
-static s32 ui_select_with(const char **items, s32 n, const PickerOptions *picker_options, SelectDone done,
-                          const void *context, u64 context_size)
-{
-    SelectContext c = {.done = done};
-    if (context_size > sizeof c.context)
-    {
-        LOG("select: context too large (%" PRIu64 " bytes)", context_size);
-        return -1;
-    }
-    if (context_size)
-    {
-        memcpy(c.context, context, context_size);
-    }
-    return picker_open(items, n, picker_options, ui_on_selected, &c, sizeof c);
-}
-
-static s32 ui_select(const char **items, s32 n, const char *prompt, SelectDone done, const void *context,
-                     u64 context_size)
-{
-    PickerOptions o = {.prompt = prompt && *prompt ? prompt : "> "};
-    return ui_select_with(items, n, &o, done, context, context_size);
 }
 
 // a list of lines (one choice each) in the minibuffer

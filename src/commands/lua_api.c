@@ -46,22 +46,9 @@ static void lua_api_to_json(lua_State *l, s32 idx, Buffer *b, s32 depth)
         case LUA_TBOOLEAN:
             buffer_append_text(b, lua_toboolean(l, idx) ? "true" : "false");
             break;
-        case LUA_TNUMBER: {
-            f64 d = lua_tonumber(l, idx);
-            if (!isfinite(d))
-            {
-                buffer_append_text(b, "null"); // (JSON has no inf or nan)
-            }
-            else if (d < 1e15 && d > -1e15 && d == (f64)(s64)d)
-            {
-                buffer_printf(b, "%" PRId64, (s64)d);
-            }
-            else
-            {
-                buffer_printf(b, "%.17g", d);
-            }
+        case LUA_TNUMBER:
+            json_write_number(b, lua_tonumber(l, idx));
             break;
-        }
         case LUA_TSTRING: {
             u64 n;
             const char *str = lua_tolstring(l, idx, &n);
@@ -117,25 +104,33 @@ static void lua_api_to_json(lua_State *l, s32 idx, Buffer *b, s32 depth)
     }
 }
 
-// NORMAL mode's text keys: modes NULL ("copy": where the command makes sense) or "n", "v", "o"
-static void lua_api_set_normal(lua_State *l, const char *lhs, const char *desc, const char *modes)
+// the function at idx as a reference (config_unref lets go of it), 0 if it is none
+static s32 lua_api_function_ref(lua_State *l, s32 idx)
 {
-    s32 ref = 0;
-    if (lua_isfunction(l, 3))
+    if (!lua_isfunction(l, idx))
     {
-        lua_pushvalue(l, 3);
-        ref = luaL_ref(l, LUA_REGISTRYINDEX);
+        return 0;
     }
-    const char *rhs = ref ? NULL : luaL_checkstring(l, 3);
-    if (modes ? normal_map_set_modes(modes, lhs, rhs, ref, desc) : normal_map_set(lhs, rhs, ref, desc))
+    lua_pushvalue(l, idx);
+    return luaL_ref(l, LUA_REGISTRYINDEX);
+}
+
+// the waiting error (base/errors.h) as a Lua error, after the function's name if given
+static s32 lua_api_raise(lua_State *l, const char *function)
+{
+    char message[512];
+    take_error(message, sizeof message);
+    return function ? luaL_error(l, "%s: %s", function, message) : luaL_error(l, "%s", message);
+}
+
+// NORMAL mode's text keys, of every pane or (pane) of one only: modes "n", "v", "o"
+static void lua_api_set_normal(lua_State *l, const char *pane, const char *lhs, const char *desc, const char *modes)
+{
+    s32 ref = lua_api_function_ref(l, 3);
+    if (normal_map_set_pane(pane, modes, lhs, ref ? NULL : luaL_checkstring(l, 3), ref, desc))
     {
-        if (ref)
-        {
-            config_unref(ref);
-        }
-        char err[512];
-        take_error(err, sizeof err);
-        luaL_error(l, "%s", err);
+        config_unref(ref);
+        lua_api_raise(l, "keymap.set");
     }
 }
 
@@ -153,17 +148,16 @@ static const char *lua_api_normal_modes(const char *mode)
     return NULL;
 }
 
-// opts.pane (at idx): the key is the focused pane's own (|paneplugin|)
-static bool lua_api_is_pane_key(lua_State *l, s32 idx)
+static bool lua_api_opts_bool(lua_State *l, s32 index, const char *name)
 {
-    if (!lua_istable(l, idx))
+    if (!lua_istable(l, index))
     {
         return false;
     }
-    lua_getfield(l, idx, "pane");
-    bool pane = lua_toboolean(l, -1);
+    lua_getfield(l, index, name);
+    bool value = lua_toboolean(l, -1);
     lua_pop(l, 1);
-    return pane;
+    return value;
 }
 
 // a pane's own keys are NORMAL mode's: its modes for a keymap mode, or a Lua error
@@ -181,32 +175,14 @@ static const char *lua_api_pane_modes(lua_State *l, const char *what, const char
     return modes;
 }
 
-// rextty.keymap.set(mode, lhs, rhs, { pane = true }): a key of the focused pane only
-static void lua_api_set_pane(lua_State *l, const char *mode, const char *lhs, const char *desc)
-{
-    const char *modes = lua_api_pane_modes(l, "keymap.set", mode);
-    s32 ref = 0;
-    if (lua_isfunction(l, 3))
-    {
-        lua_pushvalue(l, 3);
-        ref = luaL_ref(l, LUA_REGISTRYINDEX);
-    }
-    if (normal_map_set_pane(app.focused, modes, lhs, ref ? NULL : luaL_checkstring(l, 3), ref, desc))
-    {
-        config_unref(ref);
-        char err[512];
-        take_error(err, sizeof err);
-        luaL_error(l, "keymap.set: %s", err);
-    }
-}
-
 static void lua_api_set_one(lua_State *l, const char *mode)
 {
     const char *lhs = luaL_checkstring(l, 2);
-    const char *desc = NULL;
-    if (lua_api_is_pane_key(l, 4))
+    const char *desc = lua_istable(l, 4) ? lua_api_string_field(l, 4, "desc") : NULL;
+    if (lua_api_opts_bool(l, 4, "pane"))
     {
-        lua_api_set_pane(l, mode, lhs, lua_api_string_field(l, 4, "desc"));
+        const char *modes = lua_api_pane_modes(l, "keymap.set", mode);
+        lua_api_set_normal(l, app.focused, lhs, desc, modes);
         return;
     }
     const char *cm = lua_api_normal_modes(mode);
@@ -224,23 +200,12 @@ static void lua_api_set_one(lua_State *l, const char *mode)
     }
     if (cm || (normal && is_text_command))
     {
-        if (lua_istable(l, 4))
-        {
-            desc = lua_api_string_field(l, 4, "desc");
-        }
-        lua_api_set_normal(l, lhs, desc, cm ? cm : "n");
+        lua_api_set_normal(l, "", lhs, desc, cm ? cm : "n");
         return;
     }
-    if (lua_istable(l, 4))
+    s32 ref = lua_api_function_ref(l, 3), r;
+    if (ref)
     {
-        desc = lua_api_string_field(l, 4, "desc");
-    }
-    s32 ref = 0;
-    s32 r;
-    if (lua_isfunction(l, 3))
-    {
-        lua_pushvalue(l, 3);
-        ref = luaL_ref(l, LUA_REGISTRYINDEX);
         char a[48];
         snprintf(a, sizeof a, "{\"ref\":%d}", ref);
         r = keymap_user_set(mode, lhs, "rextty.lua", a, ref, desc);
@@ -267,20 +232,15 @@ static void lua_api_set_one(lua_State *l, const char *mode)
     }
     if (r)
     {
-        if (ref)
-        {
-            config_unref(ref);
-        }
-        char err[512];
-        take_error(err, sizeof err);
-        luaL_error(l, "%s", err);
+        config_unref(ref);
+        lua_api_raise(l, NULL);
     }
 }
 
 static void lua_api_del_one(lua_State *l, const char *mode)
 {
     const char *lhs = luaL_checkstring(l, 2), *cm = lua_api_normal_modes(mode);
-    if (lua_api_is_pane_key(l, 3))
+    if (lua_api_opts_bool(l, 3, "pane"))
     {
         if (!normal_map_del_pane(app.focused, lua_api_pane_modes(l, "keymap.del", mode), lhs))
         {
@@ -290,14 +250,12 @@ static void lua_api_del_one(lua_State *l, const char *mode)
     }
     if (cm)
     {
-        normal_map_del_modes(cm, lhs);
+        normal_map_del_pane("", cm, lhs);
     }
-    else if (((strcmp(mode, "n") && strcmp(mode, "normal")) || !normal_map_del_modes("n", lhs)) &&
+    else if (((strcmp(mode, "n") && strcmp(mode, "normal")) || !normal_map_del_pane("", "n", lhs)) &&
              keymap_user_del(mode, lhs))
     {
-        char err[512];
-        take_error(err, sizeof err);
-        luaL_error(l, "%s", err);
+        lua_api_raise(l, NULL);
     }
 }
 
@@ -322,23 +280,15 @@ static void lua_api_each_mode(lua_State *l, s32 idx, void (*fn)(lua_State *, con
 }
 
 // rextty.keymap.group(mode, lhs, name): the clue box shows "+name" for keys that start with lhs
+static void lua_api_group_one(lua_State *l, const char *mode)
+{
+    clue_group_set(mode, luaL_checkstring(l, 2), luaL_checkstring(l, 3));
+}
+
 static s32 lua_api_keymap_group(lua_State *l)
 {
-    const char *lhs = luaL_checkstring(l, 2), *name = luaL_checkstring(l, 3);
-    if (lua_type(l, 1) == LUA_TTABLE)
-    {
-        s32 n = (s32)lua_objlen(l, 1);
-        for (s32 i = 1; i <= n; i++)
-        {
-            lua_rawgeti(l, 1, i);
-            clue_group_set(luaL_checkstring(l, -1), lhs, name);
-            lua_pop(l, 1);
-        }
-    }
-    else
-    {
-        clue_group_set(luaL_checkstring(l, 1), lhs, name);
-    }
+    luaL_checkstring(l, 2), luaL_checkstring(l, 3); // (before any mode's is set)
+    lua_api_each_mode(l, 1, lua_api_group_one);
     return 0;
 }
 
@@ -356,7 +306,7 @@ static s32 lua_api_keymap_set(lua_State *l)
         luaL_checkstring(l, 3);
     }
     lua_api_each_mode(l, 1, lua_api_set_one);
-    if (!lua_api_is_pane_key(l, 4))
+    if (!lua_api_opts_bool(l, 4, "pane"))
     { // (a pane's own keys are rextty's alone: Rex's keymap stays as it is)
         lua_api_keymap_changed();
     }
@@ -367,7 +317,7 @@ static s32 lua_api_keymap_del(lua_State *l)
 {
     clear_error();
     lua_api_each_mode(l, 1, lua_api_del_one);
-    if (!lua_api_is_pane_key(l, 3))
+    if (!lua_api_opts_bool(l, 3, "pane"))
     {
         lua_api_keymap_changed();
     }
@@ -445,29 +395,9 @@ static s32 lua_api_action_list(lua_State *l)
 {
     lua_newtable(l);
     s32 k = 1;
-    for (s32 i = 0;; i++)
+    const char *name, *title;
+    for (s32 i = 0; action_next(&i, &name, &title);)
     {
-        const char *title, *name = action_at(i, &title);
-        if (!name)
-        {
-            break;
-        }
-        if (action_hidden(name))
-        {
-            continue;
-        }
-        lua_createtable(l, 0, 2);
-        lua_pushstring(l, name), lua_setfield(l, -2, "name");
-        lua_pushstring(l, title), lua_setfield(l, -2, "title");
-        lua_rawseti(l, -2, k++);
-    }
-    for (s32 i = 0; i < keymap_server_actions(); i++)
-    {
-        const char *name, *title, *kind;
-        if (!keymap_server_action(i, &name, &title, &kind) || action_hidden(name) || action_find(name))
-        {
-            continue;
-        }
         lua_createtable(l, 0, 2);
         lua_pushstring(l, name), lua_setfield(l, -2, "name");
         lua_pushstring(l, title ? title : ""), lua_setfield(l, -2, "title");
@@ -651,9 +581,7 @@ static void lua_api_opts_session(lua_State *l, s32 index, const char *function, 
     lua_pop(l, 1); // (a string stays in the table)
     if (target && target_session(target, session_id, size))
     {
-        char message[256];
-        take_error(message, sizeof message);
-        luaL_error(l, "%s: %s", function, message);
+        lua_api_raise(l, function);
     }
 }
 
@@ -669,9 +597,7 @@ static s32 lua_api_client_list(lua_State *l)
     if (count < 0)
     {
         scratch_end(scratch);
-        char message[256];
-        take_error(message, sizeof message);
-        return luaL_error(l, "client.list: %s", message);
+        return lua_api_raise(l, "client.list");
     }
     lua_createtable(l, count, 0);
     for (s32 i = 0; i < count; i++)
@@ -709,27 +635,33 @@ static s32 lua_api_client_list(lua_State *l)
     return 1;
 }
 
-// rextty.tab.list({ session = target }): every tab of every session (or of one), as { id, name, index, active,
-// session }
+// the panes of the session opts.session names (none: the one on screen), or a Lua error naming the function
+static s32 lua_api_opts_panes(lua_State *l, const char *function, Arena *arena, PaneInfo **out)
+{
+    char session_id[96];
+    lua_api_opts_session(l, 1, function, session_id, sizeof session_id);
+    s32 count = target_pane_list(arena, *session_id ? session_id : app.session_id, out);
+    clear_error();
+    return count;
+}
+
+// rextty.tab.list({ session = target }): the session's tabs, as { id, name, index, active, session }
 static s32 lua_api_tab_list(lua_State *l)
 {
     clear_error(); // (a call from Lua starts clean: only the first error is kept)
-    char session_id[96];
-    lua_api_opts_session(l, 1, "tab.list", session_id, sizeof session_id);
     ArenaTemp scratch = scratch_begin(NULL);
     PaneInfo *items;
-    s32 count = target_pane_list(scratch.arena, strcmp(session_id, app.session_id) != 0, &items);
+    s32 count = lua_api_opts_panes(l, "tab.list", scratch.arena, &items);
     if (count < 0)
     {
         scratch_end(scratch);
-        clear_error();
         return luaL_error(l, "tab.list: can't list the sessions");
     }
     lua_createtable(l, 0, 0);
     s32 n = 0;
     for (s32 i = 0; i < count; i++)
     {
-        bool seen = (*session_id && strcmp(items[i].session_id, session_id) != 0);
+        bool seen = items[i].hidden;
         for (s32 j = 0; j < i && !seen; j++)
         {
             seen = !strcmp(items[j].tab_id, items[i].tab_id); // (a tab once, for its first pane)
@@ -758,11 +690,16 @@ static void lua_api_push_pane(lua_State *l, const PaneInfo *info)
     const Activity *activity = activity_get(info->block_id);
     lua_createtable(l, 0, 20);
     lua_pushstring(l, info->block_id), lua_setfield(l, -2, "id");
+    if (info->number)
+    {
+        lua_pushinteger(l, info->number), lua_setfield(l, -2, "number");
+    }
     lua_pushstring(l, target_short_id(info->block_id)), lua_setfield(l, -2, "short_id");
     lua_pushstring(l, info->name), lua_setfield(l, -2, "name");
     lua_pushstring(l, info->session_id), lua_setfield(l, -2, "session");
     lua_pushstring(l, info->tab_id), lua_setfield(l, -2, "tab");
     lua_pushboolean(l, info->floating), lua_setfield(l, -2, "floating");
+    lua_pushboolean(l, info->hidden), lua_setfield(l, -2, "hidden");
     char cwd[4096];
     pane_cwd(p, cwd, sizeof cwd);
     lua_pushstring(l, *cwd ? cwd : activity ? activity->cwd : ""), lua_setfield(l, -2, "cwd");
@@ -837,13 +774,11 @@ static bool lua_api_pane_in_tab(const PaneInfo *info, const char *target)
     return !strcmp(target, number) || target_matches(target, info->tab_id, info->tab_name);
 }
 
-// rextty.pane.list({ session = target, tab = target }): every pane of every session, or of one session or tab (a
-// tab of the session given, else of the one on screen)
+// rextty.pane.list({ session = target, tab = target }): the session's panes, or one tab's
 static s32 lua_api_pane_list(lua_State *l)
 {
     clear_error(); // (a call from Lua starts clean: only the first error is kept)
-    char session_id[96], tab_buffer[32];
-    lua_api_opts_session(l, 1, "pane.list", session_id, sizeof session_id);
+    char tab_buffer[32];
     const char *tab = NULL;
     if (lua_istable(l, 1))
     {
@@ -851,25 +786,19 @@ static s32 lua_api_pane_list(lua_State *l)
         tab = lua_api_target(l, -1, tab_buffer, sizeof tab_buffer);
         lua_pop(l, 1); // (a string stays in the table)
     }
-    if (tab && !*session_id)
-    {
-        copy_text(session_id, sizeof session_id, app.session_id); // (a tab's number: of the session on screen)
-    }
     ArenaTemp scratch = scratch_begin(NULL);
     PaneInfo *items;
-    s32 count = target_pane_list(scratch.arena, strcmp(session_id, app.session_id) != 0, &items);
+    s32 count = lua_api_opts_panes(l, "pane.list", scratch.arena, &items);
     if (count < 0)
     {
         scratch_end(scratch);
-        clear_error();
         return luaL_error(l, "pane.list: can't list the sessions");
     }
     lua_createtable(l, count, 0);
     s32 n = 0;
     for (s32 i = 0; i < count; i++)
     {
-        if ((*session_id && strcmp(items[i].session_id, session_id) != 0) ||
-            (tab && !lua_api_pane_in_tab(&items[i], tab)))
+        if (tab && !lua_api_pane_in_tab(&items[i], tab))
         {
             continue;
         }
@@ -893,22 +822,8 @@ static void lua_api_opts_pane(lua_State *l, s32 index, const char *function, Pan
     }
     if (target_pane(target, out))
     {
-        char message[256];
-        take_error(message, sizeof message);
-        luaL_error(l, "%s: %s", function, message);
+        lua_api_raise(l, function);
     }
-}
-
-static bool lua_api_opts_bool(lua_State *l, s32 index, const char *name)
-{
-    if (!lua_istable(l, index))
-    {
-        return false;
-    }
-    lua_getfield(l, index, name);
-    bool value = lua_toboolean(l, -1);
-    lua_pop(l, 1);
-    return value;
 }
 
 // rextty.pane.text(target, { scrollback = true, lines = N }): a pane's lines (as nvim_buf_get_lines), the screen or
@@ -931,18 +846,14 @@ static s32 lua_api_pane_text(lua_State *l)
     }
     if (target_pane(lua_api_target(l, 1, number, sizeof number), &info))
     {
-        char message[256];
-        take_error(message, sizeof message);
-        return luaL_error(l, "pane.text: %s", message);
+        return lua_api_raise(l, "pane.text");
     }
     ArenaTemp scratch = scratch_begin(NULL);
     Buffer text = {.arena = scratch.arena};
     if (pane_text(info.session_id, info.block_id, wanted >= 0 || lua_api_opts_bool(l, 2, "scrollback"), &text))
     {
-        char message[256];
-        take_error(message, sizeof message);
         scratch_end(scratch);
-        return luaL_error(l, "pane.text: %s", message);
+        return lua_api_raise(l, "pane.text");
     }
     const char *start = text.len ? (const char *)text.p : "", *end = start + text.len;
     while (end > start && (end[-1] == '\n' || end[-1] == ' '))
@@ -991,9 +902,7 @@ static s32 lua_api_pane_send(lua_State *l)
     PaneSendOptions how = {.keys = lua_api_opts_bool(l, 2, "keys"), .submit = lua_api_opts_bool(l, 2, "submit")};
     if (pane_input_send_text(info.session_id, info.block_id, text, n, how))
     {
-        char message[256];
-        take_error(message, sizeof message);
-        return luaL_error(l, "pane.send: %s", message);
+        return lua_api_raise(l, "pane.send");
     }
     return 0;
 }
@@ -1006,9 +915,7 @@ static s32 lua_api_feedkeys(lua_State *l)
     clear_error();
     if (key_feed(keys, size))
     {
-        char message[256];
-        take_error(message, sizeof message);
-        return luaL_error(l, "feedkeys: %s", message);
+        return lua_api_raise(l, "feedkeys");
     }
     return 0;
 }
@@ -1328,9 +1235,7 @@ static s32 lua_api_theme_set(lua_State *l)
         {
             fail("theme.set: a name");
         }
-        char message[512];
-        take_error(message, sizeof message);
-        return luaL_error(l, "%s", message);
+        return lua_api_raise(l, NULL);
     }
     lua_getfield(l, LUA_REGISTRYINDEX, THEMES);
     lua_pushvalue(l, 2);
@@ -1377,9 +1282,7 @@ static s32 lua_api_theme_get_table(lua_State *l)
         {
             fail("theme: %s: no theme of that name (:themes lists them)", name);
         }
-        char message[512];
-        take_error(message, sizeof message);
-        return luaL_error(l, "%s", message);
+        return lua_api_raise(l, NULL);
     }
     char text[16];
     lua_createtable(l, 0, 7);
@@ -1431,9 +1334,7 @@ static s32 lua_api_color_set(lua_State *l)
     clear_error();
     if (theme_color_set(name, palette_index, lua_tostring(l, 2)))
     {
-        char message[512];
-        take_error(message, sizeof message);
-        return luaL_error(l, "%s", message);
+        return lua_api_raise(l, NULL);
     }
     return 0;
 }
@@ -1492,7 +1393,7 @@ typedef struct
     u64 generation;
 } LuaPick;
 
-static void lua_api_on_select_done(void *context, s32 idx, const char *query)
+static void lua_api_on_select_done(void *context, s32 idx, const char *query, const char *key)
 {
     LuaPick *r = context;
     if (config_lua && r->generation == config_generation)
@@ -1567,7 +1468,8 @@ static s32 lua_api_ui_select(lua_State *l)
     r.items_ref = luaL_ref(l, LUA_REGISTRYINDEX);
     lua_pushvalue(l, 3);
     r.fn_ref = luaL_ref(l, LUA_REGISTRYINDEX);
-    s32 ok = ui_select(labels, n, prompt ? prompt : "> ", lua_api_on_select_done, &r, sizeof r);
+    PickerOptions picker_options = {.prompt = prompt && *prompt ? prompt : "> "};
+    s32 ok = picker_open(labels, n, &picker_options, lua_api_on_select_done, &r, sizeof r);
     lua_settop(l, base - 1);
     if (ok)
     { // (didn't start: notified)
@@ -1578,7 +1480,7 @@ static s32 lua_api_ui_select(lua_State *l)
 }
 
 // (the prompt always ends here, cancelled too: the function is let go of here)
-static void lua_api_on_input_done(void *context, const char *text)
+static void lua_api_on_input_done(void *context, s32 index, const char *text, const char *key)
 {
     LuaPick *r = context;
     if (!config_lua || r->generation != config_generation)
@@ -1746,9 +1648,7 @@ static s32 lua_api_mark_set(lua_State *l)
     }
     if (mark_set_at(name, p, at))
     {
-        char err[512];
-        take_error(err, sizeof err);
-        return luaL_error(l, "%s", err);
+        return lua_api_raise(l, NULL);
     }
     return 0;
 }
@@ -1931,9 +1831,7 @@ static s32 lua_api_system(lua_State *l)
     if (id < 0)
     {
         config_unref(ref);
-        char message[256];
-        take_error(message, sizeof message);
-        return luaL_error(l, "system: %s", message);
+        return lua_api_raise(l, "system");
     }
     lua_createtable(l, 0, 2);
     lua_pushinteger(l, id), lua_setfield(l, -2, "id");

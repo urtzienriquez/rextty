@@ -4,8 +4,7 @@
 #include "../src/rextty.c"
 #include "frontend_none.c"
 
-static s32 failures;
-
+#undef CHECK // (with the error)
 #define CHECK(what, cond)                                                                                              \
     do                                                                                                                 \
     {                                                                                                                  \
@@ -41,6 +40,17 @@ static void test_targets(void)
     CHECK("Rex's made-up name is a label, not a name", !target_pane("shell", &info) && !info.name[0]);
     CHECK("the end of an id", !target_pane("cc33", &info) && !strcmp(info.block_id, "block:0000-cccc33"));
     CHECK("the whole id", !target_pane("block:0000-dddd44", &info) && !strcmp(info.block_id, "block:0000-dddd44"));
+    CHECK("not of this session", target_pane("elsewhere", &info) && strstr(error_message(), "in this session"));
+    Pane first = {.block_id = "block:0000-cccc33"}, second = {.block_id = "block:0000-aaaa11"},
+         *panes[] = {&first, &second};
+    app.panes = panes, app.pane_count = 2;
+    pane_number_new();
+    CHECK("numbers, in the order made", second.number == 1 && first.number == 2);
+    CHECK("a number", !target_pane("2", &info) && !strcmp(info.block_id, "block:0000-cccc33") && info.number == 2);
+    app.pane_count = 1, first.number = 0, app.last_pane_number = 7;
+    pane_number_new();
+    CHECK("a number isn't given twice", first.number == 8);
+    app.panes = NULL, app.pane_count = 0;
     clear_error();
     CHECK("a name two panes have", target_pane("dup", &info) && strstr(error_message(), "2 panes are named dup"));
     clear_error();

@@ -32,8 +32,6 @@ static s32 command_sessionprevious(Args *a);
 static s32 command_sessionrename(Args *a);
 // the index of the tab shown (-1: none)
 static s32 tab_current_index(void);
-// a tab named N, +N, -N, $ or # (Neovim's tab commands): its index, or -1 (and fail)
-static s32 tab_index_named(const char *word);
 static s32 command_tabnew(Args *a);
 static void tab_focus_id(const char *id);
 static s32 command_tabnext(Args *a);
@@ -51,6 +49,11 @@ static s32 command_direction_arg(Args *a);
 static s32 command_paneresize(Args *a);
 static s32 command_panezoom(Args *a);
 static s32 command_paneclose(Args *a);
+// end a pane, or a tab with its panes, held for :undo
+static void command_close_block(const char *id);
+static void command_close_tab(const char *id);
+// a word for where a split goes, as Rex's direction and side; -1: none (no error recorded)
+static s32 command_split_side(const char *word, const char **direction, const char **side);
 static s32 command_paneonly(Args *a);
 // TEXT: typed into the pane; nothing: the next key is sent to it as it is
 static s32 command_panesend(Args *a);

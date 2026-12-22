@@ -6,7 +6,6 @@
 typedef struct
 {
     s32 x, y, w, h;
-    char layer_id[96];
 } FloatLayer;
 
 typedef struct
@@ -36,7 +35,10 @@ typedef struct
 
 static void view_side_limits(s32 usable, s32 min_a, s32 min_b, s32 *lo, s32 *hi);
 static bool view_has_block(const Json *view, const char *id);
-static const char *view_active_tab_id(void);
+// a block's entry in a tab's view, NULL if the tab hasn't it; its layer too (layer NULL: not wanted)
+static const Json *view_tab_block(const Json *tab, const char *block_id, const Json **layer);
+// the block at an edge of a part of a layout: the first one, or the last (take_after); "" if none
+static const char *view_edge_block(const Json *node, bool take_after);
 // a block's own name, from its view (any session's), or NULL while it has the one Rex made up
 static const char *view_label_of(const Json *block);
 // a pane's own name, or NULL while it has the one Rex made up
@@ -52,6 +54,13 @@ static void view_apply(Json *view);
 // a stage of a focus or tab change, logged with the time since it was asked (app.switch_at)
 static void view_switch_note(const char *stage);
 static void view_request(void);
+// Around session_calls that change the view in several steps: no view from between them is drawn, and the one they
+// leave is asked for once Rex has answered them all (it does changes in order, but may read for a view before it does
+// them).
+static void view_change_begin(void);
+static void view_change_end(void);
+// one of them was sent (session_call): its reply
+static void view_on_changed(void *context, const Json *payload, const Json *error);
 // focus a pane (block_id), or a tab (window_id: block_id NULL): shown at once where rextty knows what Rex will do, and
 // asked of Rex
 static void view_focus(const char *window_id, const char *block_id);

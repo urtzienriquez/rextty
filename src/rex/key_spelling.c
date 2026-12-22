@@ -341,23 +341,7 @@ static void key_spelling_event_json(Buffer *b, Key k, const char *action)
     bool printable = (k.cp > 32 && k.cp < 127) || k.cp == KEY_SPACE;
     if (printable && !(k.mods & (MOD_CTRL | MOD_ALT | MOD_SUPER)))
     {
-        s32 c = k.cp;
-        if (k.mods & MOD_SHIFT)
-        {
-            if (c >= 'a' && c <= 'z')
-            {
-                c -= 'a' - 'A';
-            }
-            else
-            {
-                const char *p = strchr(key_spelling_unshifted, c);
-                if (p)
-                {
-                    c = key_spelling_shifted[p - key_spelling_unshifted];
-                }
-            }
-        }
-        text[0] = (char)c;
+        text[0] = (char)key_spelling_denormalize(k).cp;
     }
     buffer_append_text(b, "{\"key\":");
     json_quote_str(b, code);

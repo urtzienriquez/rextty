@@ -83,17 +83,8 @@ static s32 saved_time_left(s32 want)
 
 static Json *saved_block_sync(const char *sid, const char *bid, const char *method, const char *args)
 {
-    Buffer b = {0};
-    buffer_append_text(&b, "{\"method\":");
-    json_quote_str(&b, method);
-    buffer_append_text(&b, ",\"session_id\":");
-    json_quote_str(&b, sid);
-    buffer_append_text(&b, ",\"block_id\":");
-    json_quote_str(&b, bid);
-    buffer_printf(&b, ",\"args\":%s}", args);
     s32 t = saved_time_left(15000);
-    Json *r = t > 0 ? rex_call_sync(&app.rex, "block.method", (char *)b.p, t) : NULL;
-    buffer_free(&b);
+    Json *r = t > 0 ? pane_block_method_sync(sid, bid, method, args, t) : NULL;
     if (!r)
     { // (what it asks is something more to keep, never needed: an error here mustn't stand for the save's)
         LOG("save: %s of %s: %s", method, bid, t > 0 ? error_message() : "out of time");
@@ -221,28 +212,34 @@ static bool proc_environment_value(s32 pid, const char *name, char *out, u64 n)
     return found;
 }
 
-static f64 proc_started(s32 pid)
+// a process's fields from /proc/PID/stat, by number (5 pgrp, 8 tpgid); -1 if unknown
+static s64 proc_stat_field(s32 pid, s32 field)
 {
-    char stat[1024], buf[4096];
-    if (!proc_read(pid, "stat", stat, sizeof stat, NULL))
+    char st[1024];
+    if (!proc_read(pid, "stat", st, sizeof st, NULL))
     {
-        return 0;
+        return -1;
     }
-    const char *p = strrchr(stat, ')'); // (the name may hold spaces)
+    const char *p = strrchr(st, ')'); // (the name may hold spaces)
     if (!p)
     {
-        return 0;
+        return -1;
     }
-    u64 start = 0;
-    s32 field = 2;
-    for (; *p && field < 22; p++)
+    for (s32 f = 2; f < field && *p; p++)
     {
         if (*p == ' ')
         {
-            field++;
+            f++;
         }
     }
-    if (field != 22 || sscanf(p, "%" SCNu64, &start) != 1)
+    s64 v;
+    return sscanf(p, "%" SCNd64, &v) == 1 ? v : -1;
+}
+
+static f64 proc_started(s32 pid)
+{
+    s64 start = proc_stat_field(pid, 22);
+    if (start < 0)
     {
         return 0;
     }
@@ -251,6 +248,7 @@ static f64 proc_started(s32 pid)
     {
         return 0;
     }
+    char buf[4096];
     s64 btime = 0;
     while (fgets(buf, sizeof buf, f))
     {

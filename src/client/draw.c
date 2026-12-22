@@ -46,24 +46,16 @@ static bool tab_needs_attention(const char *window_id)
     {
         return true;
     }
-    const Json *tabs = json_get(app.view, "windows");
-    for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
+    const Json *layers = json_get(view_tab_json(window_id), "layers");
+    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
     {
-        if (strcmp(json_get_str(w, "window_id", ""), window_id) != 0)
+        const Json *blocks = json_get(l, "blocks");
+        for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
         {
-            continue;
-        }
-        const Json *layers = json_get(w, "layers");
-        for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
-        {
-            const Json *blocks = json_get(l, "blocks");
-            for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+            const Activity *a = activity_get(json_get_str(b, "block_id", ""));
+            if (a && (a->bell || a->attention))
             {
-                const Activity *a = activity_get(json_get_str(b, "block_id", ""));
-                if (a && (a->bell || a->attention))
-                {
-                    return true;
-                }
+                return true;
             }
         }
     }
@@ -221,7 +213,7 @@ static void draw_tab_progress(s32 tab, const char *window_id, s32 x, s32 row, s3
                 : a->progress_state == PROGRESS_PAUSE ? o->c_warn
                                                       : o->c_match;
     bool busy = a->progress_state == PROGRESS_INDETERMINATE || (a->progress < 0 && a->progress_state != PROGRESS_ERROR);
-    bool pixels = frontend_draws_progress();
+    bool pixels = frontend_draws_pixels();
     if (busy && pixels)
     {
         return; // (the window's segment slides inside the tab: its ends stay)
@@ -413,6 +405,27 @@ static void draw_bar(void)
     if (o->activity_marks)
     { // (a third of the bar at most, 8 columns at least: the tabs keep the rest)
         x += draw_activity_sessions(x, row, MAX(s->cols / 3 - x, 8), other_tab_fg, bg);
+    }
+    if (app.hidden_count)
+    { // (easy to forget otherwise; with the mark of the program that needs you most, where a click goes)
+        const char *pane = NULL;
+        s32 state = o->activity_marks ? hidden_state(&pane) : ACT_IDLE;
+        char hidden[48];
+        snprintf(hidden, sizeof hidden, "%d hidden%s%s ", app.hidden_count, state != ACT_IDLE ? " " : "",
+                 state != ACT_IDLE ? draw_activity_mark(state) : "");
+        s32 used = screen_text(s, x, row, s->cols - x, hidden, color_mix(other_tab_fg, bg, 0.4), bg, 0);
+        if (state != ACT_IDLE)
+        {
+            draw_activity_recolor(x, row, used, state);
+        }
+        if (pane && app.bar_session_count < (s32)array_count(app.bar_sessions))
+        {
+            BarSession *drawn = &app.bar_sessions[app.bar_session_count++];
+            *drawn = (BarSession){.x = x, .w = used};
+            copy_text(drawn->session_id, sizeof drawn->session_id, app.session_id);
+            copy_text(drawn->block_id, sizeof drawn->block_id, pane);
+        }
+        x += used;
     }
     x += screen_text(s, x, row, s->cols - x, " ", session_fg, bg, 0);
 
@@ -638,20 +651,7 @@ static void draw_frame(const FloatLayer *f, s32 z)
         c = state != ACT_IDLE ? draw_activity_color(state) : c;
     }
     Screen *s = &app.scr;
-    for (s32 x = f->x + 1; x < f->x + f->w - 1; x++)
-    {
-        screen_put(s, x, f->y, "─", c, COLOR_DEFAULT);
-        screen_put(s, x, f->y + f->h - 1, "─", c, COLOR_DEFAULT);
-    }
-    for (s32 y = f->y + 1; y < f->y + f->h - 1; y++)
-    {
-        screen_put(s, f->x, y, "│", c, COLOR_DEFAULT);
-        screen_put(s, f->x + f->w - 1, y, "│", c, COLOR_DEFAULT);
-    }
-    screen_put(s, f->x, f->y, "╭", c, COLOR_DEFAULT);
-    screen_put(s, f->x + f->w - 1, f->y, "╮", c, COLOR_DEFAULT);
-    screen_put(s, f->x, f->y + f->h - 1, "╰", c, COLOR_DEFAULT);
-    screen_put(s, f->x + f->w - 1, f->y + f->h - 1, "╯", c, COLOR_DEFAULT);
+    screen_frame(s, f->x, f->y, f->w, f->h, c, COLOR_DEFAULT);
     for (s32 i = 0; i < app.pane_count; i++)
     { // the name of what runs in it
         if (app.panes[i]->z != z)

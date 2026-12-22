@@ -188,7 +188,6 @@ static void tutor_note(const char *event)
     {
         return;
     }
-    u64 size = strlen(event);
     s32 done_now = -1;
     for (s32 lesson = 1; lesson <= (s32)array_count(tutor_lessons); lesson++)
     {
@@ -200,15 +199,7 @@ static void tutor_note(const char *event)
                 continue;
             }
             // (the first exercise not done yet: it, or nothing in this lesson)
-            bool matches = false;
-            for (const char *s = e->events; *s && !matches;)
-            {
-                const char *space = strchr(s, ' ');
-                u64 word = space ? (u64)(space - s) : strlen(s);
-                matches = word == size && !strncmp(s, event, size);
-                s += word + (space != NULL);
-            }
-            if (matches && (!e->in_tutor || !strcmp(app.session_label, TUTOR_SESSION)))
+            if (text_list_has(e->events, event) && (!e->in_tutor || !strcmp(app.session_label, TUTOR_SESSION)))
             {
                 tutor_state.done[i] = true;
                 done_now = (s32)i;
@@ -247,7 +238,7 @@ static void tutor_note_normal(const char *name)
 // the view changed (client/view.c): the tutor's pane, once it is in the view, is given the lessons
 static void tutor_on_view(void)
 {
-    if (tutor_state.started && !help_pane_find(tutor_state.reader.block_id) && tutor_state.path[0])
+    if (tutor_state.started && !pane_by_id(tutor_state.reader.block_id) && tutor_state.path[0])
     {
         help_reader_pane(&tutor_state.reader, TUTOR_LABEL, tutor_state.path);
     }

@@ -1,4 +1,17 @@
-// The frontend.h functions for the tests: no front end, so none of them does anything.
+// What every test includes: the count of failures, and the frontend.h functions (no front end, so none of them does
+// anything).
+
+static s32 failures; // what each test counts, and exits with
+
+#define CHECK(what, cond)                                                                                              \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        if (!(cond))                                                                                                   \
+        {                                                                                                              \
+            printf("FAIL %s\n", what);                                                                                 \
+            failures++;                                                                                                \
+        }                                                                                                              \
+    } while (0)
 
 static void frontend_pane_created(Pane *pane)
 {
@@ -25,17 +38,7 @@ static void frontend_font_changed(void)
 {
 }
 
-static bool frontend_has_colors(void)
-{
-    return true;
-}
-
-static bool frontend_draws_progress(void)
-{
-    return false;
-}
-
-static bool frontend_draws_pane_cursors(void)
+static bool frontend_draws_pixels(void)
 {
     return false;
 }

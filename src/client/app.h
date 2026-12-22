@@ -55,6 +55,10 @@ typedef struct
     PaneInputQueue *input_queues; // (in app_arena(); their parts on the heap, freed when a queue is done)
     s32 input_queue_count, input_queue_capacity;
     s32 pane_count, pane_capacity;
+    s32 last_pane_number; // given to a pane of this session (one that ended keeps its own, as Neovim's buffers)
+    HiddenPane *hidden;   // the panes in no tab (hidden.c); their terminals are among the panes, as another tab's
+    s32 hidden_count, hidden_capacity;
+    bool hidden_coming; // the last tab went: a hidden pane is getting one
     u64 next_gen;
     Divider *divs;
     s32 divider_count, divider_capacity;
@@ -68,14 +72,16 @@ typedef struct
     bool layout_dirty, bar_dirty;
     bool borders_dirty; // the borders only: the focus moved, and the layout is the same
     bool view_pending, view_again;
-    Key swallow_release; // a key we used whose kitty release must not reach the pane
-    bool send_next_key;  // :panesend with no text: the next key goes to the focused pane as it is
+    s32 view_changes;      // session_calls between view_change_begin and _end: nested so deep
+    s32 view_change_count; // those not answered yet
+    u32 view_run;          // the last view asked for (an answer to one before it counts no more)
+    Key swallow_release;   // a key we used whose kitty release must not reach the pane
+    bool send_next_key;    // :panesend with no text: the next key goes to the focused pane as it is
     bool had_windows, made_window;
     bool quit, stopping;
     bool session_ended; // Rex said the session shown ended, and no other is shown yet (session_gone couldn't ask)
     char exit_msg[256];
     f64 last_ping;
-    Buffer out;
     bool in_paste;
     Buffer pending_in;    // (tui.c: input cut off mid-sequence)
     Buffer paste;         // (tui.c: a paste being read, for paste_protection; heap, freed when it is given on)

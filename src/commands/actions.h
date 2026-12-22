@@ -5,7 +5,7 @@
 typedef struct ClientAction ClientAction;
 
 // the actions rextty performs, by index (NULL past the end)
-static const char *action_at(s32 i, const char **title);
+static bool action_next(s32 *i, const char **name, const char **title);
 // not offered in the lists (what needs a binding's arguments, and Rex's own)
 static bool action_hidden(const char *name);
 static const ClientAction *action_find(const char *name);

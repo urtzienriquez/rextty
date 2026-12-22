@@ -110,19 +110,6 @@ static const ClientAction actions[] = {
 };
 // clang-format on
 
-static const char *action_at(s32 i, const char **title)
-{
-    if (i < 0 || i >= (s32)array_count(actions))
-    {
-        return NULL;
-    }
-    if (title)
-    {
-        *title = actions[i].title;
-    }
-    return actions[i].name;
-}
-
 // not offered in the lists: what needs a binding's arguments (a command line or a Lua function
 // to run), and Rex's own (a key Rex's init.lua handles)
 static bool action_hidden(const char *name)
@@ -285,18 +272,17 @@ static bool action_command_line(const char *name, const char *args, Buffer *out)
 // ---------------------------------------------------------------------------
 // running
 
+static s32 action_execute(const char *name, const Json *args, const char *origin);
+
 static void action_run_client_actions(const Json *list)
 {
     for (const Json *a = list ? list->child : NULL; a; a = a->next)
     {
-        Buffer args = {0};
-        const Json *ja = json_get(a, "args");
-        if (ja)
+        clear_error();
+        if (action_execute(json_get_str(a, "action", ""), json_get(a, "args"), "api"))
         {
-            json_write(&args, ja);
+            notify_failure(NULL);
         }
-        action_run(json_get_str(a, "action", ""), ja ? (char *)args.p : NULL, "api");
-        buffer_free(&args);
     }
 }
 
@@ -566,6 +552,26 @@ static bool action_changes_only_the_view(const char *name)
     return false;
 }
 
+// the answer to a call: its result (JSON), or an error (error_code not NULL)
+static void action_reply(const char *call_id, const char *result_json, const char *error_code, const char *message)
+{
+    Buffer b = {0};
+    buffer_append_text(&b, "{\"call_id\":");
+    json_quote_str(&b, call_id);
+    if (error_code)
+    {
+        buffer_printf(&b, ",\"error\":{\"code\":\"%s\",\"message\":", error_code);
+        json_quote_str(&b, message);
+        buffer_append_text(&b, "}}");
+    }
+    else
+    {
+        buffer_printf(&b, ",\"result\":%s}", result_json);
+    }
+    rex_call(&app.rex, "client.reply", (char *)b.p, NULL, NULL);
+    buffer_free(&b);
+}
+
 static void action_on_perform(const Json *payload)
 {
     const char *call_id = json_get_str(payload, "call_id", "");
@@ -604,25 +610,29 @@ static void action_on_perform(const Json *payload)
     {
         r = action_execute(name, json_get(payload, "args"), json_get_str(payload, "origin", "api"));
     }
-    Buffer b = {0};
-    buffer_append_text(&b, "{\"call_id\":");
-    json_quote_str(&b, call_id);
-    if (r)
+    if (r && !take_error(err, sizeof err))
     {
-        if (!take_error(err, sizeof err))
+        copy_text(err, sizeof err, "failed");
+    }
+    action_reply(call_id, "null", r ? action_find(name) ? "failed" : "not_found" : NULL, err);
+}
+
+// The next action a user can name, rextty's and then the server's own (i: 0 to start; false: no more).
+static bool action_next(s32 *i, const char **name, const char **title)
+{
+    s32 own_count = (s32)array_count(actions);
+    while (*i < own_count + keymap_state.server_action_count)
+    {
+        s32 at = (*i)++;
+        const ServerAction *server = at < own_count ? NULL : &keymap_state.server_actions[at - own_count];
+        *name = server ? server->name : actions[at].name;
+        *title = server ? server->title : actions[at].title;
+        if (!action_hidden(*name) && !(server && action_find(*name)))
         {
-            copy_text(err, sizeof err, "failed");
+            return true;
         }
-        buffer_printf(&b, ",\"error\":{\"code\":\"%s\",\"message\":", action_find(name) ? "failed" : "not_found");
-        json_quote_str(&b, err);
-        buffer_append_text(&b, "}}");
     }
-    else
-    {
-        buffer_append_text(&b, ",\"result\":null}");
-    }
-    rex_call(&app.rex, "client.reply", (char *)b.p, NULL, NULL);
-    buffer_free(&b);
+    return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -659,14 +669,9 @@ static bool action_title(const char *name, const char *args, char *buf, u64 n)
     {
         title = a->title;
     }
-    for (s32 i = 0; !title && i < keymap_server_actions(); i++)
+    for (s32 i = 0; !title && i < keymap_state.server_action_count; i++)
     {
-        const char *sn, *st, *sk;
-        keymap_server_action(i, &sn, &st, &sk);
-        if (!strcmp(sn, name))
-        {
-            title = st;
-        }
+        title = strcmp(keymap_state.server_actions[i].name, name) ? NULL : keymap_state.server_actions[i].title;
     }
     if (!title)
     {
@@ -718,29 +723,14 @@ static void action_ask_free_items(void)
 
 static void action_ask_reply(const char *result_json, const char *error_code, const char *message)
 {
-    if (!action_ask.call_id[0])
+    if (action_ask.call_id[0]) // (else it ended meanwhile)
     {
-        return; // (ended meanwhile)
+        action_reply(action_ask.call_id, result_json, error_code, message);
+        action_ask.call_id[0] = 0;
     }
-    Buffer b = {0};
-    buffer_append_text(&b, "{\"call_id\":");
-    json_quote_str(&b, action_ask.call_id);
-    if (error_code)
-    {
-        buffer_printf(&b, ",\"error\":{\"code\":\"%s\",\"message\":", error_code);
-        json_quote_str(&b, message);
-        buffer_append_text(&b, "}}");
-    }
-    else
-    {
-        buffer_printf(&b, ",\"result\":%s}", result_json);
-    }
-    rex_call(&app.rex, "client.reply", (char *)b.p, NULL, NULL);
-    buffer_free(&b);
-    action_ask.call_id[0] = 0;
 }
 
-static void action_on_ask_input(void *context, const char *text)
+static void action_on_ask_input(void *context, s32 index, const char *text, const char *key)
 {
     if (!text)
     {
@@ -851,11 +841,7 @@ static void action_on_prompt(const Json *pl)
     const char *kind = json_get_str(pr, "kind", "");
     if (action_ask.call_id[0] || app_modal())
     { // (one question at a time)
-        char saved[96];
-        snprintf(saved, sizeof saved, "%s", action_ask.call_id);
-        snprintf(action_ask.call_id, sizeof action_ask.call_id, "%s", call_id);
-        action_ask_reply(NULL, "refused", "rextty is already asking something");
-        snprintf(action_ask.call_id, sizeof action_ask.call_id, "%s", saved);
+        action_reply(call_id, NULL, "refused", "rextty is already asking something");
         return;
     }
     snprintf(action_ask.call_id, sizeof action_ask.call_id, "%s", call_id);

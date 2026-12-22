@@ -752,14 +752,14 @@ static void normal_after_yank(Point start)
     normal_update_selection();
 }
 
-// The WORD (between spaces) under NORMAL mode's cursor, into out (what K looks up). False on a space.
-static bool normal_word_under_cursor(char *out, u64 n)
+// The word under NORMAL mode's cursor (big: the WORD, between spaces), into out. False on a space.
+static bool normal_word_under_cursor(bool big, char *out, u64 n)
 {
     Point a, b;
     bool linewise;
     out[0] = 0;
-    if (!normal_object(O_INNER_BIGWORD, normal_state.cur, &a, &b, &linewise) || a.y != b.y ||
-        normal_class(normal_state.cur, true) == 0 || !normal_load_row(a.y))
+    if (!normal_object(big ? O_INNER_BIGWORD : O_INNER_WORD, normal_state.cur, &a, &b, &linewise) || a.y != b.y ||
+        normal_class(normal_state.cur, big) == 0 || !normal_load_row(a.y))
     {
         return false;
     }

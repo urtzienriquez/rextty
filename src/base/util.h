@@ -24,10 +24,8 @@ typedef struct
 // The heap, for arena blocks and Buffers only (everything else is in an arena). Failures end the program, after
 // restoring the terminal.
 static void *xmalloc(u64 n);
-static void *xrealloc(void *p, u64 n);
 static void buffer_reserve(Buffer *b, u64 extra);
 static void buffer_append(Buffer *b, const void *data, u64 n);
-static void base64_encode(const void *data, u64 size, char *out);
 static void buffer_append_text(Buffer *b, const char *s);
 static void buffer_append_byte(Buffer *b, char c);
 static inline void buffer_append_base64(Buffer *b, const void *data, u64 size);

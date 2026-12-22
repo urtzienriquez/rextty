@@ -81,12 +81,7 @@ static s32 command_paneswap(Args *a)
     {
         return 0;
     }
-    Buffer b = {0};
-    buffer_append_text(&b, "\"block_id\":");
-    json_quote_str(&b, p->block_id);
-    json_kv(&b, "other_block_id", q->block_id);
-    session_call("session.swap_blocks", (char *)b.p);
-    buffer_free(&b);
+    session_call_ids("session.swap_blocks", "block_id", p->block_id, "other_block_id", q->block_id);
     return 0;
 }
 
@@ -121,7 +116,7 @@ static void choice_add(const char *id, const char *line)
         arena_copy_text(choice.arena, line);
 }
 
-static s32 choice_open(const char *prompt, SelectDone done, const char *refresh)
+static s32 choice_open(const char *prompt, PickDone done, const char *refresh)
 {
     if (!choice.count)
     {
@@ -130,12 +125,18 @@ static s32 choice_open(const char *prompt, SelectDone done, const char *refresh)
         return -1;
     }
     PickerOptions picker_options = {.prompt = prompt, .refresh = refresh};
-    if (ui_select_with((const char **)choice.lines, choice.count, &picker_options, done, NULL, 0))
+    if (picker_open((const char **)choice.lines, choice.count, &picker_options, done, NULL, 0))
     {
         choice_free();
         return -1;
     }
     return 0;
+}
+
+// to the right of another, in its tab
+static void pane_move_beside(const char *block_id, const char *anchor)
+{
+    hidden_move(&(HiddenMove){block_id, anchor, false, true, 0});
 }
 
 static void pane_move_to(const char *window_id)
@@ -147,16 +148,10 @@ static void pane_move_to(const char *window_id)
         notify(true, "panetotab: that tab has no pane to go beside");
         return;
     }
-    Buffer b = {0};
-    buffer_append_text(&b, "\"block_id\":");
-    json_quote_str(&b, app.focused);
-    json_kv(&b, "anchor_block_id", anchor);
-    buffer_append_text(&b, ",\"direction\":\"horizontal\",\"side\":\"after\"");
-    session_call("session.move_block", (char *)b.p);
-    buffer_free(&b);
+    pane_move_beside(app.focused, anchor);
 }
 
-static void pane_on_pick_tab(void *context, s32 idx, const char *query)
+static void pane_on_pick_tab(void *context, s32 idx, const char *query, const char *key)
 {
     if (idx >= 0 && idx < choice.count)
     {
@@ -169,7 +164,15 @@ typedef struct
 {
     char block_id[96];   // the pane
     char before_tab[96]; // the tab the new one goes before ("": last)
+    char to_session[96]; // the session the new tab goes to ("": it stays, and has the focus)
+    char from_tab[96];   // (then: the tab that stays on screen)
+    PaneInNewTab then;
 } PaneToNewTab;
+
+static void tab_transfer(const char *tab_id, const char *session_id)
+{
+    session_call_ids("session.transfer_window", "window_id", tab_id, "to_session_id", session_id);
+}
 
 // a pane taken into a new tab: Rex makes a tab only with new panes, so it has one that waits (cat), the pane goes
 // beside it, and that one closes
@@ -181,28 +184,55 @@ static void pane_on_new_tab(void *context, const Json *payload, const Json *erro
     const char *tab = error ? NULL : json_get_str(payload, "window_id", NULL);
     if (!waiting || !tab)
     {
+        app.hidden_coming = false;
+        notify(true, "no new tab: %s", json_get_str(error, "message", "?"));
         return;
     }
-    Buffer b = {0};
-    buffer_append_text(&b, "\"block_id\":");
-    json_quote_str(&b, move->block_id);
-    json_kv(&b, "anchor_block_id", waiting);
-    buffer_append_text(&b, ",\"direction\":\"horizontal\",\"side\":\"after\"");
-    session_call("session.move_block", (char *)b.p);
-    b.len = 0;
-    buffer_append_text(&b, "\"block_id\":");
-    json_quote_str(&b, waiting);
-    session_call("block.close", (char *)b.p);
+    view_change_begin();
+    pane_move_beside(move->block_id, waiting);
+    session_call_ids("block.close", "block_id", waiting, NULL, NULL);
     if (move->before_tab[0])
     {
-        b.len = 0;
-        buffer_append_text(&b, "\"window_id\":");
-        json_quote_str(&b, tab);
-        json_kv(&b, "before_window_id", move->before_tab);
-        session_call("session.move_window", (char *)b.p);
+        session_call_ids("session.move_window", "window_id", tab, "before_window_id", move->before_tab);
     }
-    buffer_free(&b);
-    pane_focus_block(move->block_id);
+    hidden_remove(move->block_id);
+    if (move->to_session[0])
+    { // (the focus came along with the pane: back first, or Rex goes to the tab beside the one that leaves)
+        session_call_ids("session.focus_window", "window_id", move->from_tab, NULL, NULL);
+        tab_transfer(tab, move->to_session);
+    }
+    else
+    {
+        session_call_ids("session.focus_block", "block_id", move->block_id, NULL, NULL);
+    }
+    if (move->then)
+    {
+        move->then(tab, move->block_id);
+    }
+    view_change_end();
+}
+
+static void pane_make_tab(const PaneToNewTab *move)
+{
+    session_call_with("session.new_window",
+                      "\"focus\":false,\"layout\":{\"block\":{\"flavor\":\"" SHELL_FLAVOR
+                      "\",\"options\":{\"shell\":\"none\",\"login\":false,\"command\":[\"cat\"]}}}",
+                      pane_on_new_tab, move, sizeof *move);
+}
+
+static void pane_to_new_tab(const char *block_id, const char *before_tab, PaneInNewTab then)
+{
+    PaneToNewTab move = {.then = then};
+    copy_text(move.block_id, sizeof move.block_id, block_id);
+    copy_text(move.before_tab, sizeof move.before_tab, before_tab);
+    pane_make_tab(&move);
+}
+
+// a new tab for it, after this one
+static void pane_to_tab_after(const char *block_id)
+{
+    s32 current = tab_current_index();
+    pane_to_new_tab(block_id, current + 1 < app.tab_count ? app.tabs[current + 1].id : "", NULL);
 }
 
 // :panetotab: choose a tab to move the pane to; :panetotab new: to a new tab, after this one (Neovim's <C-w>T)
@@ -215,17 +245,7 @@ static s32 command_panetotab(Args *a)
             fail("panetotab: the pane is alone in its tab");
             return -1;
         }
-        PaneToNewTab move = {0};
-        copy_text(move.block_id, sizeof move.block_id, app.focused);
-        s32 current = tab_current_index();
-        if (current + 1 < app.tab_count)
-        {
-            copy_text(move.before_tab, sizeof move.before_tab, app.tabs[current + 1].id);
-        }
-        session_call_with("session.new_window",
-                          "\"focus\":true,\"layout\":{\"block\":{\"flavor\":\"" SHELL_FLAVOR
-                          "\",\"options\":{\"shell\":\"none\",\"login\":false,\"command\":[\"cat\"]}}}",
-                          pane_on_new_tab, &move, sizeof move);
+        pane_to_tab_after(app.focused);
         return 0;
     }
     choice_begin();
@@ -293,23 +313,12 @@ static s32 command_tabmove(Args *a)
     {
         return 0;
     }
-    Buffer b = {0};
-    buffer_append_text(&b, "\"window_id\":");
-    json_quote_str(&b, app.active_tab);
-    if (to < current)
-    {
-        json_kv(&b, "before_window_id", app.tabs[to].id);
-    }
-    else if (to < last)
-    {
-        json_kv(&b, "before_window_id", app.tabs[to + 1].id);
-    }
-    session_call("session.move_window", (char *)b.p);
-    buffer_free(&b);
+    const char *before = to < current ? app.tabs[to].id : to < last ? app.tabs[to + 1].id : NULL;
+    session_call_ids("session.move_window", "window_id", app.active_tab, "before_window_id", before);
     return 0;
 }
 
-static void tabs_on_pick(void *context, s32 index, const char *query)
+static void tabs_on_pick(void *context, s32 index, const char *query, const char *key)
 {
     if (index >= 0 && index < choice.count)
     {
@@ -340,82 +349,104 @@ static s32 command_tabs(Args *a)
     return choice_open("go to tab ", tabs_on_pick, "tabs");
 }
 
-static void pane_transfer_to(const char *session_id)
+// the tab, or the pane in a tab of its own, to another session; this one stays on screen
+static void pane_or_tab_to_session(bool pane, const char *session_id, const char *label)
 {
-    Buffer b = {0};
-    buffer_append_text(&b, "\"window_id\":");
-    json_quote_str(&b, app.active_tab);
-    json_kv(&b, "to_session_id", session_id);
-    session_call("session.transfer_window", (char *)b.p);
-    buffer_free(&b);
+    if (pane && pane_count_in_tab() > 1)
+    {
+        PaneToNewTab move = {0};
+        copy_text(move.block_id, sizeof move.block_id, app.focused);
+        copy_text(move.to_session, sizeof move.to_session, session_id);
+        copy_text(move.from_tab, sizeof move.from_tab, app.active_tab);
+        pane_make_tab(&move);
+    }
+    else
+    {
+        tab_transfer(app.active_tab, session_id);
+    }
+    notify(false, "moved the %s to %s", pane ? "pane" : "tab", label);
 }
 
-static void pane_on_pick_session(void *context, s32 idx, const char *query)
+static void tab_on_pick_session(void *context, s32 idx, const char *query, const char *key)
 {
     if (idx >= 0 && idx < choice.count)
     {
-        pane_transfer_to(choice.ids[idx]);
-        notify(false, "moved the tab to %s", choice.lines[idx]);
+        pane_or_tab_to_session(false, choice.ids[idx], choice.lines[idx]);
     }
     choice_free();
 }
 
-static s32 command_tabtosession(Args *a)
+static void pane_on_pick_session(void *context, s32 idx, const char *query, const char *key)
+{
+    if (idx >= 0 && idx < choice.count)
+    {
+        pane_or_tab_to_session(true, choice.ids[idx], choice.lines[idx]);
+    }
+    choice_free();
+}
+
+static s32 command_to_session(Args *a, bool pane)
 {
     ArenaTemp scratch = scratch_begin(NULL);
-    SessionInfo *v;
-    s32 n = session_list(scratch.arena, &v);
-    if (n <= 1)
+    SessionInfo *sessions;
+    s32 count = session_list(scratch.arena, &sessions), current = 0, to = -1;
+    if (count <= 1)
     {
         scratch_end(scratch);
         fail("no other session");
         return -1;
     }
+    while (current < count - 1 && strcmp(sessions[current].id, app.session_id) != 0)
+    {
+        current++;
+    }
     const char *which = a->argc > 1 ? a->rest : NULL;
-    s32 cur = 0;
-    while (cur < n && strcmp(v[cur].id, app.session_id) != 0)
+    if (!which)
     {
-        cur++;
-    }
-    bool next = which && (!strcmp(which, "next") || !strcmp(which, "+"));
-    if (next || (which && (!strcmp(which, "previous") || !strcmp(which, "-"))))
-    {
-        s32 t = ((cur + (next ? 1 : -1)) % n + n) % n;
-        pane_transfer_to(v[t].id);
-        notify(false, "moved the tab to %s", v[t].label);
-    }
-    else if (which)
-    {
-        s32 t = -1;
-        for (s32 i = 0; i < n; i++)
+        choice_begin();
+        for (s32 i = 0; i < count; i++)
         {
-            if (!strcmp(v[i].label, which) || !strcmp(v[i].id, which))
+            if (i != current)
             {
-                t = i;
+                choice_add(sessions[i].id, sessions[i].label);
             }
         }
-        if (t < 0 || t == cur)
-        {
-            fail("no other session %s", which);
-            scratch_end(scratch);
-            return -1;
-        }
-        pane_transfer_to(v[t].id);
+        scratch_end(scratch);
+        return choice_open(pane ? "move the pane to session " : "move the tab to session ",
+                           pane ? pane_on_pick_session : tab_on_pick_session, NULL);
+    }
+    if (!strcmp(which, "next") || !strcmp(which, "+"))
+    {
+        to = (current + 1) % count;
+    }
+    else if (!strcmp(which, "previous") || !strcmp(which, "-"))
+    {
+        to = (current + count - 1) % count;
+    }
+    for (s32 i = 0; i < count && to < 0; i++)
+    {
+        to = i != current && target_matches(which, sessions[i].id, sessions[i].label) ? i : -1;
+    }
+    if (to >= 0)
+    {
+        pane_or_tab_to_session(pane, sessions[to].id, sessions[to].label);
     }
     else
     {
-        choice_begin();
-        for (s32 i = 0; i < n; i++)
-        {
-            if (i != cur)
-            {
-                choice_add(v[i].id, v[i].label);
-            }
-        }
-        choice_open("move the tab to session ", pane_on_pick_session, NULL);
+        fail("no other session %s", which);
     }
     scratch_end(scratch);
-    return 0;
+    return to < 0 ? -1 : 0;
+}
+
+static s32 command_tabtosession(Args *a)
+{
+    return command_to_session(a, false);
+}
+
+static s32 command_panetosession(Args *a)
+{
+    return app.focused[0] ? command_to_session(a, true) : 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -428,29 +459,23 @@ static s32 command_panefloat(Args *a)
         return 0;
     }
     const Json *l = view_layer_of(app.focused);
-    Buffer b = {0};
-    buffer_append_text(&b, "\"block_id\":");
-    json_quote_str(&b, app.focused);
     if (l && !strcmp(json_get_str(l, "kind", ""), "floating"))
     { // back into the layout
-        const Json *t = view_tiled_layer();
-        const Json *blocks = json_get(t, "blocks");
+        const Json *blocks = json_get(view_tiled_layer(), "blocks");
         const char *anchor = blocks && blocks->child ? json_get_str(blocks->child, "block_id", NULL) : NULL;
         if (!anchor)
         {
-            buffer_free(&b);
             fail("the tab has no tiled pane to go beside");
             return -1;
         }
-        json_kv(&b, "anchor_block_id", anchor);
-        buffer_append_text(&b, ",\"direction\":\"horizontal\",\"side\":\"after\"");
-        session_call("session.move_block", (char *)b.p);
+        pane_move_beside(app.focused, anchor);
+        return 0;
     }
-    else
-    {
-        buffer_append_text(&b, ",\"bounds\":[0.1,0.1,0.8,0.8]");
-        session_call("session.float_block", (char *)b.p);
-    }
+    Buffer b = {0};
+    buffer_append_text(&b, "\"block_id\":");
+    json_quote_str(&b, app.focused);
+    buffer_append_text(&b, ",\"bounds\":[0.1,0.1,0.8,0.8]");
+    session_call("session.float_block", (char *)b.p);
     buffer_free(&b);
     return 0;
 }
@@ -534,6 +559,8 @@ static s32 command_floatresize(Args *a)
 }
 
 // the focused float, in front of the others or behind them (method), or closed
+static s32 float_visible_without(const Json *skip);
+
 static s32 float_layer_call(const char *command, const char *method)
 {
     const Json *layer = float_focused(command);
@@ -559,13 +586,23 @@ static s32 command_floatlower(Args *a)
 
 static s32 command_floatclose(Args *a)
 {
-    return float_layer_call("floatclose", "session.close_layer");
+    const Json *layer = float_focused("floatclose");
+    if (!layer)
+    {
+        return -1;
+    }
+    if (!app.opt.pane_hidden || !float_visible_without(layer))
+    { // (the tab's only panes on show: the float ends)
+        return float_layer_call("floatclose", "session.close_layer");
+    }
+    hidden_close_layer(layer);
+    return 0;
 }
 
 // the panes of the active tab that stay visible without the layer skip (NULL: with every layer shown)
 static s32 float_visible_without(const Json *skip)
 {
-    const Json *layers = json_get(view_tab_json(view_active_tab_id()), "layers");
+    const Json *layers = json_get(view_tab_json(app.active_tab), "layers");
     s32 count = 0;
     for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
     {
@@ -608,7 +645,7 @@ static s32 float_minimize(const Json *layer)
 static s32 command_floatminimize(Args *a)
 {
     const char *which = command_arg(a, 1);
-    const Json *layers = json_get(view_tab_json(view_active_tab_id()), "layers");
+    const Json *layers = json_get(view_tab_json(app.active_tab), "layers");
     if (which && strcmp(which, "all") != 0)
     {
         fail("floatminimize: all, or nothing (the focused float)");
@@ -680,7 +717,7 @@ static void float_on_pick(void *context, s32 index, const char *query, const cha
         return;
     }
     clear_error();
-    const Json *layers = json_get(view_tab_json(view_active_tab_id()), "layers");
+    const Json *layers = json_get(view_tab_json(app.active_tab), "layers");
     const Json *layer = NULL; // (looked up again: the view may have changed while the list was open)
     for (const Json *l = layers ? layers->child : NULL; l && !layer; l = l->next)
     {
@@ -709,64 +746,51 @@ static void float_on_pick(void *context, s32 index, const char *query, const cha
 // the active tab's floating panes, front first: enter brings one back and focuses it, ctrl-x minimizes it
 static s32 command_floats(Args *a)
 {
-    const Json *layers = json_get(view_tab_json(view_active_tab_id()), "layers");
+    const Json *layers = json_get(view_tab_json(app.active_tab), "layers");
     Arena *arena = arena_create(4096);
-    FloatList list = {0};
-    s32 capacity = 0, descs_capacity = 0, descs_count = 0, names_capacity = 0, names_count = 0;
-    char **names = NULL, **descs = NULL;
+    s32 first = json_len(layers), size = first;
+    const char **names = arena_push_array(arena, const char *, size);
+    const char **descs = arena_push_array(arena, const char *, size);
+    char **layer_ids = arena_push_array(arena, char *, size);
     for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
-    { // (back to front in the view: each goes first)
+    { // (back to front in the view: filled from the end, front first)
         if (!strcmp(json_get_str(l, "kind", ""), "tiled"))
         {
             continue;
         }
         const Json *blocks = json_get(l, "blocks");
-        const char *first = blocks && blocks->child ? json_get_str(blocks->child, "block_id", "") : "";
+        const char *block_id = blocks && blocks->child ? json_get_str(blocks->child, "block_id", "") : "";
         char name[200], title[160];
         s32 more = json_len(blocks) - 1;
-        snprintf(name, sizeof name, more > 0 ? "%s +%d" : "%s", title_of_block(first, title, sizeof title), more);
-        bool minimized = !strcmp(json_get_str(l, "state", "normal"), "minimized");
-        *arena_array_push(arena, list.layer_ids, list.count, capacity) =
-            arena_copy_text(arena, json_get_str(l, "layer_id", ""));
-        *arena_array_push(arena, names, names_count, names_capacity) = arena_copy_text(arena, name);
-        *arena_array_push(arena, descs, descs_count, descs_capacity) =
-            arena_copy_text(arena, minimized ? "minimized, still running" : "shown");
+        snprintf(name, sizeof name, more > 0 ? "%s +%d" : "%s", title_of_block(block_id, title, sizeof title), more);
+        first--;
+        layer_ids[first] = arena_copy_text(arena, json_get_str(l, "layer_id", ""));
+        names[first] = arena_copy_text(arena, name);
+        descs[first] = !strcmp(json_get_str(l, "state", "normal"), "minimized") ? "minimized, still running" : "shown";
     }
+    FloatList list = {layer_ids + first, size - first};
     if (!list.count)
     {
         arena_release(arena);
         notify(false, "no floating panes in this tab (:floatnew opens one)");
         return 0;
     }
-    for (s32 i = 0; i < list.count / 2; i++)
-    { // (front first)
-        s32 j = list.count - 1 - i;
-        char *swap = list.layer_ids[i];
-        list.layer_ids[i] = list.layer_ids[j], list.layer_ids[j] = swap;
-        swap = names[i], names[i] = names[j], names[j] = swap;
-        swap = descs[i], descs[i] = descs[j], descs[j] = swap;
-    }
     PickerOptions picker_options = {.prompt = "float ",
                                     .hint = "enter brings it back · ctrl-x minimizes",
                                     .keys = "ctrl-x",
                                     .keep_order = true,
                                     .arena = arena};
-    return picker_open_desc((const char *const *)names, (const char *const *)descs, list.count, &picker_options,
-                            float_on_pick, &list, sizeof list);
+    return picker_open_desc(names + first, descs + first, list.count, &picker_options, float_on_pick, &list,
+                            sizeof list);
 }
 
 // a pane named, or given back the name Rex makes for it (an empty name)
 static void pane_rename(const char *block_id, const char *name)
 {
-    Buffer b = {0};
-    buffer_append_text(&b, "\"label\":");
-    json_quote_str(&b, name);
-    json_kv(&b, "block_id", block_id);
-    session_call("session.set_block_label", (char *)b.p);
-    buffer_free(&b);
+    session_call_ids("session.set_block_label", "label", name, "block_id", block_id);
 }
 
-static void pane_on_rename(void *context, const char *text)
+static void pane_on_rename(void *context, s32 index, const char *text, const char *key)
 {
     if (text)
     {
@@ -794,22 +818,51 @@ static s32 command_panerename(Args *a)
     return 0;
 }
 
-static void panes_on_pick(void *context, s32 index, const char *query)
+// :panes's list: the panes, in the minibuffer's arena (released after done)
+typedef struct
 {
-    if (index >= 0 && index < choice.count)
+    PaneInfo *panes;
+    s32 count;
+} PaneList;
+
+static void panes_on_pick(void *context, s32 index, const char *query, const char *key)
+{
+    const PaneList *list = context;
+    if (index < 0 || index >= list->count)
     {
-        char *separator = strchr(choice.ids[index], ' '); // "session block"
-        if (separator)
-        {
-            *separator = 0;
-            navigation_defer_switch(choice.ids[index], separator + 1);
-        }
+        return;
     }
-    choice_free();
+    clear_error();
+    const PaneInfo *info = &list->panes[index];
+    if (!key)
+    {
+        navigation_defer_switch(info->session_id, info->block_id);
+        return;
+    }
+    if (!strcmp(key, "ctrl-x"))
+    {
+        if (hidden_delete(info->session_id, info->block_id, true))
+        {
+            notify_failure("panes");
+        }
+        return;
+    }
+    if (!hidden_has(info->block_id))
+    {
+        notify(true, "panes: only a hidden pane goes in a split or a new tab");
+        return;
+    }
+    if (!strcmp(key, "ctrl-t"))
+    {
+        pane_to_tab_after(info->block_id);
+        return;
+    }
+    bool down = !strcmp(key, "ctrl-s");
+    hidden_show_beside(info->block_id, down ? "vertical" : "horizontal", "after");
 }
 
-// A pane's marks, as Neovim's :ls marks its buffers: % focused, # focused before it, a shown or h in a tab out of
-// sight, R its program running or F finished, > its shell at its prompt.
+// A pane's marks, as Neovim's :ls marks its buffers: % focused, # focused before it, a in a tab, h hidden, R its
+// program running or F finished, > its shell at its prompt.
 static void panes_flags(const PaneInfo *info, char *out, u64 size)
 {
     const Activity *activity = activity_get(info->block_id);
@@ -819,52 +872,67 @@ static void panes_flags(const PaneInfo *info, char *out, u64 size)
              !strcmp(info->block_id, app.focused)            ? '%'
              : !strcmp(info->block_id, app.previous_focused) ? '#'
                                                              : ' ',
-             view_block_visible(info->block_id) ? 'a' : 'h', exited ? 'F' : 'R', pane && pane->at_prompt ? '>' : ' ');
+             info->hidden ? 'h' : 'a', exited ? 'F' : 'R', pane && pane->at_prompt ? '>' : ' ');
 }
 
-// every pane of every session, to go to one: type its id, its session, tab or name, its program or its state
-// ("claude", "blocked"). A row: "c7c819 %a R  session › 1 tab › name   program   state"
+static s32 panes_compare(const void *x, const void *y)
+{
+    return ((const PaneInfo *)x)->number - ((const PaneInfo *)y)->number;
+}
+
+// the session's panes, to go to one, as Neovim's :ls: type its number, name, program, tab or state ("blocked"). A
+// row: "  3 %aR>  name  program   2 tab   state"
 static s32 command_panes(Args *a)
 {
-    ArenaTemp scratch = scratch_begin(NULL);
+    picker_close(); // (one open: its callback lets go of what it has)
+    Arena *arena = arena_create(16 * 1024);
     PaneInfo *items;
-    s32 count = target_pane_list(scratch.arena, true, &items);
-    if (count < 0)
+    s32 count = target_pane_list(arena, app.session_id, &items);
+    if (count <= 0)
     {
-        scratch_end(scratch);
+        arena_release(arena);
+        fail("no panes");
         return -1;
     }
-    choice_begin();
+    qsort(items, (u64)count, sizeof *items, panes_compare);
+    const char **lines = arena_push_array(arena, const char *, count);
     for (s32 i = 0; i < count; i++)
     {
         const PaneInfo *info = &items[i];
         // the pane's own name, else the title its program set (Claude Code's: its task); never Rex's made-up one
         const char *own = title_own(info->block_id), *title = title_get(info->block_id);
-        const char *name = *info->name ? info->name : *own ? own : title && *title ? title : "";
+        const char *name = *info->name ? info->name : own;
         const Activity *activity = activity_get(info->block_id);
         const char *program = activity && activity->program[0] ? activity->program : title ? title : "";
         if (!strcmp(program, name))
         {
             program = ""; // (said once)
         }
-        char flags[8], tab[200], id[200], line[700];
+        char flags[8], tab[200] = "hidden", line[700];
         panes_flags(info, flags, sizeof flags);
-        snprintf(tab, sizeof tab, "%d%s%.100s", info->tab_index, *info->tab_name ? " " : "", info->tab_name);
-        snprintf(id, sizeof id, "%s %s", info->session_id, info->block_id);
-        snprintf(line, sizeof line, "%s %s  %.40s › %.110s%s%.80s   %.40s   %s", target_short_id(info->block_id), flags,
-                 info->session_name, tab, *name ? " › " : "", name, program, activity_state_word(info->block_id));
-        choice_add(id, line);
+        if (!info->hidden)
+        {
+            snprintf(tab, sizeof tab, "tab %d %.100s", info->tab_index, info->tab_name);
+        }
+        snprintf(line, sizeof line, "%3d %s  %.80s%s%.40s   %s   %s", info->number, flags, name,
+                 *name && *program ? "  " : "", program, tab, activity_state_word(info->block_id));
+        lines[i] = arena_copy_text(arena, line);
     }
-    scratch_end(scratch);
-    return choice_open("go to pane ", panes_on_pick, NULL);
+    PickerOptions picker_options = {
+        .prompt = "go to pane ",
+        .hint = "a hidden one: enter here · ctrl-v ctrl-s in a split · ctrl-t in a new tab · ctrl-x ends it",
+        .keys = "ctrl-v,ctrl-s,ctrl-t,ctrl-x",
+        .arena = arena};
+    PaneList list = {items, count};
+    return picker_open(lines, count, &picker_options, panes_on_pick, &list, sizeof list);
 }
 
-// :pane TARGET, Neovim's :buffer: go to the pane, in any session
+// :pane TARGET, Neovim's :buffer: go to the pane; a hidden one comes in this one's place
 static s32 command_pane(Args *a)
 {
     if (!a->rest || !*a->rest)
     {
-        fail("pane: a pane's name or id (:panes lists them)");
+        fail("pane: a pane's number or name (:ls lists them)");
         return -1;
     }
     PaneInfo info;
@@ -876,7 +944,7 @@ static s32 command_pane(Args *a)
     return 0;
 }
 
-static void ports_on_pick(void *context, s32 index, const char *query)
+static void ports_on_pick(void *context, s32 index, const char *query, const char *key)
 {
     if (index >= 0 && index < choice.count)
     {
@@ -912,7 +980,7 @@ static s32 command_ports(Args *a)
     { // (a port there isn't one here: it needs a forward)
         return -1;
     }
-    const Json *layers = json_get(view_tab_json(view_active_tab_id()), "layers");
+    const Json *layers = json_get(view_tab_json(app.active_tab), "layers");
     ArenaTemp scratch = scratch_begin(NULL);
     const char *block_ids[128], *requests[128];
     Json *replies[128];
@@ -931,10 +999,7 @@ static s32 command_ports(Args *a)
                     continue;
                 }
                 Buffer request = {.arena = scratch.arena};
-                buffer_append_text(&request, "{\"method\":\"ports\",\"args\":{}");
-                json_kv(&request, "session_id", app.session_id);
-                json_kv(&request, "block_id", block_id);
-                buffer_append_byte(&request, '}');
+                pane_block_method_payload(&request, app.session_id, block_id, "ports", "{}");
                 block_ids[pane_count] = block_id;
                 requests[pane_count++] = (char *)request.p;
             }
@@ -1032,20 +1097,6 @@ static s32 pane_leaves(const Json *node, const char *dir)
     return pane_leaves(json_get(sp, "before"), dir) + pane_leaves(json_get(sp, "after"), dir);
 }
 
-static const char *pane_edge(const Json *node, bool take_after)
-{
-    for (s32 depth = 0; node && depth < 64; depth++)
-    {
-        const char *id = json_get_str(node, "block_id", NULL);
-        if (id)
-        {
-            return id;
-        }
-        node = json_get(json_get(node, "split"), take_after ? "after" : "before");
-    }
-    return "";
-}
-
 static void pane_balance_node(const Json *node, s32 depth)
 {
     const Json *sp = json_get(node, "split");
@@ -1058,8 +1109,8 @@ static void pane_balance_node(const Json *node, s32 depth)
     s32 nb = pane_leaves(before, dir), na = pane_leaves(after, dir);
     Buffer b = {0};
     buffer_printf(&b, "\"direction\":\"%s\",\"ratio\":%.4f", dir, (f64)nb / (nb + na));
-    json_kv(&b, "before_block_id", pane_edge(before, true));
-    json_kv(&b, "after_block_id", pane_edge(after, false));
+    json_kv(&b, "before_block_id", view_edge_block(before, true));
+    json_kv(&b, "after_block_id", view_edge_block(after, false));
     session_call("session.resize_pane", (char *)b.p);
     buffer_free(&b);
     pane_balance_node(before, depth + 1);

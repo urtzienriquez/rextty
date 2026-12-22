@@ -3,8 +3,6 @@
 #define REXTTY_CLIENT_KEYBOARD_H
 
 static void key_flush_forward(void);
-// send what was typed so far to the pane
-static void key_flush_typed(void);
 // the key being handled was typed (app_pass_key can pass it)
 static bool app_key_held(void);
 // (from a key's action) give the key to the focused program after all

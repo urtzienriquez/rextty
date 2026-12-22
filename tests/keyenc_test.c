@@ -7,8 +7,6 @@
 #include "../src/apps/gui/keyenc.h"
 #include "../src/apps/gui/keyenc.c"
 
-static s32 fails;
-
 static void show(const u8 *s, u64 n, char *out, u64 cap)
 {
     u64 o = 0;
@@ -29,7 +27,7 @@ static void expect(KeyEncoder *k, GhosttyTerminal t, const char *what, KeyInput 
         show(out, n, got, sizeof got);
         show((const u8 *)want, wantn, exp, sizeof exp);
         printf("FAIL %s: got \"%s\", want \"%s\"\n", what, got, exp);
-        fails++;
+        failures++;
     }
 }
 
@@ -48,7 +46,7 @@ s32 main(void)
     }
     if (keyenc_key(38) != GHOSTTY_KEY_A || keyenc_key(113) != GHOSTTY_KEY_ARROW_LEFT || keyenc_key(9999))
     {
-        printf("FAIL keycode table\n"), fails++;
+        printf("FAIL keycode table\n"), failures++;
     }
     EXPECT("a", ((KeyInput){38, PRESS, 0, 0, "a", 'a'}), "a");
     EXPECT("shift+a", ((KeyInput){38, PRESS, GHOSTTY_MODS_SHIFT, GHOSTTY_MODS_SHIFT, "A", 'a'}), "A");
@@ -72,9 +70,9 @@ s32 main(void)
     EXPECT("kitty: a", ((KeyInput){38, PRESS, 0, 0, "a", 'a'}), "a");
     ghostty_terminal_free(t);
     keyenc_free(&k);
-    if (!fails)
+    if (!failures)
     {
         printf("keyenc: all passed\n");
     }
-    return fails ? 1 : 0;
+    return failures ? 1 : 0;
 }

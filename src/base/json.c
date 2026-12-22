@@ -402,52 +402,33 @@ static s32 json_len(const Json *arr)
 // the text is one JSON number, whole (strtod also takes inf, nan, 0x10, +5, .5 and 1.)
 static bool json_is_number(const char *s)
 {
-    if (*s == '-')
-    {
-        s++;
-    }
-    if (*s == '0')
-    {
-        s++;
-    }
-    else if (*s >= '1' && *s <= '9')
-    {
-        while (*s >= '0' && *s <= '9')
-        {
-            s++;
-        }
-    }
-    else
+    static const char digits[] = "0123456789";
+    s += *s == '-';
+    u64 count = strspn(s, digits);
+    if (!count || (count > 1 && *s == '0'))
     {
         return false;
     }
+    s += count;
     if (*s == '.')
     {
-        s++;
-        if (!(*s >= '0' && *s <= '9'))
+        count = strspn(++s, digits);
+        if (!count)
         {
             return false;
         }
-        while (*s >= '0' && *s <= '9')
-        {
-            s++;
-        }
+        s += count;
     }
     if (*s == 'e' || *s == 'E')
     {
         s++;
-        if (*s == '+' || *s == '-')
-        {
-            s++;
-        }
-        if (!(*s >= '0' && *s <= '9'))
+        s += *s == '+' || *s == '-';
+        count = strspn(s, digits);
+        if (!count)
         {
             return false;
         }
-        while (*s >= '0' && *s <= '9')
-        {
-            s++;
-        }
+        s += count;
     }
     return *s == 0;
 }
@@ -466,26 +447,15 @@ static void json_quote(Buffer *b, const char *s, u64 len)
         }
         buffer_append(b, s + i - run, run);
         run = 0;
-        switch (c)
+        const char *escape = c == '\n' ? "n" : c == '\r' ? "r" : c == '\t' ? "t" : NULL;
+        if (c >= 0x20 || escape)
         {
-            case '"':
-                buffer_append_text(b, "\\\"");
-                break;
-            case '\\':
-                buffer_append_text(b, "\\\\");
-                break;
-            case '\n':
-                buffer_append_text(b, "\\n");
-                break;
-            case '\r':
-                buffer_append_text(b, "\\r");
-                break;
-            case '\t':
-                buffer_append_text(b, "\\t");
-                break;
-            default:
-                buffer_printf(b, "\\u%04x", c);
-                break;
+            buffer_append_byte(b, '\\');
+            buffer_append_byte(b, escape ? (u8)*escape : c);
+        }
+        else
+        {
+            buffer_printf(b, "\\u%04x", c);
         }
     }
     buffer_append(b, s + len - run, run);
@@ -495,6 +465,22 @@ static void json_quote(Buffer *b, const char *s, u64 len)
 static void json_quote_str(Buffer *b, const char *s)
 {
     json_quote(b, s, strlen(s));
+}
+
+static void json_write_number(Buffer *b, f64 number)
+{
+    if (!isfinite(number))
+    {
+        buffer_append_text(b, "null"); // (JSON has no inf or nan)
+    }
+    else if (number < 1e15 && number > -1e15 && number == (f64)(s64)number)
+    {
+        buffer_printf(b, "%" PRId64, (s64)number);
+    }
+    else
+    {
+        buffer_printf(b, "%.17g", number);
+    }
 }
 
 static void json_write(Buffer *b, const Json *j)
@@ -508,18 +494,7 @@ static void json_write(Buffer *b, const Json *j)
             buffer_append_text(b, j->b ? "true" : "false");
             break;
         case J_NUM:
-            if (!isfinite(j->n))
-            {
-                buffer_append_text(b, "null"); // (JSON has no inf or nan)
-            }
-            else if (j->n < 1e15 && j->n > -1e15 && j->n == (f64)(s64)j->n)
-            {
-                buffer_printf(b, "%" PRId64, (s64)j->n);
-            }
-            else
-            {
-                buffer_printf(b, "%.17g", j->n);
-            }
+            json_write_number(b, j->n);
             break;
         case J_STR:
             json_quote(b, j->s, j->slen);

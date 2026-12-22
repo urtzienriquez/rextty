@@ -1006,22 +1006,8 @@ static bool pane_link_find(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32
     u16 columns = 0;
     ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_COLS, &columns);
     s32 first = y;
-    for (s32 back = 0; first > 0 && back < 4; back++)
+    for (s32 back = 0; back < 4 && pane_row_wraps(term, tag, first - 1); back++)
     {
-        GhosttyGridRef above = {0};
-        GhosttyRow row;
-        bool wraps = false;
-        point.value.coordinate = (GhosttyPointCoordinate){.x = 0, .y = (u32)(first - 1)};
-        if (ghostty_terminal_grid_ref(term, point, &above) != GHOSTTY_SUCCESS ||
-            ghostty_grid_ref_row(&above, &row) != GHOSTTY_SUCCESS)
-        {
-            break;
-        }
-        ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP, &wraps);
-        if (!wraps)
-        {
-            break;
-        }
         first--;
     }
     ArenaTemp scratch = scratch_begin(NULL);
@@ -1032,8 +1018,6 @@ static bool pane_link_find(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32
     for (s32 row_y = first; count < PANE_URL_CELLS; row_y++)
     {
         GhosttyGridRef line = {0};
-        GhosttyRow row;
-        bool wraps = false;
         point.value.coordinate = (GhosttyPointCoordinate){.x = 0, .y = (u32)row_y};
         if (ghostty_terminal_grid_ref(term, point, &line) != GHOSTTY_SUCCESS)
         {
@@ -1061,11 +1045,7 @@ static bool pane_link_find(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32
             cell_x[count] = column, cell_y[count] = row_y;
             cells[count++] = cp;
         }
-        if (ghostty_grid_ref_row(&line, &row) == GHOSTTY_SUCCESS)
-        {
-            ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP, &wraps);
-        }
-        if (!wraps || row_y - y >= 4)
+        if (!pane_row_wraps(term, tag, row_y) || row_y - y >= 4)
         {
             break;
         }

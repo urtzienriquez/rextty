@@ -29,7 +29,6 @@ static void frontend_pane_freed(Pane *pane)
             gui_pane_freed(pane);
             return;
         case FRONTEND_TERMINAL:
-            tui_pane_freed(pane);
             return;
     }
 }
@@ -67,7 +66,7 @@ static bool frontend_font_step(s32 step)
         case FRONTEND_WINDOW:
             return gui_font_step(step);
         case FRONTEND_TERMINAL:
-            return tui_font_step(step);
+            return false; // (its font is the host terminal's)
     }
     return false;
 }
@@ -80,36 +79,11 @@ static void frontend_font_changed(void)
             gui_font_changed();
             return;
         case FRONTEND_TERMINAL:
-            tui_font_changed();
             return;
     }
 }
 
-static bool frontend_has_colors(void)
-{
-    switch (frontend_kind)
-    {
-        case FRONTEND_WINDOW:
-            return gui_has_colors();
-        case FRONTEND_TERMINAL:
-            return tui_has_colors();
-    }
-    return false;
-}
-
-static bool frontend_draws_progress(void)
-{
-    switch (frontend_kind)
-    {
-        case FRONTEND_WINDOW:
-            return true;
-        case FRONTEND_TERMINAL:
-            return false;
-    }
-    return false;
-}
-
-static bool frontend_draws_pane_cursors(void)
+static bool frontend_draws_pixels(void)
 {
     switch (frontend_kind)
     {

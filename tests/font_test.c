@@ -19,8 +19,6 @@
 
 #include "../src/apps/gui/font.c"
 
-static s32 failures;
-
 static void expect(bool ok, const char *what)
 {
     if (!ok)

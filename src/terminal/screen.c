@@ -407,6 +407,25 @@ static void screen_fill(Screen *s, s32 x, s32 y, s32 w, s32 h, u32 fg, u32 bg)
     }
 }
 
+static void screen_frame(Screen *s, s32 x, s32 y, s32 w, s32 h, u32 fg, u32 bg)
+{
+    s32 right = x + w - 1, bottom = y + h - 1;
+    for (s32 i = x + 1; i < right; i++)
+    {
+        screen_put(s, i, y, "─", fg, bg);
+        screen_put(s, i, bottom, "─", fg, bg);
+    }
+    for (s32 i = y + 1; i < bottom; i++)
+    {
+        screen_put(s, x, i, "│", fg, bg);
+        screen_put(s, right, i, "│", fg, bg);
+    }
+    screen_put(s, x, y, "╭", fg, bg);
+    screen_put(s, right, y, "╮", fg, bg);
+    screen_put(s, x, bottom, "╰", fg, bg);
+    screen_put(s, right, bottom, "╯", fg, bg);
+}
+
 // about to overwrite (x, y): a wide character it's half of goes, whole (half of one
 // would leave the host and our record of it disagreeing)
 static void screen_unwide(Screen *s, s32 x, s32 y)

@@ -10,6 +10,8 @@ static s32 pane_count_streams(void);
 static Pane *pane_stream_at(s32 i);
 // the panes of the tab shown (app.panes has the other tabs' too, at no size)
 static s32 pane_count_in_tab(void);
+// numbers for the panes that have none, in the order they were made
+static void pane_number_new(void);
 static Pane *pane_focused(void);
 static Pane *pane_at(s32 x, s32 y);
 static s32 pane_float_at(s32 x, s32 y);

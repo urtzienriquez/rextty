@@ -30,7 +30,7 @@ typedef struct
 
 typedef struct
 {
-    char *name, *title, *kind;
+    char *name, *title;
 } ServerAction;
 
 // a binding (or removal) from rextty's init.lua
@@ -57,7 +57,7 @@ static struct
     ServerAction *server_actions;
     s32 server_action_count, server_action_capacity;
     char hash[80];
-    bool fetching, fetch_again, from_server;
+    bool fetching, fetch_again;
     // the state of the keyboard
     Key pending[KEYMAP_MAX_KEYS];
     Key pending_raw[KEYMAP_MAX_KEYS]; // (as they came: NORMAL mode replays them)
@@ -106,6 +106,7 @@ static const struct
     {N, "L shift+.", "historyforward", "forward"},
     {N, "L r", "reload", "reload the configuration"},
     {N, "L f f", "sessions", "sessions"},
+    {N, "L f b", "panes", "panes (Neovim's buffers)"},
     {N, "L f k", "keys", "keys"},
     {N, "L f a", "activity", "activity of every terminal"},
     {N, "] a", "activitynext", "next agent that needs you"},
@@ -123,6 +124,7 @@ static const struct
     {N, "L p f", "floatnew", "new floating pane"},
     {N, "L p o", "panefloat", "float or unfloat the pane"},
     {N, "L p t", "panetotab", "move the pane to a tab"},
+    {N, "L p s", "panetosession", "move the pane to a session"},
     {N, "shift+;", NULL, "command line"},
     {N, "ctrl+l", "redraw", "redraw"},
     {N, "shift+=", "fontincrease", "zoom in"},
@@ -226,17 +228,41 @@ static const char *keymap_user_key_next(const char *keys, char *spelling, u64 n)
     return gt ? gt + 1 : NULL;
 }
 
-// "L c" -> ["ctrl+b","c"] as JSON
-static void keymap_default_keys_json(Buffer *b, const char *keys)
+typedef const char *KeymapKeyNext(const char *keys, char *spelling, u64 n);
+
+// a binding's keys, split by next_key: "L c" or "ctrl+b>c" -> ["ctrl+b","c"]
+static void keymap_keys_json(Buffer *b, KeymapKeyNext *next_key, const char *keys)
 {
     buffer_append_byte(b, '[');
     for (const char *next = keys; next;)
     {
         char spelling[64];
-        next = keymap_default_key_next(next, spelling, sizeof spelling);
+        next = next_key(next, spelling, sizeof spelling);
         json_quote_str(b, spelling);
         buffer_append_byte(b, next ? ',' : ']');
     }
+}
+
+// a binding as client.keymap takes it, after the ones before it in the list; action NULL: one to remove, args (JSON)
+// and mode NULL: none
+static void keymap_binding_json(Buffer *b, KeymapKeyNext *next_key, const char *keys, const char *action,
+                                const char *args, const char *mode)
+{
+    buffer_append_text(b, b->p[b->len - 1] == '[' ? "{\"keys\":" : ",{\"keys\":");
+    keymap_keys_json(b, next_key, keys);
+    if (action)
+    {
+        json_kv(b, "action", action);
+    }
+    if (args)
+    {
+        buffer_printf(b, ",\"args\":%s", args);
+    }
+    if (mode)
+    {
+        json_kv(b, "mode", mode);
+    }
+    buffer_append_byte(b, '}');
 }
 
 // what a default binding asks Rex for: the action and its arguments (JSON, into args): its command line, run by
@@ -251,19 +277,6 @@ static const char *keymap_default_action(u64 i, Buffer *args)
     json_quote_str(args, keymap_defaults[i].command);
     buffer_append_byte(args, '}');
     return "rextty.cmd";
-}
-
-// "ctrl+b>c" -> ["ctrl+b","c"] as JSON
-static void keymap_user_keys_json(Buffer *b, const char *keys)
-{
-    buffer_append_byte(b, '[');
-    for (const char *next = keys; next;)
-    {
-        char spelling[64];
-        next = keymap_user_key_next(next, spelling, sizeof spelling);
-        json_quote_str(b, spelling);
-        buffer_append_byte(b, next ? ',' : ']');
-    }
 }
 
 // a binding's keys as rextty spells them, split (keymap_keys_from)
@@ -413,7 +426,6 @@ static void keymap_load_modes(const Json *modes)
 static void keymap_build_local(void)
 {
     keymap_clear_resolved();
-    keymap_state.from_server = false;
     KeymapKeys keys;
     for (s32 i = keymap_state.user_binding_count - 1; i >= 0; i--)
     { // the latest first
@@ -489,11 +501,9 @@ static void keymap_on_reply(void *context, const Json *payload, const Json *erro
             *arena_array_push(arena, keymap_state.server_actions, keymap_state.server_action_count,
                               keymap_state.server_action_capacity) =
                 (ServerAction){arena_copy_text(arena, json_get_str(a, "name", "")),
-                               arena_copy_text(arena, json_get_str(a, "title", NULL)),
-                               arena_copy_text(arena, json_get_str(a, "kind", ""))};
+                               arena_copy_text(arena, json_get_str(a, "title", NULL))};
         }
         keymap_clear_resolved();
-        keymap_state.from_server = true;
         keymap_load_bindings(json_get(payload, "bindings"));
         keymap_load_modes(json_get(payload, "modes"));
         snprintf(keymap_state.hash, sizeof keymap_state.hash, "%s",
@@ -552,82 +562,29 @@ static void keymap_fetch(void)
     buffer_append_text(&b, ",\"defaults\":[{\"name\":\"" KEYMAP_SOURCE_DEFAULTS "\",\"bindings\":[");
     for (u64 i = 0; i < array_count(keymap_defaults); i++)
     {
-        if (i)
-        {
-            buffer_append_byte(&b, ',');
-        }
-        buffer_append_text(&b, "{\"keys\":");
-        keymap_default_keys_json(&b, keymap_defaults[i].keys);
         Buffer args = {0};
-        buffer_append_text(&b, ",\"action\":");
-        json_quote_str(&b, keymap_default_action(i, &args));
-        if (args.len)
-        {
-            buffer_append_text(&b, ",\"args\":");
-            buffer_append(&b, args.p, args.len);
-        }
+        const char *action = keymap_default_action(i, &args);
+        keymap_binding_json(&b, keymap_default_key_next, keymap_defaults[i].keys, action, (char *)args.p,
+                            keymap_defaults[i].mode);
         buffer_free(&args);
-        if (keymap_defaults[i].mode)
-        {
-            buffer_append_text(&b, ",\"mode\":");
-            json_quote_str(&b, keymap_defaults[i].mode);
-        }
-        buffer_append_byte(&b, '}');
     }
     buffer_append_text(&b, "]}]");
     if (keymap_state.user_binding_count)
     {
         buffer_append_text(&b, ",\"overrides\":[{\"name\":\"" KEYMAP_SOURCE_USER "\",\"bindings\":[");
-        s32 k = 0;
-        for (s32 i = 0; i < keymap_state.user_binding_count; i++)
+        for (s32 removals = 0; removals < 2; removals++)
         {
-            const UserEntry *u = &keymap_state.user[i];
-            if (!u->action)
+            for (s32 i = 0; i < keymap_state.user_binding_count; i++)
             {
-                continue;
+                const UserEntry *u = &keymap_state.user[i];
+                if ((u->action == NULL) == removals)
+                {
+                    keymap_binding_json(&b, keymap_user_key_next, u->keys, u->action, removals ? NULL : u->args,
+                                        u->mode);
+                }
             }
-            if (k++)
-            {
-                buffer_append_byte(&b, ',');
-            }
-            buffer_append_text(&b, "{\"keys\":");
-            keymap_user_keys_json(&b, u->keys);
-            buffer_append_text(&b, ",\"action\":");
-            json_quote_str(&b, u->action);
-            if (u->args)
-            {
-                buffer_printf(&b, ",\"args\":%s", u->args);
-            }
-            if (u->mode)
-            {
-                buffer_append_text(&b, ",\"mode\":");
-                json_quote_str(&b, u->mode);
-            }
-            buffer_append_byte(&b, '}');
+            buffer_append_text(&b, removals ? "]}]" : "],\"removals\":[");
         }
-        buffer_append_text(&b, "],\"removals\":[");
-        k = 0;
-        for (s32 i = 0; i < keymap_state.user_binding_count; i++)
-        {
-            const UserEntry *u = &keymap_state.user[i];
-            if (u->action)
-            {
-                continue;
-            }
-            if (k++)
-            {
-                buffer_append_byte(&b, ',');
-            }
-            buffer_append_text(&b, "{\"keys\":");
-            keymap_user_keys_json(&b, u->keys);
-            if (u->mode)
-            {
-                buffer_append_text(&b, ",\"mode\":");
-                json_quote_str(&b, u->mode);
-            }
-            buffer_append_byte(&b, '}');
-        }
-        buffer_append_text(&b, "]}]");
     }
     buffer_append_byte(&b, '}');
     if (!rex_call_with(&app.rex, "client.keymap", (char *)b.p, keymap_on_reply, keymap_fetch_dropped, NULL, 0))
@@ -892,7 +849,7 @@ static bool keymap_same_mode(const char *a, const char *b)
 
 static void keymap_perform(const Binding *b, Key last)
 {
-    key_flush_typed();
+    key_flush_forward();
     if (!strcmp(b->action, "client.key.forward"))
     { // a Lua function on the server
         Buffer r = {0};
@@ -1275,22 +1232,5 @@ static bool keymap_get(s32 i, KeymapInfo *out)
             out->lua_ref = keymap_state.user[u].lua_ref;
         }
     }
-    return true;
-}
-
-static s32 keymap_server_actions(void)
-{
-    return keymap_state.server_action_count;
-}
-
-static bool keymap_server_action(s32 i, const char **name, const char **title, const char **kind)
-{
-    if (i < 0 || i >= keymap_state.server_action_count)
-    {
-        return false;
-    }
-    *name = keymap_state.server_actions[i].name;
-    *title = keymap_state.server_actions[i].title;
-    *kind = keymap_state.server_actions[i].kind;
     return true;
 }

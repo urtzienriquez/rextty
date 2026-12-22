@@ -3,7 +3,7 @@
 #define REXTTY_MODES_NORMAL_TEXT_H
 
 static bool normal_begin(void);
-// copy.c: the text side of NORMAL mode (moving like Neovim, visual, yank, search)
+// The text side of NORMAL mode (moving like Neovim, visual, yank, search)
 static bool normal_active(void);
 static bool normal_load_row(s32 y);
 static u32 normal_codepoint_at(Point p);

@@ -108,23 +108,6 @@ static void buffer_append(Buffer *b, const void *data, u64 n)
     b->p[b->len] = 0;
 }
 
-// size bytes of data as base64, into out (4 characters for every 3 bytes, rounded up, and a NUL)
-static void base64_encode(const void *data, u64 size, char *out)
-{
-    static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    const u8 *in = data;
-    u64 k = 0;
-    for (u64 i = 0; i < size; i += 3)
-    {
-        u32 v = (u32)in[i] << 16 | (i + 1 < size ? (u32)in[i + 1] << 8 : 0) | (i + 2 < size ? in[i + 2] : 0);
-        out[k++] = digits[v >> 18 & 63];
-        out[k++] = digits[v >> 12 & 63];
-        out[k++] = i + 1 < size ? digits[v >> 6 & 63] : '=';
-        out[k++] = i + 2 < size ? digits[v & 63] : '=';
-    }
-    out[k] = 0;
-}
-
 static void buffer_append_text(Buffer *b, const char *s)
 {
     buffer_append(b, s, strlen(s));
@@ -138,8 +121,8 @@ static void buffer_append_byte(Buffer *b, char c)
 static inline void buffer_append_base64(Buffer *b, const void *data, u64 size)
 {
     u64 length = (size + 2) / 3 * 4;
-    buffer_reserve(b, length); // (and the NUL base64_encode ends with)
-    base64_encode(data, size, (char *)b->p + b->len);
+    buffer_reserve(b, length); // (and the NUL EVP_EncodeBlock ends with)
+    EVP_EncodeBlock((u8 *)b->p + b->len, data, (s32)size);
     b->len += length;
 }
 

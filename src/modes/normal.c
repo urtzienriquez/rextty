@@ -610,92 +610,9 @@ static bool normal_bind_drop_modes(const Key *k, s32 n, const char *modes, const
     return any;
 }
 
-static void normal_bind_drop(const Key *k, s32 n)
-{ // every pane's binding of exactly these keys (Lua is alive)
-    s32 j = 0;
-    for (s32 i = 0; i < normal_bind_count; i++)
-    {
-        if (normal_bind_is(&normal_binds[i], k, n, ""))
-        {
-            if (normal_binds[i].lua_ref)
-            {
-                config_unref(normal_binds[i].lua_ref);
-            }
-        }
-        else
-        {
-            normal_binds[j++] = normal_binds[i];
-        }
-    }
-    normal_bind_count = j;
-}
-
-static s32 normal_map_set(const char *lhs, const char *command, s32 lua_ref, const char *desc)
-{
-    normal_binds_default();
-    Key k[NORMAL_MAX_KEYS];
-    s32 n = normal_parse_lhs(lhs, k, NORMAL_MAX_KEYS);
-    if (n <= 0)
-    {
-        fail("keymap: can't read the keys %s", lhs);
-        return -1;
-    }
-    s32 cmd = -1;
-    if (!lua_ref)
-    {
-        cmd = normal_command_by_name(command ? command : "");
-        if (cmd < 0)
-        {
-            fail("NORMAL mode has no command %s (:normalcommands lists them)", command ? command : "");
-            return -1;
-        }
-    }
-    normal_bind_drop(k, n);
-    // an object or a motion works after y and while selecting, the rest where it makes sense
-    const char *modes = cmd < 0                               ? "nv"
-                        : normal_commands[cmd].kind == OBJECT ? "vo"
-                        : normal_commands[cmd].kind == MOTION ? "nvo"
-                                                              : "nv";
-    normal_bind_add(modes, k, n, cmd, lua_ref, desc);
-    return 0;
-}
-
-// rextty.keymap.set("n" / "v" / "o", ...): only those modes
-static s32 normal_map_set_modes(const char *modes, const char *lhs, const char *command, s32 lua_ref, const char *desc)
-{
-    normal_binds_default();
-    Key k[NORMAL_MAX_KEYS];
-    s32 n = normal_parse_lhs(lhs, k, NORMAL_MAX_KEYS);
-    if (n <= 0)
-    {
-        fail("can't read the keys %s", lhs);
-        return -1;
-    }
-    s32 cmd = -1;
-    if (!lua_ref)
-    {
-        cmd = normal_command_by_name(command ? command : "");
-        if (cmd < 0)
-        {
-            fail("NORMAL mode has no command %s (:normalcommands lists them)", command ? command : "");
-            return -1;
-        }
-    }
-    normal_bind_drop_modes(k, n, modes, "");
-    normal_bind_add(modes, k, n, cmd, lua_ref, desc);
-    return 0;
-}
-
-static bool normal_map_del_modes(const char *modes, const char *lhs)
-{
-    normal_binds_default();
-    Key k[NORMAL_MAX_KEYS];
-    s32 n = normal_parse_lhs(lhs, k, NORMAL_MAX_KEYS);
-    return n > 0 && normal_bind_drop_modes(k, n, modes, "");
-}
-
 // A pane's own key (rextty.keymap.set's opts.pane, |paneplugin|): in that pane, it comes before every other key of
-// NORMAL mode, Rex's keymap's included. rhs: a NORMAL command, else a command line; or lua_ref.
+// NORMAL mode, Rex's keymap's included. pane "": a key of every pane. rhs: a NORMAL command, else a command line; or
+// lua_ref.
 static s32 normal_map_set_pane(const char *pane, const char *modes, const char *lhs, const char *rhs, s32 lua_ref,
                                const char *desc)
 {
@@ -753,32 +670,9 @@ static void normal_map_clear_pane(const char *pane)
 }
 
 static void normal_binds_free(void)
-{ // (Lua functions go with the Lua state)
+{ // (Lua functions go with the Lua state; the defaults come back when needed)
     arena_release(normal_binds_arena);
     normal_binds_arena = NULL;
     normal_binds = NULL;
     normal_bind_count = normal_bind_capacity = 0;
-}
-
-static void normal_map_clear(void)
-{
-    normal_binds_free();
-} // (the normal_defaults come back when needed)
-
-static s32 normal_command_count(void)
-{
-    return NCMDS;
-}
-
-static const char *normal_command(s32 i, const char **desc)
-{
-    if (i < 0 || i >= NCMDS)
-    {
-        return NULL;
-    }
-    if (desc)
-    {
-        *desc = normal_commands[i].desc;
-    }
-    return normal_commands[i].name;
 }

@@ -179,22 +179,36 @@ static void view_layout_node(const Json *node, s32 x, s32 y, s32 w, s32 h, s32 d
     }
 }
 
-static const char *view_active_tab_id(void)
+static const Json *view_tab_block(const Json *tab, const char *block_id, const Json **layer)
 {
-    return app.active_tab;
+    const Json *layers = json_get(tab, "layers");
+    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+    {
+        const Json *blocks = json_get(l, "blocks");
+        for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+        {
+            if (!strcmp(json_get_str(b, "block_id", ""), block_id))
+            {
+                if (layer)
+                {
+                    *layer = l;
+                }
+                return b;
+            }
+        }
+    }
+    return NULL;
+}
+
+static bool view_tab_has_block(const Json *tab, const char *block_id)
+{
+    return view_tab_block(tab, block_id, NULL) != NULL;
 }
 
 static const Json *view_active_tab_json(void)
 {
-    const Json *tabs = json_get(app.view, "windows");
-    for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
-    {
-        if (!strcmp(json_get_str(w, "window_id", ""), app.active_tab))
-        {
-            return w;
-        }
-    }
-    return tabs ? tabs->child : NULL;
+    const Json *active = view_tab_json(app.active_tab), *tabs = json_get(app.view, "windows");
+    return active || !tabs ? active : tabs->child;
 }
 
 // A block's own name (session.set_block_label) from its view, or NULL while it has the one Rex made up: its flavor,
@@ -225,42 +239,20 @@ static const char *view_block_label(const char *block_id)
     const Json *tabs = json_get(app.view, "windows");
     for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
     {
-        const Json *layers = json_get(w, "layers");
-        for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+        const Json *block = view_tab_block(w, block_id, NULL);
+        if (block)
         {
-            const Json *blocks = json_get(l, "blocks");
-            for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
-            {
-                if (!strcmp(json_get_str(b, "block_id", ""), block_id))
-                {
-                    return view_label_of(b);
-                }
-            }
+            return view_label_of(block);
         }
     }
-    return NULL;
+    return hidden_name(block_id);
 }
 
 // a block is in a layer of the tab that is shown (not minimized)
 static bool view_block_is_shown(const Json *tab, const char *block_id)
 {
-    const Json *layers = json_get(tab, "layers");
-    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
-    {
-        if (!strcmp(json_get_str(l, "state", "normal"), "minimized"))
-        {
-            continue;
-        }
-        const Json *blocks = json_get(l, "blocks");
-        for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
-        {
-            if (!strcmp(json_get_str(b, "block_id", ""), block_id))
-            {
-                return true;
-            }
-        }
-    }
-    return false;
+    const Json *layer = NULL;
+    return view_tab_block(tab, block_id, &layer) && strcmp(json_get_str(layer, "state", "normal"), "minimized") != 0;
 }
 
 // The tab's zoomed block, or NULL. A tab has two zooms (Rex's API 21): the floating layers' (zoomed_block_id), in
@@ -318,19 +310,9 @@ static void view_relayout(void)
         app.zoomed = zoomed != NULL;
         app.minimized_count = minimized_count;
         const Json *layers = json_get(win, "layers");
-        bool zoom_floats = false; // a zoomed block in a float fills the tab, alone
-        for (const Json *l = layers ? layers->child : NULL; zoomed && l; l = l->next)
-        {
-            const Json *blocks = json_get(l, "blocks");
-            for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
-            {
-                if (!strcmp(json_get_str(b, "block_id", ""), zoomed) &&
-                    strcmp(json_get_str(l, "kind", ""), "tiled") != 0)
-                {
-                    zoom_floats = true;
-                }
-            }
-        }
+        const Json *zoomed_layer = NULL; // (a zoomed block in a float fills the tab, alone)
+        bool zoom_floats = zoomed && view_tab_block(win, zoomed, &zoomed_layer) &&
+                           strcmp(json_get_str(zoomed_layer, "kind", ""), "tiled") != 0;
         app.float_count = 0;
         view_placing_z = 0;
         if (zoom_floats)
@@ -389,7 +371,6 @@ static void view_relayout(void)
                     view_layout_hidden(json_get(l, "layout"), 0);
                     continue;
                 }
-                copy_text(f->layer_id, sizeof f->layer_id, json_get_str(l, "layer_id", ""));
                 view_placing_z = ++app.float_count;
                 view_layout_node(json_get(l, "layout"), f->x + 1, f->y + 1, f->w - 2, f->h - 2, 0); // (inside a frame)
             }
@@ -408,6 +389,14 @@ static void view_relayout(void)
             view_layout_hidden(json_get(l, "layout"), 0);
         }
     }
+    for (s32 i = 0; i < app.hidden_count; i++)
+    { // (the hidden panes' too, for the same reason; one that a view from before still has in a tab is there)
+        const Pane *p = pane_by_id(app.hidden[i].block_id);
+        if (!p || !p->seen)
+        {
+            view_place_block(app.hidden[i].block_id, 0, 0, 0, 0);
+        }
+    }
     view_placing_other_tab = false;
     s32 k = 0; // drop the panes that left the view
     for (s32 i = 0; i < app.pane_count; i++)
@@ -422,6 +411,7 @@ static void view_relayout(void)
         }
     }
     app.pane_count = k;
+    pane_number_new();
     pane_own_blocks();
     pane_open_all();
     for (s32 i = 0; i < app.pane_count; i++)
@@ -472,42 +462,6 @@ static void title_on_process(void *context, const Json *payload, const Json *err
     }
 }
 
-// learn the program running in each tab (for their titles)
-static void title_fetch_names(void)
-{
-    for (s32 i = 0; i < app.tab_count; i++)
-    {
-        const char *id = app.tabs[i].focused;
-        if (id[0] && !title_get(id))
-        {
-            title_set(id, ""); // (asked: don't ask again)
-            pane_block_method_with(id, "process", "{}", title_on_process, id, strlen(id) + 1);
-        }
-    }
-}
-
-static void view_new_tab_default(void)
-{
-    command_run("tabnew");
-}
-
-static bool view_tab_has_block(const Json *tab, const char *id)
-{
-    const Json *layers = json_get(tab, "layers");
-    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
-    {
-        const Json *blocks = json_get(l, "blocks");
-        for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
-        {
-            if (!strcmp(json_get_str(b, "block_id", ""), id))
-            {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
 static bool view_has_block(const Json *view, const char *id)
 {
     const Json *tabs = json_get(view, "windows");
@@ -527,7 +481,7 @@ static void title_forget(const Json *view)
     s32 k = 0;
     for (s32 i = 0; i < app.title_count; i++)
     {
-        bool keep = view_has_block(view, app.titles[i].block_id);
+        bool keep = view_has_block(view, app.titles[i].block_id) || hidden_has(app.titles[i].block_id);
         for (s32 j = 0; j < app.kept_count && !keep; j++)
         { // (the session gone back to has its names at once)
             keep = !strcmp(app.kept_panes[j]->block_id, app.titles[i].block_id);
@@ -541,7 +495,7 @@ static void title_forget(const Json *view)
 }
 
 // The panes a new view of the same session has that the old one hadn't, and those it lost: pane_opened and
-// pane_closed (queued: they run once the new view is in).
+// pane_closed, or pane_shown and pane_hidden for one that is or was hidden (queued: they run once the new view is in).
 static void view_emit_opened_closed(const Json *old_view, const Json *new_view)
 {
     if (!old_view || strcmp(json_get_str(old_view, "session_id", ""), json_get_str(new_view, "session_id", "")) != 0)
@@ -549,7 +503,6 @@ static void view_emit_opened_closed(const Json *old_view, const Json *new_view)
         return; // (another session, or the first view: nothing opened, it was there)
     }
     const Json *views[2] = {new_view, old_view};
-    const char *events[2] = {"pane_opened", "pane_closed"};
     for (s32 k = 0; k < 2; k++)
     {
         const Json *tabs = json_get(views[k], "windows");
@@ -567,7 +520,10 @@ static void view_emit_opened_closed(const Json *old_view, const Json *new_view)
                         AutocmdArgs args = {0};
                         copy_text(args.pane, sizeof args.pane, block_id);
                         copy_text(args.tab, sizeof args.tab, json_get_str(w, "window_id", ""));
-                        config_emit_later(events[k], &args);
+                        // (a pane that came with its terminal here was hidden)
+                        const char *event = k ? (hidden_has(block_id) ? "pane_hidden" : "pane_closed")
+                                              : (pane_by_id(block_id) ? "pane_shown" : "pane_opened");
+                        config_emit_later(event, &args);
                     }
                 }
             }
@@ -598,7 +554,7 @@ static void view_focus_moved(const char *left_tab, const char *left_block, bool 
         app.borders_dirty = app.bar_dirty = true;
         app.layout_dirty |= app.float_count > 0;
     }
-    title_fetch_names();
+    title_ask_names(app.focused);
     activity_seen();
     app_title_mark_dirty();
     if (strcmp(left_tab, app.active_tab))
@@ -714,7 +670,15 @@ static void view_apply(Json *view)
     picker_refresh("tabs"); // (an open :tabs follows the tabs)
     if (!app.tab_count)
     {
-        if (app.had_windows)
+        if (hidden_recent())
+        { // (the last visible pane ended by itself: a hidden one, in a tab)
+            if (!app.hidden_coming)
+            {
+                app.hidden_coming = true;
+                pane_to_new_tab(hidden_recent(), "", NULL);
+            }
+        }
+        else if (app.had_windows)
         { // the last tab closed: the session is over
             session_gone();
             return;
@@ -722,12 +686,12 @@ static void view_apply(Json *view)
         else if (!app.made_window)
         { // an empty session: give it a shell
             app.made_window = true;
-            view_new_tab_default();
+            command_run("tabnew");
         }
     }
     else
     {
-        app.had_windows = true;
+        app.had_windows = true, app.hidden_coming = false;
     }
     bool redraw = app.layout_dirty;
     view_relayout();
@@ -765,6 +729,51 @@ static void view_switch_note(const char *stage)
     }
 }
 
+static void view_request_now(void)
+{
+    app.view_run++, app.view_again = false;
+    hidden_request(); // (first: a pane that left the view is known as hidden by then)
+    Buffer b = {0};
+    session_payload(&b, app.session_id);
+    app.view_pending =
+        !rex_call_with(&app.rex, "session.view", (char *)b.p, view_on_reply, NULL, &app.view_run, sizeof app.view_run);
+    buffer_free(&b);
+}
+
+static void view_change_begin(void)
+{
+    app.view_changes++;
+    if (!app.view_change_count)
+    {
+        app.view_run++;          // (a view asked for before is from before)
+        app.view_pending = true; // (events ask for none meanwhile)
+    }
+}
+
+static void view_change_end(void)
+{
+    if (!--app.view_changes && !app.view_change_count)
+    {
+        view_request_now();
+    }
+}
+
+static void view_on_changed(void *context, const Json *payload, const Json *error)
+{
+    if (*(u32 *)context != app.view_run)
+    {
+        return; // (of a session left, or the connection before)
+    }
+    if (error)
+    {
+        notify(true, "%s", json_get_str(error, "message", "?"));
+    }
+    if (!--app.view_change_count && !app.view_changes)
+    {
+        view_request_now();
+    }
+}
+
 static void view_request(void)
 {
     if (app.view_pending)
@@ -772,20 +781,15 @@ static void view_request(void)
         app.view_again = true;
         return;
     }
-    Buffer b = {0};
-    buffer_append_text(&b, "{\"session_id\":");
-    json_quote_str(&b, app.session_id);
-    buffer_append_byte(&b, '}');
-    if (!rex_call(&app.rex, "session.view", (char *)b.p, view_on_reply, NULL))
-    {
-        app.view_pending = true;
-    }
-    buffer_free(&b);
+    view_request_now();
 }
 
 static void view_on_reply(void *context, const Json *payload, const Json *error)
 {
-    (void)context;
+    if (*(u32 *)context != app.view_run)
+    {
+        return; // (from before a change made since, or of a session left)
+    }
     app.view_pending = false;
     if (error)
     {

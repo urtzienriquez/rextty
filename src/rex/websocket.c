@@ -4,106 +4,6 @@
 #define MAX_WEBSOCKET_MESSAGE (64u << 20)
 
 // ---------------------------------------------------------------------------
-// SHA-1 and base64, for Sec-WebSocket-Accept
-
-typedef struct
-{
-    u32 h[5];
-    u64 len;
-    u8 block[64];
-    u64 used;
-} Sha1;
-
-static u32 sha1_rotate(u32 x, s32 n)
-{
-    return (x << n) | (x >> (32 - n));
-}
-
-static void sha1_block(Sha1 *s, const u8 *p)
-{
-    u32 w[80];
-    for (s32 i = 0; i < 16; i++)
-    {
-        w[i] = (u32)p[i * 4] << 24 | (u32)p[i * 4 + 1] << 16 | (u32)p[i * 4 + 2] << 8 | p[i * 4 + 3];
-    }
-    for (s32 i = 16; i < 80; i++)
-    {
-        w[i] = sha1_rotate(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
-    }
-    u32 a = s->h[0], b = s->h[1], c = s->h[2], d = s->h[3], e = s->h[4];
-    for (s32 i = 0; i < 80; i++)
-    {
-        u32 f, k;
-        if (i < 20)
-        {
-            f = (b & c) | (~b & d), k = 0x5A827999;
-        }
-        else if (i < 40)
-        {
-            f = b ^ c ^ d, k = 0x6ED9EBA1;
-        }
-        else if (i < 60)
-        {
-            f = (b & c) | (b & d) | (c & d), k = 0x8F1BBCDC;
-        }
-        else
-        {
-            f = b ^ c ^ d, k = 0xCA62C1D6;
-        }
-        u32 t = sha1_rotate(a, 5) + f + e + k + w[i];
-        e = d, d = c, c = sha1_rotate(b, 30), b = a, a = t;
-    }
-    s->h[0] += a, s->h[1] += b, s->h[2] += c, s->h[3] += d, s->h[4] += e;
-}
-
-static void sha1_init(Sha1 *s)
-{
-    *s = (Sha1){{0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0}, 0, {0}, 0};
-}
-
-static void sha1_add(Sha1 *s, const void *data, u64 n)
-{
-    const u8 *p = data;
-    s->len += n;
-    while (n)
-    {
-        u64 k = MIN(n, 64 - s->used);
-        memcpy(s->block + s->used, p, k);
-        s->used += k, p += k, n -= k;
-        if (s->used == 64)
-        {
-            sha1_block(s, s->block);
-            s->used = 0;
-        }
-    }
-}
-
-static void sha1_end(Sha1 *s, u8 out[20])
-{
-    u64 bits = s->len * 8;
-    u8 pad = 0x80;
-    sha1_add(s, &pad, 1);
-    pad = 0;
-    while (s->used != 56)
-    {
-        sha1_add(s, &pad, 1);
-    }
-    u8 l[8];
-    for (s32 i = 0; i < 8; i++)
-    {
-        l[i] = (u8)(bits >> (56 - 8 * i));
-    }
-    sha1_add(s, l, 8);
-    for (s32 i = 0; i < 5; i++)
-    {
-        for (s32 k = 0; k < 4; k++)
-        {
-            out[i * 4 + k] = (u8)(s->h[i] >> (24 - 8 * k));
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
 
 // What an OpenSSL call that didn't finish waits for: POLLIN, POLLOUT, or 0 (it failed).
 static s16 websocket_tls_waits_for(SSL *tls, s32 result)
@@ -400,7 +300,7 @@ static s32 websocket_connect(WebSocket *ws, RexAddress *address, const char *pat
         fail("no randomness");
         goto fail;
     }
-    base64_encode(nonce, sizeof nonce, key);
+    EVP_EncodeBlock((u8 *)key, nonce, sizeof nonce);
     char host[300];
     websocket_host_header(address, host, sizeof host);
     Buffer req = {0};
@@ -456,14 +356,12 @@ static s32 websocket_connect(WebSocket *ws, RexAddress *address, const char *pat
         goto fail;
     }
     // check Sec-WebSocket-Accept
-    Sha1 s;
-    sha1_init(&s);
-    sha1_add(&s, key, strlen(key));
-    sha1_add(&s, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11", 36);
+    char accept[96];
+    snprintf(accept, sizeof accept, "%s258EAFA5-E914-47DA-95CA-C5AB0DC85B11", key);
     u8 digest[20];
-    sha1_end(&s, digest);
     char expect[32];
-    base64_encode(digest, sizeof digest, expect);
+    SHA1((u8 *)accept, strlen(accept), digest);
+    EVP_EncodeBlock((u8 *)expect, digest, sizeof digest);
     bool ok = false;
     for (char *l = (char *)in.p; l < hdr_end;)
     {
@@ -602,11 +500,6 @@ static void websocket_compact(WebSocket *ws)
     }
 }
 
-static void websocket_skip(WebSocket *ws, u64 n)
-{
-    ws->in_off += n;
-}
-
 static s32 websocket_next(WebSocket *ws, s32 *op, const u8 **data, u64 *len)
 {
     for (;;)
@@ -693,7 +586,7 @@ static s32 websocket_next(WebSocket *ws, s32 *op, const u8 **data, u64 *len)
                 ws->close_reason[rl] = 0;
                 text_drop_controls(ws->close_reason); // (shown to the user, on stderr too)
             }
-            websocket_skip(ws, h + (u64)plen);
+            ws->in_off += h + (u64)plen;
             continue;
         }
         if (opcode != 0)
@@ -703,7 +596,7 @@ static s32 websocket_next(WebSocket *ws, s32 *op, const u8 **data, u64 *len)
         }
         else if (!ws->msg_op)
         { // (a continuation of nothing)
-            websocket_skip(ws, h + (u64)plen);
+            ws->in_off += h + (u64)plen;
             continue;
         }
         if (ws->msg.len + plen > MAX_WEBSOCKET_MESSAGE)
@@ -713,7 +606,7 @@ static s32 websocket_next(WebSocket *ws, s32 *op, const u8 **data, u64 *len)
             return 0;
         }
         buffer_append(&ws->msg, payload, (u64)plen);
-        websocket_skip(ws, h + (u64)plen);
+        ws->in_off += h + (u64)plen;
         if (!fin)
         {
             continue;

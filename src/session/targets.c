@@ -1,5 +1,7 @@
 // Naming panes, tabs and sessions as Rex's own commands do (rex focus, rex send -b): a target is 0 (the current one),
-// an id or its end (rex block ls shows the last 6 characters), or a name. Here too: the list of every pane, which
+// an id or its end (rex block ls shows the last 6 characters), or a name; a pane's also its number, as Neovim's
+// buffers have. A session is what an instance of Neovim is there: a pane's name and number are its session's own, and
+// only its whole id names one of another session. Here too: the list of every pane, which
 // :panes, rextty.pane.list() and the targets read.
 
 enum
@@ -68,18 +70,45 @@ static void target_add_view(Arena *arena, PaneInfo **items, s32 *count, s32 *cap
                 copy_text(info->label, sizeof info->label, json_get_str(b, "label", ""));
                 const char *own = view_label_of(b);
                 copy_text(info->name, sizeof info->name, own ? own : "");
+                const Pane *pane = pane_by_id(info->block_id);
+                info->number = pane ? pane->number : 0;
                 info->floating = strcmp(json_get_str(l, "kind", ""), "tiled") != 0;
             }
         }
     }
 }
 
-static s32 target_pane_list(Arena *arena, bool every_session, PaneInfo **out)
+static void target_add_hidden(Arena *arena, PaneInfo **items, s32 *count, s32 *capacity, const char *session_name,
+                              const char *session_id, const HiddenPane *hidden)
+{
+    PaneInfo *info = arena_array_push(arena, *items, *count, *capacity);
+    *info = (PaneInfo){.hidden = true};
+    copy_text(info->block_id, sizeof info->block_id, hidden->block_id);
+    const Pane *pane = pane_by_id(info->block_id);
+    info->number = pane ? pane->number : 0;
+    copy_text(info->session_id, sizeof info->session_id, session_id);
+    copy_text(info->session_name, sizeof info->session_name, session_name);
+    copy_text(info->label, sizeof info->label, hidden->label);
+    copy_text(info->name, sizeof info->name, hidden->name);
+}
+
+static s32 target_pane_list(Arena *arena, const char *session_id, PaneInfo **out)
 {
     PaneInfo *items = NULL;
     s32 count = 0, capacity = 0;
-    target_add_view(arena, &items, &count, &capacity, app.session_label, app.view);
-    if (every_session)
+    bool shown = session_id && !strcmp(session_id, app.session_id);
+    if (shown || !session_id)
+    {
+        target_add_view(arena, &items, &count, &capacity, app.session_label, app.view);
+        for (s32 i = 0; i < app.hidden_count; i++)
+        {
+            if (!view_has_block(app.view, app.hidden[i].block_id)) // (a view from before it was hidden)
+            {
+                target_add_hidden(arena, &items, &count, &capacity, app.session_label, app.session_id, &app.hidden[i]);
+            }
+        }
+    }
+    if (!shown)
     {
         ArenaTemp scratch = scratch_begin(arena);
         SessionInfo *sessions;
@@ -92,28 +121,39 @@ static s32 target_pane_list(Arena *arena, bool every_session, PaneInfo **out)
         const char **requests = arena_push_array(scratch.arena, const char *, session_count);
         const char **labels = arena_push_array(scratch.arena, const char *, session_count);
         Json **views = arena_push_array(scratch.arena, Json *, session_count);
+        Json **lists = arena_push_array(scratch.arena, Json *, session_count);
         s32 request_count = 0;
         for (s32 i = 0; i < session_count; i++)
         {
-            if (!strcmp(sessions[i].id, app.session_id))
+            if (!strcmp(sessions[i].id, app.session_id) || (session_id && strcmp(sessions[i].id, session_id) != 0))
             {
                 continue; // (the shown one: its view is here)
             }
             Buffer request = {.arena = scratch.arena};
-            buffer_append_text(&request, "{\"session_id\":");
-            json_quote_str(&request, sessions[i].id);
-            buffer_append_byte(&request, '}');
+            session_payload(&request, sessions[i].id);
             labels[request_count] = sessions[i].label;
             requests[request_count++] = (char *)request.p;
         }
         rex_call_sync_many(&app.rex, "session.view", requests, request_count, 2000, views);
+        rex_call_sync_many(&app.rex, "session.list_blocks", requests, request_count, 2000, lists);
         for (s32 i = 0; i < request_count; i++)
         {
             if (views[i]) // (a session that can't answer is left out)
             {
                 target_add_view(arena, &items, &count, &capacity, labels[i], views[i]);
+                const Json *blocks = json_get(lists[i], "blocks");
+                for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+                {
+                    HiddenPane hidden;
+                    if (hidden_from_block(b, &hidden))
+                    {
+                        target_add_hidden(arena, &items, &count, &capacity, labels[i],
+                                          json_get_str(views[i], "session_id", ""), &hidden);
+                    }
+                }
                 json_free(views[i]);
             }
+            json_free(lists[i]);
         }
         scratch_end(scratch);
     }
@@ -124,9 +164,14 @@ static s32 target_pane_list(Arena *arena, bool every_session, PaneInfo **out)
 // the one pane of the list a target names: its index, -1 for none, -2 (with an error) for more than one
 static s32 target_pane_in(const PaneInfo *items, s32 count, const char *target)
 {
-    s32 found = -1, matches = 0;
+    s32 found = -1, matches = 0, digits = (s32)strspn(target, "0123456789");
+    s32 number = !target[digits] && digits < 7 ? atoi(target) : 0;
     for (s32 i = 0; i < count; i++)
     {
+        if (number && items[i].number == number)
+        {
+            return i;
+        }
         if (target_matches(target, items[i].block_id, items[i].label))
         {
             found = i, matches++;
@@ -134,7 +179,7 @@ static s32 target_pane_in(const PaneInfo *items, s32 count, const char *target)
     }
     if (matches > 1)
     {
-        fail("%d panes are named %s: give the id (:panes shows them)", matches, target);
+        fail("%d panes are named %s: give the number (:ls shows it)", matches, target);
         return -2;
     }
     return found;
@@ -142,9 +187,18 @@ static s32 target_pane_in(const PaneInfo *items, s32 count, const char *target)
 
 static s32 target_pane(const char *target, PaneInfo *out)
 {
+    if (target && !strcmp(target, "#"))
+    { // (the pane focused before this one, as Neovim's alternate buffer)
+        if (!app.previous_focused[0])
+        {
+            fail("no pane was focused before this one");
+            return -1;
+        }
+        target = app.previous_focused;
+    }
     ArenaTemp scratch = scratch_begin(NULL);
     PaneInfo *items;
-    s32 count = target_pane_list(scratch.arena, false, &items), found;
+    s32 count = target_pane_list(scratch.arena, app.session_id, &items), found;
     if (target_is_current(target))
     {
         found = -1;
@@ -158,17 +212,16 @@ static s32 target_pane(const char *target, PaneInfo *out)
         }
     }
     else
-    { // this session's first, as Neovim's :buffer looks at its own list: a name used in another session too is still
-      // this one's
+    {
         found = target_pane_in(items, count, target);
-        if (found == -1)
+        if (found == -1 && !strncmp(target, "block:", 6)) // (a whole id: in any session)
         {
-            count = target_pane_list(scratch.arena, true, &items);
+            count = target_pane_list(scratch.arena, NULL, &items);
             found = count < 0 ? -2 : target_pane_in(items, count, target);
         }
         if (found == -1)
         {
-            fail("no pane %s (:panes lists them)", target);
+            fail("no pane %s in this session (:ls lists them)", target);
         }
     }
     if (found >= 0)

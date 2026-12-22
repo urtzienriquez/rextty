@@ -188,7 +188,7 @@ static s32 term_signal_fd(void)
     return term_signal_pipe[0];
 }
 
-static void term_read_signals(bool *resized, bool *quit, bool *child, bool *cont)
+static void term_read_signals(bool *resized, bool *quit, bool *cont)
 {
     char buf[64];
     s64 n;
@@ -204,11 +204,7 @@ static void term_read_signals(bool *resized, bool *quit, bool *child, bool *cont
             {
                 *cont = true;
             }
-            else if (buf[i] == SIGCHLD)
-            {
-                *child = true;
-            }
-            else
+            else if (buf[i] != SIGCHLD) // (a child ended: only to wake up)
             {
                 *quit = true;
             }

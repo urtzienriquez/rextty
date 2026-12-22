@@ -16,15 +16,12 @@ static void frontend_set_clipboard(const char *text, u64 length);
 static bool frontend_font_step(s32 step);
 // the font options changed (rextty.opt.font_*): load the font again (a terminal's font is the terminal's)
 static void frontend_font_changed(void);
-// true if, with no theme, the front end has colours of its own to show (a host terminal's)
-static bool frontend_has_colors(void);
 // the theme shown changed (NULL: none, the front end's own colours): draw with it
 static void frontend_theme_changed(const Theme *theme);
-// whether the front end draws a tab's progress itself (in pixels: the window), else it is drawn in cells
-static bool frontend_draws_progress(void);
-// whether the front end draws the cursors of the panes without the focus itself (the window: hollow boxes), else
-// they are painted in their cells
-static bool frontend_draws_pane_cursors(void);
+// whether the front end is a window that draws in pixels: a tab's progress and the cursors of the panes without the
+// focus (hollow boxes) are its work, else they are drawn in cells; and it has no colours of its own to show with no
+// theme, as a host terminal has
+static bool frontend_draws_pixels(void);
 // whether the person is looking at rextty: its window has the focus (a terminal: always, it doesn't always say)
 static bool frontend_has_focus(void);
 // give the host terminal back as it was, before an error ends the program

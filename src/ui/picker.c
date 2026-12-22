@@ -45,16 +45,7 @@ static bool picker_history_path(char *out, u64 n, bool make_dir)
     }
     if (make_dir)
     {
-        char p[700];
-        snprintf(p, sizeof p, "%s", dir);
-        for (char *c = p + 1; *c; c++)
-        {
-            if (*c == '/')
-            {
-                *c = 0, mkdir(p, 0700), *c = '/';
-            }
-        }
-        mkdir(p, 0700);
+        file_make_dirs(dir, 0700);
     }
     snprintf(out, n, "%s/history", dir);
     return true;
@@ -355,6 +346,14 @@ static const char *picker_current_word(void)
     return picker_word_buffer;
 }
 
+static void picker_tell_changed(void)
+{
+    if (app.pick.changed)
+    {
+        app.pick.changed(app.pick.context, picker_query_text());
+    }
+}
+
 // after an edit: new choices (input mode asks the completer), filtered again
 static void picker_refilter(void)
 {
@@ -380,10 +379,7 @@ static void picker_refilter(void)
             picker_filter(picker_current_word());
             app.pick.rows = MIN(app.pick.match_count, MAX(app.opt.minibuffer_lines, 1));
             app.pick.dirty = true;
-            if (app.pick.changed)
-            {
-                app.pick.changed(app.pick.context, picker_query_text());
-            }
+            picker_tell_changed();
             return;
         }
     }
@@ -395,9 +391,15 @@ static void picker_refilter(void)
         app.pick.listed = false;
     }
     app.pick.dirty = true;
-    if (app.pick.changed)
+    picker_tell_changed();
+}
+
+static void picker_cursor_to(u64 at)
+{
+    app.pick.cur = at, app.pick.dirty = true, app.pick.cycling = false;
+    if (app.pick.listed)
     {
-        app.pick.changed(app.pick.context, picker_query_text());
+        picker_refilter(); // (another word: the choices go)
     }
 }
 
@@ -682,22 +684,7 @@ static const char *picker_extra_key(Key k)
     {
         snprintf(name, sizeof name, "tab");
     }
-    const char *p = app.pick.keys;
-    u64 n = strlen(name);
-    while (*p)
-    {
-        u64 len = strcspn(p, ",");
-        if (len == n && !strncmp(p, name, n))
-        {
-            return name;
-        }
-        p += len;
-        if (*p == ',')
-        {
-            p++;
-        }
-    }
-    return NULL;
+    return text_list_has(app.pick.keys, name) ? name : NULL;
 }
 
 // a list: move the chosen line
@@ -740,10 +727,7 @@ static void picker_tab(s32 d)
             picker_replace(app.pick.word, app.pick.cur, item, strlen(item));
             picker_clear_items();
             app.pick.match_count = 0;
-            if (app.pick.changed)
-            {
-                app.pick.changed(app.pick.context, picker_query_text());
-            }
+            picker_tell_changed();
             return;
         }
         app.pick.listed = true;
@@ -773,10 +757,7 @@ static void picker_cycle(s32 d)
                    strlen(item)); // (the word, or what tab put there)
     app.pick.cycling = true;
     app.pick.dirty = true;
-    if (app.pick.changed)
-    {
-        app.pick.changed(app.pick.context, picker_query_text());
-    }
+    picker_tell_changed();
 }
 
 // input: up/down through earlier lines
@@ -849,35 +830,19 @@ static void picker_edit_key(Key k)
     }
     else if (k.cp == KEY_LEFT || (ctrl && k.cp == 'b'))
     {
-        app.pick.cur = picker_previous_char(app.pick.cur), app.pick.dirty = true, app.pick.cycling = false;
-        if (app.pick.listed)
-        {
-            picker_refilter(); // (another word: the choices go)
-        }
+        picker_cursor_to(picker_previous_char(app.pick.cur));
     }
     else if (k.cp == KEY_RIGHT || (ctrl && k.cp == 'f'))
     {
-        app.pick.cur = picker_next_char(app.pick.cur), app.pick.dirty = true, app.pick.cycling = false;
-        if (app.pick.listed)
-        {
-            picker_refilter(); // (another word: the choices go)
-        }
+        picker_cursor_to(picker_next_char(app.pick.cur));
     }
     else if (k.cp == KEY_HOME || (ctrl && k.cp == 'a'))
     {
-        app.pick.cur = 0, app.pick.dirty = true, app.pick.cycling = false;
-        if (app.pick.listed)
-        {
-            picker_refilter(); // (another word: the choices go)
-        }
+        picker_cursor_to(0);
     }
     else if (k.cp == KEY_END || (ctrl && k.cp == 'e'))
     {
-        app.pick.cur = app.pick.query.len, app.pick.dirty = true, app.pick.cycling = false;
-        if (app.pick.listed)
-        {
-            picker_refilter(); // (another word: the choices go)
-        }
+        picker_cursor_to(app.pick.query.len);
     }
     else if (k.cp >= 32 && k.cp < 0x110000 && !(k.mods & (MOD_CTRL | MOD_ALT | MOD_SUPER)))
     {

@@ -184,14 +184,7 @@ static bool nvim_focused_busy(void)
     {
         return false;
     }
-    Buffer b = {0};
-    buffer_append_text(&b, "{\"method\":\"process\",\"session_id\":");
-    json_quote_str(&b, app.session_id);
-    buffer_append_text(&b, ",\"block_id\":");
-    json_quote_str(&b, app.focused);
-    buffer_append_text(&b, ",\"args\":{}}");
-    Json *r = rex_call_sync(&app.rex, "block.method", (char *)b.p, 1000);
-    buffer_free(&b);
+    Json *r = pane_block_method_sync(app.session_id, app.focused, "process", "{}", 1000);
     const Json *fg = json_get(r, "foreground");
     s32 pid = (s32)json_get_int(fg, "pid", -1, -1, INT32_MAX);
     bool is_nvim = !strncmp(json_get_str(fg, "name", ""), "nvim", 4);

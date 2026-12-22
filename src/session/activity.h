@@ -121,6 +121,8 @@ static void activity_tick(f64 now, f64 *wake);
 static void activity_seen(void);
 static void activity_forget_session(const char *session_id);
 static void activity_forget_closed(const Json *view);
+// a pane ended
+static void activity_forget_pane(const char *block_id);
 // how many terminals need you
 static s32 activity_attention(void);
 static void activity_free(void);

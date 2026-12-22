@@ -110,6 +110,8 @@ static void session_forget_view(void)
     app.active_tab[0] = app.focused[0] = app.previous_tab[0] = 0;
     app.had_windows = app.made_window = app.session_ended = false;
     app.view_pending = app.view_again = false;
+    app.view_run++, app.view_change_count = 0;
+    app.hidden_count = 0, app.hidden_coming = false;
     view_focus_forget();
     app.drag_pane_gen = 0;
     app.drag_div = -1;
@@ -132,12 +134,17 @@ static void session_drop_state(void)
 }
 
 // a request about a whole session (session.detach, session.disown_block: every pane)
+static void session_payload(Buffer *b, const char *session_id)
+{
+    buffer_append_text(b, "{\"session_id\":");
+    json_quote_str(b, session_id);
+    buffer_append_byte(b, '}');
+}
+
 static void session_send(const char *method, const char *session_id)
 {
     Buffer b = {0};
-    buffer_append_text(&b, "{\"session_id\":");
-    json_quote_str(&b, session_id);
-    buffer_append_byte(&b, '}');
+    session_payload(&b, session_id);
     rex_call(&app.rex, method, (char *)b.p, NULL, NULL);
     buffer_free(&b);
 }
@@ -181,6 +188,7 @@ static void session_swap_panes(const char *id, bool keep)
     Pane **panes = app.panes;
     s32 count = app.pane_count, capacity = app.pane_capacity;
     app.panes = app.kept_panes, app.pane_count = app.kept_count, app.pane_capacity = app.kept_capacity;
+    app.last_pane_number = 0; // (the numbers are a session's own)
     app.kept_panes = panes, app.kept_count = 0, app.kept_capacity = capacity;
     app.kept_session_id[0] = 0;
     for (s32 i = 0; i < count; i++)
@@ -229,9 +237,7 @@ static s32 session_switch_from(const char *id, bool keep)
         return 0;
     }
     Buffer b = {0};
-    buffer_append_text(&b, "{\"session_id\":");
-    json_quote_str(&b, id);
-    buffer_append_byte(&b, '}');
+    session_payload(&b, id);
     app.switch_at = time_now_ms(), app.switch_shown = false;
     view_switch_note("session");
     Json *r = rex_call_sync(&app.rex, "session.attach", (char *)b.p, 10000);
@@ -265,6 +271,7 @@ static s32 session_switch_from(const char *id, bool keep)
     {
         session_restore_pane(app.panes[i]); // (they are this session's from here on: requests name it)
     }
+    hidden_fetch();
     view_apply(json_clone(view));
     json_free(r);
     app_redraw_all();
@@ -329,7 +336,28 @@ static void session_gone(void)
 
 static void session_call(const char *method, const char *extra)
 {
-    session_call_with(method, extra, NULL, NULL, 0);
+    if (!app.view_changes)
+    {
+        session_call_with(method, extra, NULL, NULL, 0);
+    }
+    else if (!session_call_with(method, extra, view_on_changed, &app.view_run, sizeof app.view_run))
+    {
+        app.view_change_count++;
+    }
+}
+
+static void session_call_ids(const char *method, const char *key, const char *id, const char *other_key,
+                             const char *other_id)
+{
+    Buffer b = {0};
+    buffer_printf(&b, "\"%s\":", key);
+    json_quote_str(&b, id);
+    if (other_id)
+    {
+        json_kv(&b, other_key, other_id);
+    }
+    session_call(method, (char *)b.p);
+    buffer_free(&b);
 }
 
 static s32 session_call_with(const char *method, const char *extra, RexReply reply, const void *context,

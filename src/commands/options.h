@@ -24,6 +24,7 @@ typedef struct
     bool title;          // set the terminal's title (session, program, activity)
     bool notify_desktop; // notify-send too for what happens out of sight (false: told in rextty only)
     s32 remote_control;  // REMOTE_VIEW (the default), REMOTE_ALL or REMOTE_OFF
+    bool pane_hidden;    // closing a pane hides it, its program running (Neovim's 'hidden'); false: it ends
     s32 undo_seconds;    // how long a closed pane, window or session can be undone
     s32 tab_base_index;  // first window's number
     s32 pane_resize_step;
@@ -70,8 +71,6 @@ static const char *options_name(s32 index);
 // rextty.opt's __index and __newindex
 static s32 options_get(lua_State *lua);
 static s32 options_set(lua_State *lua);
-// an option's value as :set shows it and takes it
-static void options_value_text(s32 index, char *text, u64 size);
 // :set: show options, or set them, as Neovim's
 static s32 command_set(Args *a);
 // the options and their values, for :set's completion; with_off: noNAME too, for those that can be off

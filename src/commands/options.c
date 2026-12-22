@@ -55,6 +55,7 @@ static const Option options[] = {
     {"pane_borders",          OPTION_WORDS,    FIELD(pane_borders),             0,    0,      "heavy thin",           false, OPTION_CHANGES_SCREEN},
     {"pane_resize_step",      OPTION_INTEGER,  FIELD(pane_resize_step),         1,    1000,   NULL,                   false, OPTION_CHANGES_SCREEN},
     {"pane_dim_unfocused",    OPTION_NUMBER,   FIELD(pane_dim_unfocused),       0,    1,      NULL,                   true,  OPTION_CHANGES_SCREEN},
+    {"pane_hidden",           OPTION_BOOL,     FIELD(pane_hidden),              0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"minibuffer_lines",      OPTION_INTEGER,  FIELD(minibuffer_lines),         1,    50,     NULL,                   false, OPTION_CHANGES_SCREEN},
     {"clue_delay_ms",         OPTION_INTEGER,  FIELD(clue_delay_ms),            -1,   60000,  NULL,                   true,  OPTION_CHANGES_SCREEN},
     {"start_mode",            OPTION_WORDS,    FIELD(start_mode),               0,    0,      "normal terminal",      false, OPTION_CHANGES_SCREEN},
@@ -95,6 +96,7 @@ static void options_default(void)
     o->title = true;
     o->notify_desktop = true;
     o->remote_control = REMOTE_VIEW;
+    o->pane_hidden = true;
     o->undo_seconds = 300;
     o->tab_base_index = 1;
     o->pane_resize_step = 5;

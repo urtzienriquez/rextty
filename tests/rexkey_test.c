@@ -3,8 +3,6 @@
 #include "../src/rextty.c"
 #include "frontend_none.c"
 
-static s32 failures;
-
 static void expect_same(const char *what, const char *got, const char *want)
 {
     if (strcmp(got, want))

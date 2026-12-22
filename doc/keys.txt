@@ -35,6 +35,7 @@ key for; panes, splits and tabs use Neovim's keys (|CTRL-W|).
                      (|:reload|)
   find:
   <leader>ff         the sessions (|:sessions|)                    *<leader>ff*
+  <leader>fb         the session's panes, hidden ones too (|:ls|)  *<leader>fb*
   <leader>fk         the keys in force, and where each comes from  *<leader>fk*
                      (|:keys|)
   <leader>fa         what programs are doing (|:activity|)         *<leader>fa*
@@ -52,6 +53,7 @@ key for; panes, splits and tabs use Neovim's keys (|CTRL-W|).
   <leader>pf         a floating shell (|:floatnew|)                *<leader>pf*
   <leader>po         float the pane, or put it back (|:panefloat|) *<leader>po*
   <leader>pt         move the pane to another tab (|:panetotab|)   *<leader>pt*
+  <leader>ps         move it to another session (|:panetosession|) *<leader>ps*
 
 ==============================================================================
 REXTTY'S KEYS                                                  *rextty-keys*

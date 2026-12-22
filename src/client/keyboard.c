@@ -11,11 +11,6 @@ static void key_flush_forward(void)
     buffer_clear(&key_forward_input);
 }
 
-static void key_flush_typed(void)
-{
-    key_flush_forward();
-}
-
 // the key being handled, as the focused program would get it (for app_pass_key)
 static const u8 *key_raw;
 static u64 key_raw_length;
@@ -194,7 +189,7 @@ static void app_forward(const u8 *raw, u64 len)
 // what was typed, and the pane stays where it is scrolled to (a key would bring it to the bottom)
 static void app_report(const u8 *raw, u64 len)
 {
-    key_flush_typed();
+    key_flush_forward();
     pane_input_send_to(pane_focused(), raw, len);
 }
 
@@ -251,14 +246,14 @@ static void app_paste_send(Pane *p, const char *text, u64 size, bool after_typed
         }
         else
         {
-            key_flush_typed();
+            key_flush_forward();
             pane_input_send_to(p, out, wrote);
         }
     }
     scratch_end(scratch);
 }
 
-static void app_on_paste_confirm(void *context, const char *answer)
+static void app_on_paste_confirm(void *context, s32 index, const char *answer, const char *key)
 {
     Pane *p = pane_by_gen(*(u64 *)context);
     if (answer && (answer[0] == 'y' || answer[0] == 'Y') && p && p->term)

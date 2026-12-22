@@ -52,9 +52,7 @@ static void session_close_now(const char *id)
         snprintf(label, sizeof label, "%s", app.session_label);
     }
     Buffer b = {0};
-    buffer_append_text(&b, "{\"session_id\":");
-    json_quote_str(&b, id);
-    buffer_append_byte(&b, '}');
+    session_payload(&b, id);
     // (a connection may only destroy a session it's attached to)
     Json *r = current ? NULL : rex_call_sync(&app.rex, "session.attach", (char *)b.p, 10000);
     json_free(r);
@@ -71,6 +69,7 @@ static void session_close_now(const char *id)
         return;
     }
     json_free(r);
+    hidden_note_close();
     if (current)
     {
         session_gone();
@@ -81,7 +80,7 @@ static void session_close_now(const char *id)
     }
 }
 
-static void session_on_confirm_close(void *context, const char *text)
+static void session_on_confirm_close(void *context, s32 index, const char *text, const char *key)
 {
     if (text && (text[0] == 'y' || text[0] == 'Y'))
     {
@@ -111,8 +110,12 @@ static s32 command_sessionclose(Args *a)
         session_close_now(id);
         return 0;
     }
-    char q[256];
-    snprintf(q, sizeof q, "close session %s and its programs? (y/n) ", label);
+    char q[320], hidden[64] = "";
+    if (!strcmp(id, app.session_id) && app.hidden_count)
+    {
+        snprintf(hidden, sizeof hidden, " (%d hidden pane%s too)", app.hidden_count, app.hidden_count == 1 ? "" : "s");
+    }
+    snprintf(q, sizeof q, "close session %s and its programs%s? (y/n) ", label, hidden);
     prompt_open(q, NULL, true, session_on_confirm_close, id, strlen(id) + 1);
     return 0;
 }
@@ -130,7 +133,7 @@ static void server_stop_now(void)
     app.quit = true;
 }
 
-static void server_on_confirm_stop(void *context, const char *text)
+static void server_on_confirm_stop(void *context, s32 index, const char *text, const char *key)
 {
     if (text && (text[0] == 'y' || text[0] == 'Y'))
     {
@@ -161,7 +164,7 @@ static s32 session_new(const char *name)
     return session_switch(id);
 }
 
-static void session_on_new_name(void *context, const char *text)
+static void session_on_new_name(void *context, s32 index, const char *text, const char *key)
 {
     if (text && *text && session_new(text))
     {
@@ -235,14 +238,10 @@ static s32 command_sessionprevious(Args *a)
 }
 static void session_rename(const char *name)
 {
-    Buffer b = {0};
-    buffer_append_text(&b, "\"label\":");
-    json_quote_str(&b, name);
-    session_call("session.set_label", (char *)b.p);
-    buffer_free(&b);
+    session_call_ids("session.set_label", "label", name, NULL, NULL);
 }
 
-static void session_on_rename(void *context, const char *text)
+static void session_on_rename(void *context, s32 index, const char *text, const char *key)
 {
     if (text && *text)
     {
@@ -419,15 +418,10 @@ static s32 command_tablast(Args *a)
 
 static void tab_rename(const char *name)
 {
-    Buffer b = {0};
-    buffer_append_text(&b, "\"label\":");
-    json_quote_str(&b, name);
-    json_kv(&b, "window_id", app.active_tab);
-    session_call("session.set_window_label", (char *)b.p);
-    buffer_free(&b);
+    session_call_ids("session.set_window_label", "label", name, "window_id", app.active_tab);
 }
 
-static void tab_on_rename(void *context, const char *text)
+static void tab_on_rename(void *context, s32 index, const char *text, const char *key)
 {
     if (text && *text)
     {
@@ -464,6 +458,7 @@ static void command_close_tab(const char *id)
         buffer_printf(&b, ",\"undoable_for_secs\":%d", app.opt.undo_seconds);
     }
     session_call("session.close_window", (char *)b.p);
+    hidden_note_close();
     buffer_free(&b);
 }
 
@@ -482,7 +477,7 @@ static s32 command_tabclose(Args *a)
     {
         tab_focus_id(app.tabs[i + 1 < app.tab_count ? i + 1 : i - 1].id);
     }
-    command_close_tab(app.tabs[i].id);
+    hidden_close_tab(app.tabs[i].id);
     return 0;
 }
 
@@ -504,10 +499,35 @@ static s32 command_tabonly(Args *a)
     {
         if (i != keep)
         {
-            command_close_tab(app.tabs[i].id);
+            hidden_close_tab(app.tabs[i].id);
         }
     }
     return 0;
+}
+
+static s32 command_split_side(const char *word, const char **direction, const char **side)
+{
+    static const struct
+    {
+        const char *words[3], *direction, *side;
+    } sides[] = {
+        {{"right", "h", "horizontal"}, "horizontal", "after"},
+        {{"left"}, "horizontal", "before"},
+        {{"down", "v", "vertical"}, "vertical", "after"},
+        {{"up"}, "vertical", "before"},
+    };
+    for (u64 i = 0; i < array_count(sides); i++)
+    {
+        for (u64 k = 0; k < array_count(sides[i].words); k++)
+        {
+            if (sides[i].words[k] && !strcmp(sides[i].words[k], word))
+            {
+                *direction = sides[i].direction, *side = sides[i].side;
+                return 0;
+            }
+        }
+    }
+    return -1;
 }
 
 static s32 command_panesplit(Args *a)
@@ -519,23 +539,7 @@ static s32 command_panesplit(Args *a)
         dir = p && p->w < p->h * 2 ? "down" : "right";
     }
     const char *direction, *side;
-    if (!strcmp(dir, "right") || !strcmp(dir, "h") || !strcmp(dir, "horizontal"))
-    {
-        direction = "horizontal", side = "after";
-    }
-    else if (!strcmp(dir, "left"))
-    {
-        direction = "horizontal", side = "before";
-    }
-    else if (!strcmp(dir, "down") || !strcmp(dir, "v") || !strcmp(dir, "vertical"))
-    {
-        direction = "vertical", side = "after";
-    }
-    else if (!strcmp(dir, "up"))
-    {
-        direction = "vertical", side = "before";
-    }
-    else
+    if (command_split_side(dir, &direction, &side))
     {
         fail("panesplit: right, left, down, up or auto");
         return -1;
@@ -693,6 +697,7 @@ static void command_close_block(const char *id)
         buffer_printf(&b, ",\"undoable_for_secs\":%d", app.opt.undo_seconds);
     }
     session_call("block.close", (char *)b.p);
+    hidden_note_close();
     buffer_free(&b);
 }
 
@@ -700,20 +705,14 @@ static s32 command_paneclose(Args *a)
 {
     if (app.focused[0])
     {
-        command_close_block(app.focused);
+        hidden_close_pane(app.focused);
     }
     return 0;
 }
 
 static s32 command_paneonly(Args *a)
 {
-    for (s32 i = 0; i < app.pane_count; i++)
-    {
-        if (strcmp(app.panes[i]->block_id, app.focused) != 0 && !app.panes[i]->in_other_tab)
-        {
-            command_close_block(app.panes[i]->block_id);
-        }
-    }
+    hidden_close_others();
     return 0;
 }
 
@@ -782,7 +781,7 @@ static s32 command_reload(Args *a)
     picker_close(); // (a Lua select or input open: its callback lets go of its refs in the state they're in)
     config_teardown();
     keymap_user_clear();
-    normal_map_clear();
+    normal_binds_free();
     paneplugin_forget(); // (the panes' own keys went with the rest: their paneplugins run again)
     clue_groups_clear();
     options_default();

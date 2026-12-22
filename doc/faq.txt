@@ -33,8 +33,9 @@ Why does a bash prompt pile up when I resize?                 *faq-prompt*
         bash's `~/.bashrc`.
 
 Where did my pane go?                                            *faq-lost*
-        Closed by mistake: `:undo` (<leader>u), within |'undo_seconds'|. In
-        another tab or session: `:panes` finds every pane. Minimized:
+        Closed: it is hidden, still running (|hidden-panes|): `:undo`
+        (<leader>u) puts it back, `:ls` lists it. In another tab or session:
+        `:ls` finds every pane. Minimized:
         `:floats`.
 
 How do I use another Rex server?                               *faq-server*

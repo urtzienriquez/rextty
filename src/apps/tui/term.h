@@ -23,7 +23,7 @@ static void term_size(s32 *cols, s32 *rows, s32 *cell_w, s32 *cell_h);
 // readable on SIGWINCH / SIGTERM / SIGHUP / SIGCHLD
 static s32 term_signal_fd(void);
 // drain the signal fd: sets *resized / *quit / *child
-static void term_read_signals(bool *resized, bool *quit, bool *child, bool *cont);
+static void term_read_signals(bool *resized, bool *quit, bool *cont);
 // emit only what changed
 static void term_set_modes(Buffer *out, const HostModes *m);
 static void term_continue(void);
