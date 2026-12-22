@@ -37,7 +37,7 @@ rextty.cmd({line})                                              *rextty.cmd()*
 <       Returns true, or nil and the error.
 rextty.cmd.{name}([args...])
         The same, as `vim.cmd` does: `rextty.cmd.tabnew("logs")`,
-        `rextty.cmd.panesplit("down")`. There are no other wrappers: every
+        `rextty.cmd.split("down")`. There are no other wrappers: every
         command is reached this way.
 
 rextty.feedkeys({keys})                                    *rextty.feedkeys()*
@@ -60,24 +60,24 @@ rextty.version                                              *rextty.version*
 
 rextty.keymap.set({mode}, {lhs}, {rhs} [, {opts}])       *rextty.keymap.set()*
         Bind keys. >
-            rextty.keymap.set("n", "<leader>g", ":panesplit down",
+            rextty.keymap.set("n", "<leader>g", ":split down",
               { desc = "split down" })
 <       {mode}  where it applies (|keymap-modes|), or a list: `{"n", "t"}`
         {lhs}   the keys, in Neovim's notation (|key-notation|)
         {rhs}   what they do, one of:
-                - a command line: `":panesplit down"` (the `:` may go)
+                - a command line: `":split down"` (the `:` may go)
                 - a NORMAL command: `"next-word"` (|index-normal|)
                 - a Lua function
                 A Rex action is a command line too: `":action dev"`. In
                 modes `v` and `o`, only a NORMAL command or a function.
         {opts}  `desc`: what the clue box and `:keys` show (else the
                 command line).
-                `pane = true`: a key of the focused pane only, as Neovim's
-                `buffer = true` (|paneplugin|); modes `n`, `v` and `o`.
+                `buffer = true`: a key of the focused buffer only, as Neovim's
+                `buffer = true` (|bufferplugin|); modes `n`, `v` and `o`.
 
 rextty.keymap.del({mode}, {lhs} [, {opts}])              *rextty.keymap.del()*
-        Remove a binding: yours, a default, or Rex's. With `{ pane = true }`:
-        one of the focused pane's own.
+        Remove a binding: yours, a default, or Rex's. With `{ buffer = true }`:
+        one of the focused buffer's own.
 
 rextty.keymap.list()                                    *rextty.keymap.list()*
         Every binding as Rex resolved it, Rex's init.lua's included: a list
@@ -122,11 +122,11 @@ rextty.autocmd.set({event}, {fn} [, {opts}])            *rextty.autocmd.set()*
         Run {fn} on {event}. Returns an id. `opts.desc` describes it. {fn}
         gets one table, as Neovim's autocmds do: `event` (its name),
         `session` (the id of the session it happened in) and what the event
-        is about: `tab`, `pane` (ids: |rextty.pane.get()| tells the rest),
-        `panetype`, `theme`, `mode`, `exit_code`. >
+        is about: `tab`, `buffer` (ids: |rextty.buffer.get()| tells the rest),
+        `buffertype`, `theme`, `mode`, `exit_code`. >
             rextty.autocmd.set("command_finished", function(args)
               if args.exit_code ~= 0 then
-                rextty.notify("failed: " .. rextty.pane.get(args.pane).short_id, "error")
+                rextty.notify("failed: " .. rextty.buffer.get(args.buffer).short_id, "error")
               end
             end)
 <
@@ -140,27 +140,28 @@ The events:
   attached          rextty attached to a session (at start)        *attached*
   session_changed   another session is shown                *session_changed*
   tab_changed       another tab is shown (`tab`)                *tab_changed*
-  pane_changed      the focus moved to another pane (`pane`)   *pane_changed*
-  panetype          the focused pane's panetype changed            *panetype*
-                    (`pane`, `panetype`; |paneplugin|)
+  window_changed      another window has the focus, or this one
+                    shows another buffer (`buffer`)   *window_changed*
+  buffertype          the focused buffer's buffertype changed            *buffertype*
+                    (`buffer`, `buffertype`; |bufferplugin|)
   theme_changed     a theme was shown (`theme`;               *theme_changed*
                     |theme-autocmd|)
   mode_changed      NORMAL or TERMINAL mode (`mode`:           *mode_changed*
                     `"normal"` or `"terminal"`)
-  pane_opened       a pane was made in the session shown        *pane_opened*
-                    (`pane`, `tab`)
-  pane_closed       a pane of the session shown ended (`pane`,   *pane_closed*
+  buffer_opened       a buffer was made in the session shown        *buffer_opened*
+                    (`buffer`, `tab`)
+  buffer_closed       a buffer of the session shown ended (`buffer`,   *buffer_closed*
                     `tab`: "" for a hidden one)
-  pane_hidden       a pane left its tab, still running (`pane`,  *pane_hidden*
-                    `tab`: |hidden-panes|)
-  pane_shown        a hidden pane is in a tab again (`pane`,      *pane_shown*
+  buffer_hidden       no window shows a buffer now, still running (`buffer`,  *buffer_hidden*
+                    `tab`: |hidden-buffers|)
+  buffer_shown        a window shows a hidden buffer again (`buffer`,      *buffer_shown*
                     `tab`)
-  command_finished  a shell's command ended (`pane`,       *command_finished*
-                    `exit_code`): in a pane shown, by its prompt marks
+  command_finished  a shell's command ended (`buffer`,       *command_finished*
+                    `exit_code`): in a buffer shown, by its prompt marks
                     (|shell-integration|)
-  pane_exited       a pane's program ended (`pane`,             *pane_exited*
+  buffer_exited       a buffer's program ended (`buffer`,             *buffer_exited*
                     `exit_code`), in any session
-  bell              a program rang the bell (`pane`), in any session   *bell*
+  bell              a program rang the bell (`buffer`), in any session   *bell*
   client_attached   another client attached to this session  *client_attached*
                     (`client`: its id; |:clients|); not the `rex`
                     command, which attaches for a moment
@@ -200,7 +201,7 @@ rextty.client.list([{opts}])                            *rextty.client.list()*
         current, sessions }` (`name`: the program, `user`: who Rex says it
         is, `lost`: its connection dropped, `current`: this rextty,
         `sessions`: the ids of those it is attached to). `opts.session` keeps
-        one session's (a session's |pane-target|, `0` this one). >
+        one session's (a session's |buffer-target|, `0` this one). >
             for _, c in ipairs(rextty.client.list({ session = 0 })) do
               print(c.name, c.user)
             end
@@ -215,66 +216,72 @@ rextty.tab.list([{opts}])                                  *rextty.tab.list()*
               end
             end
 <
-rextty.pane.list([{opts}])                                *rextty.pane.list()*
-        The session's panes, as |:panes| (Neovim's `nvim_list_bufs()`).
+rextty.buffer.list([{opts}])                                *rextty.buffer.list()*
+        The session's buffers, as |:buffers| (Neovim's `nvim_list_bufs()`).
         `opts.session`: another session's, as above. `opts.tab`: one tab's, by
         its number, name or id; `0` is the current one. >
-            rextty.pane.list({ tab = 0 })   -- the panes of this tab
-<       Each pane is a table:
+            rextty.buffer.list({ tab = 0 })   -- the buffers of this tab
+<       Each buffer is a table:
           `id`, `short_id`   its id, and the end of it Rex's lists show
-          `number`          as `:ls` shows it (a pane of the session shown)
-          `name`            its own name (|:panerename|), or ""
+          `number`          as `:ls` shows it (a buffer of the session shown)
+          `name`            its own name (|:bufferrename|), or ""
           `session`, `tab`  their ids
-          `program`         the program in front ("nvim"), `panetype`
-                            (|panetype|), `cwd`, `title`
+          `program`         the program in front ("nvim"), `buffertype`
+                            (|buffertype|), `cwd`, `title`
           `status`          what its programs last reported (|activity|):
                             `"working"`, `"blocked"` (waits for you),
                             `"done"`, `"error"`, or `""`
-          `focused`, `shown`, `floating`, `hidden` (|hidden-panes|: `tab`
+          `focused`, `shown`, `floating`, `hidden` (|hidden-buffers|: `tab`
                             is "")
           `exited`, `exit_code`  its program ended, and how
-          `at_prompt`       its shell waits at its prompt (a pane shown, with
+          `at_prompt`       its shell waits at its prompt (a buffer shown, with
                             |shell-integration|)
-          `x`, `y`, `cols`, `rows`  where it is (a pane shown)
-rextty.pane.get({target})                                  *rextty.pane.get()*
-        The pane a |pane-target| names, as above, or nil.
-rextty.pane.current()                                  *rextty.pane.current()*
-        The focused pane, as above.
-rextty.pane.text([{target}] [, {opts}])                   *rextty.pane.text()*
-        The lines of a pane (a |pane-target|; none: the focused one), as
+rextty.buffer.get({target})                                  *rextty.buffer.get()*
+        The buffer a |buffer-target| names, as above, or nil.
+rextty.buffer.current()                                  *rextty.buffer.current()*
+        The focused window's buffer, as above.
+rextty.window.list()                                    *rextty.window.list()*
+        The windows of the session shown, in every tab: `{ id, buffer, tab,
+        focused }` (`buffer`: the id of the buffer it shows; two windows can
+        show one), and `x`, `y`, `cols`, `rows`, where it is, while its tab
+        is shown.
+rextty.window.current()                              *rextty.window.current()*
+        The focused window, as above.
+rextty.buffer.text([{target}] [, {opts}])                   *rextty.buffer.text()*
+        The lines of a buffer (a |buffer-target|; none: the focused one), as
         Neovim's `nvim_buf_get_lines()`: the screen, lines the terminal
         wrapped joined again, spaces at their ends gone, blank lines under
-        the last left out. A pane in any tab or session. {opts}:
+        the last left out. A buffer in any tab or session. {opts}:
           `scrollback`  the scrollback too
           `lines`       only the last N lines, of the scrollback too >
-            local last = rextty.pane.text("tests", { lines = 1 })[1]
+            local last = rextty.buffer.text("tests", { lines = 1 })[1]
 <
-rextty.pane.send({text} [, {opts}])                       *rextty.pane.send()*
-        Type text into a pane, as Neovim's `chansend()`; it goes after what
+rextty.buffer.send({text} [, {opts}])                       *rextty.buffer.send()*
+        Type text into a buffer, as Neovim's `chansend()`; it goes after what
         was sent before it. {opts}:
-          `pane`    a |pane-target| (the focused pane when none): a pane in
+          `buffer`  a |buffer-target| (the focused one when none): a buffer in
                     any tab or session
           `keys`    read keys in Neovim's notation (|key-notation|): `<CR>`,
                     `<C-c>`, `<Esc>`, `<Up>`; `<lt>` is a `<`
           `submit`  paste the text and press <Enter> as one piece of input,
                     as `rex send --submit` (a shell or a coding agent takes
                     it whole) >
-            rextty.pane.send("make test", { pane = "tests", submit = true })
-            rextty.pane.send("<C-c>", { pane = "tests", keys = true })
+            rextty.buffer.send("make test", { buffer = "tests", submit = true })
+            rextty.buffer.send("<C-c>", { buffer = "tests", keys = true })
 
 rextty.mark.set({name} [, {opts}])                         *rextty.mark.set()*
-        Set a mark (|marks|), as `m` does: a-z of the pane, A-Z global.
-        {opts}: `pane` (a |pane-target| in the session shown; none: the
+        Set a mark (|marks|), as `m` does: a-z of the buffer, A-Z global.
+        {opts}: `buffer` (a |buffer-target| in the session shown; none: the
         focused one), `line` (1: the top of its text) and `col` (0: the
         first); without `line`, NORMAL mode's cursor. >
             rextty.mark.set("A", { line = 1 })
 <
 rextty.mark.del({name} [, {opts}])                         *rextty.mark.del()*
-        Delete a mark (`opts.pane` as above); true if it was set.
+        Delete a mark (`opts.buffer` as above); true if it was set.
 rextty.mark.list([{opts}])                                *rextty.mark.list()*
-        The marks of every pane and the global ones (`opts.pane`: of one
-        pane, and the global ones): `name`, `session`, `pane`, `line` (nil
-        when its pane isn't in the session shown), `col`, `text`.
+        The marks of every buffer and the global ones (`opts.buffer`: of one
+        buffer, and the global ones): `name`, `session`, `buffer`, `line` (nil
+        when its buffer isn't in the session shown), `col`, `text`.
 rextty.jump.list()                                        *rextty.jump.list()*
         The jump list (|jumplist|), oldest first, as `rextty.mark.list()`
         gives a mark, and the index of the place shown (one past the newest

@@ -1,4 +1,4 @@
-// Hidden panes (session/hidden.c): the moves that make a tab's layout again, the order :panenext goes in, and what
+// Hidden panes (session/hidden.c): the moves that make a tab's layout again, the order :bnext goes in, and what
 // Rex's list of blocks says is hidden.
 
 #include "../src/rextty.c"
@@ -91,14 +91,34 @@ int main(void)
     expect_text("one hidden", app.hidden_count == 1 ? app.hidden[0].block_id : "not one", "h");
     expect_text("its name", hidden_name("h") ? hidden_name("h") : "none", "logs");
 
-    // next and previous, round the ends, from a pane that isn't hidden itself
-    set_hidden("bdf");
-    expect_text("next", hidden_step("c", 1), "d");
-    expect_text("previous", hidden_step("c", -1), "b");
-    expect_text("next past the last", hidden_step("g", 1), "b");
-    expect_text("previous past the first", hidden_step("a", -1), "f");
-    set_hidden("");
-    expect_text("none", hidden_step("c", 1) ? "one" : "none", "none");
+    // next and previous by number, round the ends; a second window of a buffer is no buffer
+    Pane *panes[4] = {pane_new("a", "a"), pane_new("b", "b"), pane_new("v", "b"), pane_new("c", "c")};
+    app.panes = panes, app.pane_count = 4;
+    pane_number_new();
+    expect_text("next", hidden_step("a", 1), "b");
+    expect_text("past a second window", hidden_step("b", 1), "c");
+    expect_text("next past the last", hidden_step("c", 1), "a");
+    expect_text("previous past the first", hidden_step("a", -1), "c");
+    expect_text("a second window has its buffer's number", panes[2]->number == panes[1]->number ? "same" : "not",
+                "same");
+    app.pane_count = 1;
+    expect_text("none", hidden_step("a", 1) ? "one" : "none", "none");
+    app.panes = NULL, app.pane_count = 0;
+    for (s32 i = 0; i < 4; i++)
+    {
+        pane_free(panes[i]);
+    }
+
+    // the windows a view's labels say are second ones
+    Json *view =
+        parse("{\"windows\":[{\"layers\":[{\"blocks\":[{\"block_id\":\"b\",\"label\":\"shell\"},"
+              "{\"block_id\":\"v\",\"label\":\"rextty-view b\"},{\"block_id\":\"w\",\"label\":\"rextty-view \"}]}]}]}");
+    views_set(view);
+    json_free(view);
+    expect_text("a second window's buffer", view_buffer_of("v"), "b");
+    expect_text("any other block's", view_buffer_of("w"), "w");
+    expect_text("one second window", app.second_view_count == 1 ? "one" : "not one", "one");
+    app.second_view_count = 0;
 
     hidden_free();
     arena_release(app.arena);

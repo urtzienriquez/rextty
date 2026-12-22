@@ -45,11 +45,11 @@ static bool app_title(char *out, u64 n)
 // on screen and rextty knows the colors the frontend shows (else it'd guess them wrong)
 static f64 pane_dim(const Pane *p)
 {
-    if (app.opt.pane_dim_unfocused <= 0 || !app_theme_known() || pane_count_in_tab() < 2 || app.zoomed)
+    if (app.opt.window_dim_unfocused <= 0 || !app_theme_known() || pane_count_in_tab() < 2 || app.zoomed)
     {
         return 0;
     }
-    return strcmp(p->block_id, app.focused) != 0 ? app.opt.pane_dim_unfocused : 0;
+    return strcmp(p->block_id, app.focused) != 0 ? app.opt.window_dim_unfocused : 0;
 }
 
 // the least contrast of text with its background (minimum_contrast), where rextty knows the colours shown
@@ -73,7 +73,7 @@ static bool pane_cursor_unfocused(Pane *p, s32 *x, s32 *y)
     {
         if (normal_place_in_view(p, x, y))
         {
-            return *x < p->w && *y < p->h;
+            return viewport_to_window(p, x, y);
         }
         if (rows.offset + rows.len < rows.total)
         {
@@ -88,7 +88,7 @@ static bool pane_cursor_unfocused(Pane *p, s32 *x, s32 *y)
     }
     *x = cursor.viewport_x - (cursor.wide_tail && cursor.viewport_x > 0 ? 1 : 0);
     *y = cursor.viewport_y;
-    return *x < p->w && *y < p->h;
+    return viewport_to_window(p, x, y);
 }
 
 // a pane without the focus: its cursor painted in its cell, where the front end draws in cells (the host terminal has
@@ -120,6 +120,7 @@ static bool app_compose(bool *held_out)
         app.hold_until = 0;
     }
     normal_sync(); // (NORMAL mode follows the focus)
+    normal_place_before_frame();
     bool marks = !frontend_draws_pixels();
     for (s32 i = 0; i < app.pane_count; i++) // (the focus moved: the panes that fade or come back)
     {
@@ -161,6 +162,7 @@ static bool app_compose(bool *held_out)
     for (s32 i = 0; i < app.pane_count; i++)
     {
         Pane *p = app.panes[i];
+        viewport_update(p);
         if (!p->dirty && !full)
         {
             continue;

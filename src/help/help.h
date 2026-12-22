@@ -41,7 +41,7 @@ static bool help_block_is_unsaved(const char *label);
 // output reached a pane; the focus moved
 static void help_on_output(Pane *p);
 static void help_on_focus(void);
-// NORMAL's help-follow, help-back (-1) and help-forward (1): the help's own keys (its paneplugin)
+// NORMAL's help-follow, help-back (-1) and help-forward (1): the help's own keys (its bufferplugin)
 static s32 help_follow(void);
 static s32 help_jump(s32 direction);
 static s32 command_help(Args *a);

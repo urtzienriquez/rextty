@@ -1,7 +1,7 @@
-*normal.txt*  NORMAL mode: moving through a pane's text, searching, yanking,
+*normal.txt*  NORMAL mode: moving through a buffer's text, searching, yanking,
 changing the command line
 
-NORMAL mode reads the focused pane's text, scrollback included, as Neovim
+NORMAL mode reads the focused buffer's text, scrollback included, as Neovim
 reads a buffer. The keys are Neovim's, and a count goes before most of them
 (`5j`, `3w`, `2yy`). Each key runs a NORMAL command by name, shown here after
 it; |rextty.keymap.set()| binds a key to one (`"next-word"`), and
@@ -142,7 +142,7 @@ yy  Y            yank the line, [N]yy N lines; selecting:   `yank-line`  *yy* *Y
 <C-c>  <C-[>     highlights                                         *<C-c>* *<C-[>*
 
                                                                  *clipboard*
-A yank goes to the clipboard. The window puts it in the primary selection
+A yank goes to the clipboard. The app window puts it in the primary selection
 too. In a terminal, rextty sends it with OSC 52, so the terminal puts it on
 the clipboard (Ghostty does). |'yank_enters_terminal'| goes back to TERMINAL
 mode after.
@@ -217,36 +217,36 @@ has drawn it (at most a second): `xxx` deletes three characters however fast.
 ==============================================================================
 7. Marks and jumps                                                    *marks*
 
-A mark is a place in a pane's text, as in Neovim. It stays on its text when
-output scrolls the oldest lines away or the pane changes width; when its pane
+A mark is a place in a buffer's text, as in Neovim. It stays on its text when
+output scrolls the oldest lines away or the window changes width; when its buffer
 goes (another session, rextty ended) it finds its line again by its text.
 
-m{a-z}           set a mark of this pane                 `mark`           *m*
-m{A-Z}           set a global mark: this pane, in any session; kept for
+m{a-z}           set a mark of this buffer                 `mark`           *m*
+m{A-Z}           set a global mark: this buffer, in any session; kept for
                  the next start of rextty (in its data folder)
 '{mark}          the mark's line, its first character    `goto-mark-line`  *'*
 `{mark}          the mark's place                        `goto-mark`      *`*
                  Both are motions: `y'a` yanks the lines up to mark a,
-                 and v then `a selects. A global mark in another pane goes
+                 and v then `a selects. A global mark in another window goes
                  there.
 After m, ' or `, the clue box lists the marks there are, with their lines
 (|'clue_delay_ms'|).
 
 Marks rextty sets:                                            *special-marks*
   '  `           where the last jump came from: `''` goes back   *''* *``*
-  "              where NORMAL mode last left this pane
+  "              where NORMAL mode last left this window
   [  ]           the start and the end of the last yank
   <  >           the start and the end of the last selection
 
-:marks           this pane's marks and the global ones, to go to one  *:marks*
+:marks           this buffer's marks and the global ones, to go to one  *:marks*
 :markdelete {marks}   delete marks: letters and ranges (`:markdelete a-d B`);
                  none: asks                                     *:markdelete*
 
                                                                    *jumplist*
 A jump leaves its place on the jump list, as Neovim's: `gg`, `G`, `H`, `M`,
 `L`, `%`, `{`, `}`, `[[`, `]]`, `n`, `N`, a search (`/`, `?`, `*`, `#`), a
-mark, and going to another pane, tab or session (as switching buffers does in
-Neovim). The list is one for rextty, across panes and sessions.
+mark, and going to another window, tab or session (as switching buffers does in
+Neovim). The list is one for rextty, across buffers and sessions.
 
 <C-o>            back to where the last jump came from; `jump-back`   *<C-o>*
                  [N]<C-o> N jumps back
@@ -259,7 +259,7 @@ Neovim). The list is one for rextty, across panes and sessions.
 
 In the help, <C-o> and <C-i> go through the help's pages first (|help-keys|),
 then on along the jump list: back out to where you were.
-|:historyback| goes back through Rex's history of the panes you were in.
+|:historyback| goes back through Rex's history of the windows you were in.
 
 ==============================================================================
 8. Links and help                                              *normal-links*
@@ -276,9 +276,9 @@ These are in Rex's keymap, not NORMAL's text keys (|rextty-keys|):
 
 :                the command line (|cmdline.txt|)                           *:*
 <C-l>            redraw (|:redraw|)                                     *<C-l>*
-+  -  =          zoom in, out, back: the window's font (|:fontincrease|);    *+*
++  -  =          zoom in, out, back: the app window's font (|:fontincrease|);    *+*
                  in a terminal the font is the terminal's: use its keys   *-* *=*
 gt  gT           the next tab, the one before (|layout.txt|)
-<C-w>…           panes, splits and tabs (|CTRL-W|)
+<C-w>…           windows, splits and tabs (|CTRL-W|)
 ZD  ZZ  ZQ       detach, close the session, quit everything (|ZQ|)
 <Space>…         the leader's keys (|leader-keys|)

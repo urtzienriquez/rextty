@@ -55,7 +55,7 @@ static bool normal_walk_is_line_drawing(u32 c)
 // the pane's program is one of these
 static bool normal_walk_program_is(const Pane *pane, const char *const *names, u64 count)
 {
-    const char *title = title_get(pane->block_id);
+    const char *title = title_get(pane->buffer_id);
     const char *slash = title ? strrchr(title, '/') : NULL;
     const char *name = slash ? slash + 1 : title;
     for (u64 i = 0; name && i < count; i++)

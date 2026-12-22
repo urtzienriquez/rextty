@@ -38,14 +38,15 @@ typedef struct
     bool focus_unsure;
     u32 focus_run;
     u64 focus_count; // the focus changes so far (Pane.focus_order)
-    // A key :panenavigate gave to a Neovim: which pane, and until when it may hand the focus back (OSC 7701;F=left);
+    // A key :windownavigate gave to a Neovim: which pane, and until when it may hand the focus back (OSC 7701;F=left);
     // hand_back: the direction it gave, + 1, until app_tick moves the focus.
     u64 navigate_gen;
     f64 navigate_until;
     s32 hand_back;
-    char previous_tab[96]; // the tab shown before it, in this session (:tabnext #, g<Tab>)
-    char focused[96];
-    char previous_focused[96]; // the pane focused before it, in any session (:panes marks it #)
+    char previous_tab[96];    // the tab shown before it, in this session (:tabnext #, g<Tab>)
+    char focused[96];         // the block that holds the focused window's place
+    char focused_buffer[96];  // the one the window shows: another for a second view (session/views.c)
+    char previous_buffer[96]; // the buffer focused before it, in any session (:ls marks it #)
     Pane **panes;
     // The panes of the session shown before this one, their terminals kept up to date (rextty stays attached to it), so
     // that going back shows them at once (session_switch). Nothing finds them but the loops that read the streams.
@@ -58,6 +59,8 @@ typedef struct
     s32 last_pane_number; // given to a pane of this session (one that ended keeps its own, as Neovim's buffers)
     HiddenPane *hidden;   // the panes in no tab (hidden.c); their terminals are among the panes, as another tab's
     s32 hidden_count, hidden_capacity;
+    SecondView *second_views; // the windows that show a buffer another window has (views.c)
+    s32 second_view_count, second_view_capacity;
     bool hidden_coming; // the last tab went: a hidden pane is getting one
     u64 next_gen;
     Divider *divs;
@@ -76,7 +79,7 @@ typedef struct
     s32 view_change_count; // those not answered yet
     u32 view_run;          // the last view asked for (an answer to one before it counts no more)
     Key swallow_release;   // a key we used whose kitty release must not reach the pane
-    bool send_next_key;    // :panesend with no text: the next key goes to the focused pane as it is
+    bool send_next_key;    // :buffersend with no text: the next key goes to the focused pane as it is
     bool had_windows, made_window;
     bool quit, stopping;
     bool session_ended; // Rex said the session shown ended, and no other is shown yet (session_gone couldn't ask)

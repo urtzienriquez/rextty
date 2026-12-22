@@ -1,10 +1,11 @@
 // Drawing the parts around the panes: the tab bar, the borders between panes, and the
 // terminal title.
 
-// a pane's name: the one the user gave it (:panerename), its program's title, the one rextty gave it, or its
+// a pane's name: the one the user gave it (:bufferrename), its program's title, the one rextty gave it, or its
 // terminal's own ("shell" if none)
 static const char *title_of_block(const char *block_id, char *buf, u64 n)
 {
+    block_id = view_buffer_of(block_id);
     const char *label = view_block_label(block_id);
     if (label)
     {
@@ -52,7 +53,7 @@ static bool tab_needs_attention(const char *window_id)
         const Json *blocks = json_get(l, "blocks");
         for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
         {
-            const Activity *a = activity_get(json_get_str(b, "block_id", ""));
+            const Activity *a = activity_get(view_buffer_of(json_get_str(b, "block_id", "")));
             if (a && (a->bell || a->attention))
             {
                 return true;
@@ -65,8 +66,15 @@ static bool tab_needs_attention(const char *window_id)
 static bool view_block_visible(const char *block_id)
 {
     // (another tab's panes are here too, and one behind a zoom or minimized: at no size)
-    const Pane *p = pane_by_id(block_id);
-    return p && !p->in_other_tab && p->w > 0;
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        const Pane *p = app.panes[i];
+        if (!p->in_other_tab && p->w > 0 && !strcmp(p->buffer_id, block_id))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 static bool app_title_dirty = true;
@@ -546,15 +554,15 @@ static bool draw_on_ring(const Pane *f, s32 z, s32 x, s32 y)
 // the state a pane's outline shows: one that asks something of you, out of the focus (ACT_IDLE: none)
 static s32 draw_outline_state(const Pane *p)
 {
-    const Activity *a = app.opt.activity_marks ? activity_get(p->block_id) : NULL;
+    const Activity *a = app.opt.activity_marks ? activity_get(p->buffer_id) : NULL;
     s32 state = a ? activity_shown_state(a) : ACT_IDLE;
-    return activity_needs_you(state) && strcmp(p->block_id, app.focused) != 0 ? state : ACT_IDLE;
+    return activity_needs_you(state) && strcmp(p->buffer_id, app.focused_buffer) != 0 ? state : ACT_IDLE;
 }
 
 static void draw_dividers(s32 z)
 {
     Pane *f = pane_focused();
-    bool thin = app.opt.pane_borders == BORDERS_THIN;
+    bool thin = app.opt.window_borders == BORDERS_THIN;
     // the panes of this layer with an outline of their state (found once, not for each cell)
     const Pane *outlined[16];
     s32 outlined_state[16], outlined_count = 0;
@@ -658,8 +666,8 @@ static void draw_frame(const FloatLayer *f, s32 z)
         {
             continue;
         }
-        const char *t = view_block_label(app.panes[i]->block_id); // (the name it was given, else its program's title)
-        t = t ? t : title_get(app.panes[i]->block_id);
+        const char *t = view_block_label(app.panes[i]->buffer_id); // (the name it was given, else its program's title)
+        t = t ? t : title_get(app.panes[i]->buffer_id);
         if (t && *t && f->w > 8)
         {
             char label[200]; // (a title is at most 192 bytes)

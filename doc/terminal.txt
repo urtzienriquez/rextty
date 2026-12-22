@@ -1,6 +1,6 @@
 *terminal.txt*  What the programs inside can do
 
-A pane is a full terminal: libghostty-vt, Ghostty's engine, so programs see
+A buffer is a full terminal: libghostty-vt, Ghostty's engine, so programs see
 what they see in Ghostty. These are the parts rextty adds or passes on.
 
 1. Shell integration      |shell-integration|
@@ -14,7 +14,7 @@ what they see in Ghostty. These are the parts rextty adds or passes on.
 ==============================================================================
 1. Shell integration                                      *shell-integration*
 
-Bash doesn't mark its prompt, so resizing a pane makes it redraw the prompt
+Bash doesn't mark its prompt, so resizing a window makes it redraw the prompt
 over the wrong lines. As Ghostty does, rextty starts bash (4.4 or later) with
 an integration of its own: it marks the prompt and each command's output
 (OSC 133) and says the directory (OSC 7). Your startup files still run,
@@ -23,18 +23,18 @@ touched. |'shell_integration'| = false turns it off.
 
 With the marks, a bash at its prompt gets the next size once it has redrawn
 for the last one, and `[[` and `]]` move between prompts (|[[|). (A new tab or
-split starts in the focused pane's directory with any shell: rextty asks Rex
+split starts in the focused buffer's directory with any shell: rextty asks Rex
 where its program is.)
 
 A bash that rextty doesn't start (from zsh, or over ssh) has no marks. To give
 it them, add to the end of its `~/.bashrc` (rextty writes the file when it
-starts; `REX_BLOCK` is set only in Rex's panes): >
+starts; `REX_BLOCK` is set only in Rex's terminals): >
     if [ -n "$REX_BLOCK" ] && [ -r "${XDG_DATA_HOME:-$HOME/.local/share}/rextty/bash-integration.bash" ]; then
       . "${XDG_DATA_HOME:-$HOME/.local/share}/rextty/bash-integration.bash"
     fi
 <
 A bash that rextty starts loads it once either way. |'shell'| chooses the
-shell for new panes.
+shell rextty starts.
 
                                                             *zsh-integration*
 zsh gets the same, as Ghostty's: rextty starts it with `ZDOTDIR` pointing at
@@ -44,7 +44,7 @@ always. At the first prompt, after them, it adds the marks to your prompt
 (`PS1` and `PS2`, as your hooks see them unchanged) and tells rextty the
 command line's length at each redraw, so that NORMAL mode can change the
 command (|prompt-editing|) and an autosuggestion drawn after it isn't taken
-for part of it. Shells started before don't have it: open a new pane.
+for part of it. Shells started before don't have it: open a new shell.
 
                                                               *shell-edits*
 zsh, and bash from 5.1, take NORMAL mode's changes in one step: the prompt
@@ -71,9 +71,9 @@ it leaves.
 3. The clipboard                                        *terminal-clipboard*
 
 What a program copies (OSC 52: an editor's yank, Claude Code's `/copy`) goes
-to your clipboard when it comes from the focused pane; a pane out of sight
+to your clipboard when it comes from the focused window; a buffer out of sight
 can't overwrite it. In a terminal, rextty passes it on with OSC 52; in
-the window, it sets the clipboard itself. A yank in NORMAL mode goes the same
+the app window, it sets the clipboard itself. A yank in NORMAL mode goes the same
 way (|clipboard|).
 
 ==============================================================================
@@ -84,12 +84,12 @@ pull request, a sign-in page) opens in your browser, through rextty: from
 the `rex` command on this machine only, at most 5 in 30 seconds (|rex-open|).
 
 `:open {url}` opens one yourself, `gx` in NORMAL mode opens the link under the
-cursor (an OSC 8 link, or a URL in the text), and in the window ctrl+click
+cursor (an OSC 8 link, or a URL in the text), and in the app window ctrl+click
 opens one (the pointer becomes a hand while ctrl is held). Only http, https,
 mailto and file links, and paths of files, are opened; a link to a program or
 a `.desktop` file is refused.
                                                               *link-preview*
-A link is underlined while NORMAL mode's cursor is on it, and in the window
+A link is underlined while NORMAL mode's cursor is on it, and in the app window
 while the pointer is: a link a program made (OSC 8) always, a URL in the text
 while ctrl is held. A program's link can say anything, so where it goes shows
 in a box at the link while the pointer is on it, or after |K| on it in NORMAL
@@ -99,10 +99,10 @@ mode (as Neovim's hover; the box goes when the cursor leaves the link).
 5. Images                                                           *images*
 
 Programs can show images with the Kitty graphics protocol: Neovim's
-`vim.ui.img`, `kitten icat`, `chafa -f kitty`, image previews. The window draws
+`vim.ui.img`, `kitten icat`, `chafa -f kitty`, image previews. The app window draws
 them itself. In a terminal, rextty sends them on to that terminal, which needs
 the protocol too (Ghostty and kitty have it). Either way they're cut to their
-pane and stay out of the minibuffer. A pane keeps up to 320 MB of images (their
+window and stay out of the minibuffer. A buffer keeps up to 320 MB of images (their
 pixels, uncompressed), as Ghostty does; past that the oldest go.
 
 ==============================================================================
@@ -113,14 +113,14 @@ failed, or waiting for you, and why: "needs permission", "has a question" or
 "needs a sign-in". Claude Code does. The other agents are watched
 (|activity-watch|): nothing to set up in them.
 
-When a pane out of sight finishes, fails or waits for you, rextty
+When a buffer out of sight finishes, fails or waits for you, rextty
   - shows a note at the bottom of the screen;
   - marks its tab with ● (|tab|) and the title with `● N` (|titles|);
   - sends a desktop notification, at most a few at a time
     (|'notify_desktop'|: false for none).
-A bell (BEL) from a pane out of sight marks it the same way, and a desktop
+A bell (BEL) from a buffer out of sight marks it the same way, and a desktop
 notification a program sends (OSC 9 or OSC 777) shows as a message and a
-desktop notification. Marks go when you see the pane. A command that ran
+desktop notification. Marks go when you see the buffer. A command that ran
 longer than |'notify_command_seconds'| notifies too when it ends out of sight.
                                                              *activity-watch*
 An agent that reports nothing (opencode and most others) is seen from
@@ -137,13 +137,13 @@ What agents do shows where they are (|'activity_marks'|):
   ✻ works (the `match` colour; on the bar it turns while it works, so a
     still one has stopped saying),
   ? waits for you (`warn`),
-  ✓ is done, ✗ failed (`ok`, `error`), until you are on its pane in
+  ✓ is done, ✗ failed (`ok`, `error`), until you are on its window in
     TERMINAL mode: shown isn't seen. In NORMAL mode the view stays where
     you put it, so an agent that ends there keeps its mark, on another
-    pane or on the one you're on; `i` on it clears it.
-A tab shows the most urgent of its panes' (`2 docs ?`), in place of ●. A
-pane out of the focus that waits, is done or failed has its outline (a
-float: its frame) in that colour, beside the pane you're on.
+    window or on the one you're on; `i` on it clears it.
+A tab shows the most urgent of its buffers' (`2 docs ?`), in place of ●. A
+window out of the focus that waits, is done or failed has its outline (a
+float: its frame) in that colour, beside the window you're on.
 
 Another session shows only when an agent there needs you (waits, is done
 or failed): a badge tinted with that colour after the session's name, with
@@ -166,13 +166,13 @@ paused, red when it failed. The title and |:tabs| say it in words: `42%`,
 says nothing for 15 seconds.
 
 `:activity` (<leader>fa) lists what programs are doing in every session;
-`:panes` finds a pane by its state (`blocked`). `:tabmute` keeps a tab quiet:
+`:buffers` finds a buffer by its state (`blocked`). `:tabmute` keeps a tab quiet:
 no bells, marks or notifications from it.
 
 ==============================================================================
 7. Titles                                                           *titles*
 
 rextty sets the terminal's (or its window's) title to
-`● 2 · session · tab`: how many panes need you, the session, the tab (|'title'|). A pane's
+`● 2 · session · tab`: how many buffers need you, the session, the tab (|'title'|). A buffer's
 own title (what its program sets) shows on its float's frame, its tab, and
-the lists; `:panerename` gives it a name of yours.
+the lists; `:bufferrename` gives it a name of yours.

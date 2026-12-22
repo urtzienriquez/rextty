@@ -176,6 +176,7 @@ static void normal_on_search_done(void *context, s32 idx, const char *text, cons
     else if (*text)
     {
         jump_store_at(normal_state.saved); // (where / began: <C-o> goes back there)
+        normal_state.want_x = normal_state.cur.x;
     }
     if (normal_state.vmode)
     {

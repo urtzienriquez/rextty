@@ -7,7 +7,7 @@ typedef struct
 {
     char block_id[96];
     char label[128]; // Rex's label, the made-up ones too ("shell")
-    char name[128];  // its own name (:panerename), "" while Rex's made-up one
+    char name[128];  // its own name (:bufferrename), "" while Rex's made-up one
 } HiddenPane;
 
 // a pane, hidden or in any tab, moved into a split beside one that is in a tab (ratio 0: Rex's, half)
@@ -20,6 +20,8 @@ typedef struct
 
 static void hidden_move(const HiddenMove *move);
 static bool hidden_has(const char *block_id);
+// a window closes (between view_change_begin and _end): its buffer is hidden, unless another window shows it
+static void hidden_take_out(const char *block_id);
 // it is in a tab again
 static void hidden_remove(const char *block_id);
 // its own name, or NULL while it has the one Rex made up
@@ -53,9 +55,9 @@ static void hidden_note_close(void);
 // put back what was hidden last; false: a close of Rex's came after it, or nothing was hidden
 static bool hidden_undo(void);
 static void hidden_free(void);
-static s32 command_panedelete(Args *a);
-static s32 command_panerestore(Args *a);
-static s32 command_panenext(Args *a);
-static s32 command_paneprevious(Args *a);
+static s32 command_bdelete(Args *a);
+static s32 command_sbuffer(Args *a);
+static s32 command_bnext(Args *a);
+static s32 command_bprevious(Args *a);
 
 #endif

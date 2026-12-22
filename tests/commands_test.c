@@ -40,21 +40,29 @@ int main(void)
     // the full name
     resolves("tabnew", "tabnew");
     resolves("tabs", "tabs");
-    resolves("pane", "pane"); // (though panes, panesplit... begin so)
-    resolves("panes", "panes");
-    // Neovim's buffer commands
-    resolves("b", "pane");
-    resolves("bd", "panedelete");
-    resolves("bdelete", "panedelete");
-    resolves("bn", "panenext");
-    resolves("bp", "paneprevious");
-    resolves("ls", "panes");
-    resolves("sb", "panerestore");
+    resolves("buffer", "buffer"); // (though buffers, bufferclear... begin so)
+    resolves("buffers", "buffers");
+    resolves("new", "new");
+    // Neovim's window and buffer commands
+    resolves("b", "buffer");
+    resolves("bd", "bdelete");
+    resolves("bdelete", "bdelete");
+    resolves("bn", "bnext");
+    resolves("bp", "bprevious");
+    resolves("ls", "buffers");
+    resolves("sb", "sbuffer");
     // a beginning only one name has
     resolves("tabc", "tabclose");
     resolves("tabcl", "tabclose");
     resolves("tabr", "tabrename");
-    resolves("panesp", "panesplit");
+    resolves("vs", "vsplit");
+    resolves("sp", "split");
+    resolves("vne", "vnew");
+    resolves("clo", "close");
+    resolves("on", "only");
+    resolves("te", "terminal");
+    resolves("res", "resize");
+    resolves("resu", "resumes");
     resolves("floatc", "floatclose");
     resolves("fontr", "fontreset");
     // Neovim's short forms, where other names begin the same way
@@ -76,7 +84,7 @@ int main(void)
     // more than one: nothing
     ambiguous("tab", "tabnew");
     resolves("tabf", "tabfirst"); // (the only one: Neovim needs "tabfir" for its :tabfind)
-    ambiguous("p", "panes");
+    ambiguous("window", "windowfocus");
     ambiguous("float", "floatnew");
     ambiguous("re", "reload");
     resolves("norma", "normal"); // (Neovim's form, from "norm" on)

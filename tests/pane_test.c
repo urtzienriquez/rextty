@@ -160,9 +160,10 @@ static void expect_snapshot(u64 chunk)
     Buffer stream = {0};
     buffer_append(&stream, bytes, size);
     buffer_append_text(&stream, "live");
-    Pane *pane = pane_new("block:snapshot"), *list[1] = {pane};
+    Pane *pane = pane_new("block:snapshot", "block:snapshot"), *list[1] = {pane};
     app.panes = list, app.pane_count = 1;
     copy_text(app.focused, sizeof app.focused, pane->block_id);
+    copy_text(app.focused_buffer, sizeof app.focused_buffer, pane->block_id);
     pane->w = 40, pane->h = 5;
     pane->state = PANE_SNAPSHOT;
     u64 ready_at = 0;
@@ -220,13 +221,131 @@ static void expect_cursor(const char *what, s32 x, s32 y)
     }
 }
 
+static void expect_place(const char *what, const Pane *pane, s32 x, s32 y, s32 want_x, s32 want_y)
+{
+    s32 at_x = x, at_y = y;
+    bool shown = viewport_to_window(pane, &at_x, &at_y);
+    s32 back_x = at_x, back_y = at_y;
+    viewport_from_window(pane, &back_x, &back_y);
+    if (shown != (want_y >= 0) || (shown && (at_x != want_x || at_y != want_y || back_x != x || back_y != y)))
+    {
+        printf("FAIL viewport, %s: cell %d,%d at %d,%d shown %d (want %d,%d), and back %d,%d\n", what, x, y, at_x, at_y,
+               shown, want_x, want_y, back_x, back_y);
+        failures++;
+    }
+}
+
+// A window smaller than its terminal: lines wrap at its width, those the terminal wrapped joined first
+static void check_viewport(void)
+{
+    Pane *pane = pane_new("block:viewport", "block:viewport");
+    if (ghostty_terminal_new(NULL, &pane->term, 20, 6) != GHOSTTY_SUCCESS)
+    {
+        printf("FAIL viewport: no terminal\n");
+        failures++;
+        return;
+    }
+    // a line of 25 (the terminal's rows 0 and 1), one of 7 wide characters after a letter (2), a rule (3), "> " (4)
+    static const char text[] = "0123456789abcdefghijklmno\r\nx漢字漢字漢字漢\r\n────────────────────\r\n> ";
+    ghostty_terminal_vt_write(pane->term, (const u8 *)text, strlen(text));
+    pane->w = 8, pane->h = 8, pane->columns_cut = 12;
+    viewport_update(pane); // 01234567 89abcdef ghijklmn o / x漢字漢 字漢字漢 / the rule / > / an empty row
+    if (pane->view_row_count != 9 || pane->view_rows_used != 8)
+    {
+        printf("FAIL viewport: %d rows, %d used (want 9, 8)\n", pane->view_row_count, pane->view_rows_used);
+        failures++;
+    }
+    expect_place("a line's start", pane, 0, 0, 0, 0);
+    expect_place("wrapped", pane, 8, 0, 0, 1);
+    expect_place("across the terminal's rows", pane, 19, 0, 3, 2);
+    expect_place("across the terminal's rows", pane, 0, 1, 4, 2);
+    expect_place("the line's end", pane, 4, 1, 0, 3);
+    expect_place("a wide character that fits", pane, 5, 2, 5, 4);
+    expect_place("one that would be cut", pane, 7, 2, 0, 5);
+    expect_place("the rule takes one row", pane, 0, 3, 0, 6);
+    expect_place("past the window", pane, 12, 3, 0, -1);
+    expect_place("the cursor", pane, 2, 4, 2, 7);
+    pane->h = 3, pane->rows_cut = 3;
+    viewport_update(pane);
+    expect_place("few rows: the cursor's are shown", pane, 2, 4, 2, 2);
+    expect_place("few rows: the first aren't", pane, 0, 0, 0, -1);
+    static const char full_screen[] = "\x1b[?1049h\x1b[2;18H";
+    ghostty_terminal_vt_write(pane->term, (const u8 *)full_screen, strlen(full_screen));
+    viewport_update(pane);
+    expect_place("full screen: cut, at the cursor", pane, 17, 1, 7, 0);
+    pane->w = 20, pane->h = 6, pane->rows_cut = pane->columns_cut = 0;
+    viewport_update(pane);
+    expect_place("the terminal's size", pane, 17, 1, 17, 1);
+    pane_free(pane);
+}
+
+// A program draws itself again after a resize, the same words wrapped on other rows: the cursor is on them again, in
+// the window NORMAL mode is on and in one that keeps its place; and a second window starts with the first one's place.
+static void check_redraw(void)
+{
+    static const char wide[] =
+        "one of the lines\r\nsame words here 1 and\r\nsame words here 2 and\r\nthe last line\r\n> ";
+    static const char narrow[] = "\x1b[2J\x1b[3J\x1b[Hone of\r\nthe lines\r\nsame words\r\nhere 1 and\r\nsame words\r\n"
+                                 "here 2 and\r\nthe last\r\nline\r\n> ";
+    Pane *pane = pane_new("block:redraw", "block:redraw"), *second = pane_new("block:second", "block:redraw");
+    Pane *list[2] = {pane, second};
+    app.panes = list, app.pane_count = 1; // (the second comes with the split)
+    pane->gen = ++app.next_gen, second->gen = ++app.next_gen;
+    copy_text(app.focused, sizeof app.focused, pane->block_id);
+    copy_text(app.focused_buffer, sizeof app.focused_buffer, pane->block_id);
+    pane->state = PANE_LIVE;
+    if (ghostty_terminal_new(NULL, &pane->term, 24, 5) != GHOSTTY_SUCCESS)
+    {
+        printf("FAIL redraw: no terminal\n");
+        failures++;
+        return;
+    }
+    pane_live(pane, (const u8 *)wide, strlen(wide));
+    app.mode = MODE_NORMAL;
+    normal_enter(false);
+    normal_go_to((Point){5, 2}, false); // (on "words" of the second)
+    app.pane_count = 2;
+    pane_follow(second, pane);
+    Point at = {0};
+    normal_read_pane(second);
+    if (!second->normal_kept || !normal_place_cursor(second, &at) || at.x != 5 || at.y != 2)
+    {
+        printf("FAIL a second window's cursor at %d,%d (want 5,2)\n", at.x, at.y);
+        failures++;
+    }
+    for (s32 i = 0; i < 2; i++)
+    {
+        app_on_pane_resize(list[i], true);
+        ghostty_terminal_resize(list[i]->term, 12, 5, 0, 0);
+        app_on_pane_resize(list[i], false);
+    }
+    for (u64 i = 0; i < strlen(narrow); i += 7)
+    { // (in pieces, as it comes; the second window gets them too)
+        pane_live(pane, (const u8 *)narrow + i, MIN(7, strlen(narrow) - i));
+    }
+    normal_place_before_frame();
+    expect_cursor("on the same words after the program's redraw", 5, 4);
+    normal_read_pane(second);
+    if (!normal_place_cursor(second, &at) || at.x != 5 || at.y != 4)
+    {
+        printf("FAIL the window without the focus: the cursor at %d,%d (want 5,4)\n", at.x, at.y);
+        failures++;
+    }
+    normal_leave(false);
+    app.mode = MODE_TERMINAL;
+    app.panes = NULL, app.pane_count = 0, app.focused[0] = app.focused_buffer[0] = 0;
+    pane_free(second);
+    pane_free(pane);
+}
+
 // NORMAL mode's cursor stays when output moves the program's, but goes with it when the program was just given a key
 // that moves it (alt+h/j/k/l in Neovim), until a key moves it
 static void expect_cursor_follows_answer(void)
 {
-    Pane *pane = pane_new("block:answer"), *list[1] = {pane};
+    Pane *pane = pane_new("block:answer", "block:answer"), *list[1] = {pane};
     app.panes = list, app.pane_count = 1;
     copy_text(app.focused, sizeof app.focused, pane->block_id);
+    copy_text(app.focused_buffer, sizeof app.focused_buffer, pane->block_id);
     pane->w = 40, pane->h = 5;
     ghostty_terminal_new(NULL, &pane->term, 40, 5);
     pane->state = PANE_LIVE;
@@ -271,7 +390,7 @@ static void expect_cut_snapshot_backs_off(void)
         ghostty_terminal_vt_write(source, (const u8 *)"some text\r\n", 11);
     }
     ghostty_snapshot_encode_alloc(source, NULL, &bytes, &size);
-    Pane *pane = pane_new("block:cut");
+    Pane *pane = pane_new("block:cut", "block:cut");
     f64 waited_before = 0;
     for (s32 i = 1; i <= 3; i++)
     {
@@ -370,7 +489,7 @@ static void expect_large_image(void)
         ghostty_terminal_free(source);
         return;
     }
-    Pane *pane = pane_new("block:image");
+    Pane *pane = pane_new("block:image", "block:image");
     pane->w = 200, pane->h = 75;
     pane->state = PANE_SNAPSHOT;
     pane_on_stream_bytes(pane, bytes, size);
@@ -465,6 +584,8 @@ int main(void)
             failures++;
         }
     }
+    check_redraw();
+    check_viewport();
     if (failures)
     {
         printf("pane: %d failures\n", failures);

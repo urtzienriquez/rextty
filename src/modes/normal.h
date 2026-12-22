@@ -12,7 +12,7 @@ static s32 normal_point_compare(Point a, Point b);
 static Key normal_canonical_key(Key k);
 static void normal_binds_default(void);
 static bool normal_is_command(const char *name);
-// a pane's own keys (|paneplugin|), or every pane's (pane ""); del: true if it was bound there; clear: every one of a
+// a pane's own keys (|bufferplugin|), or every pane's (pane ""); del: true if it was bound there; clear: every one of a
 // pane
 static s32 normal_map_set_pane(const char *pane, const char *modes, const char *lhs, const char *rhs, s32 lua_ref,
                                const char *desc);

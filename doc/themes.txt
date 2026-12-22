@@ -10,7 +10,7 @@ light one: >
     rextty.opt.theme = { dark = "catppuccin_mocha", light = "catppuccin_latte" }
     rextty.opt.theme = false   -- none
 <
-rextty switches between the two at once when the desktop does (the window) or
+rextty switches between the two at once when the desktop does (the app window) or
 the terminal it runs in does (rextty asks it, |terminal-colours|).
 
 `:themes` lists them all and shows each as you move to it; <CR> keeps it,
@@ -25,7 +25,7 @@ Built in (from iTerm2-Color-Schemes, MIT, and Neovim's own):
   solarized_light  tokyonight_day  tokyonight_night
 
 With no theme, rextty in a terminal shows the terminal's own colours, and
-the window uses `nvim_dark` and `nvim_light`.
+the app window uses `nvim_dark` and `nvim_light`.
 
 ==============================================================================
 A THEME'S COLOURS                                           *theme-colours*
@@ -69,8 +69,8 @@ palette number or `"default"`:
   `bar_bg` `bar_fg`        the bar
   `tab_bg` `tab_fg`        the tab you're on, in the bar
   `session`                the session's name, in the bar
-  `border`                 the borders between panes
-  `border_active`          the focused pane's border
+  `border`                 the borders between windows
+  `border_active`          the focused window's border
   `message` `warn` `error` messages, warnings and errors (|messages|)
   `ok`                     an agent done (|activity-marks|)
   `select` `match`         the minibuffer's chosen line, the letters matched

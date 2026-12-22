@@ -27,8 +27,13 @@ static void gui_mouse_send(s32 button, f64 x, f64 y, bool release, bool no_forwa
 static bool gui_link_at(s32 cx, s32 cy, char *url, u64 size)
 {
     Pane *pane = pane_at(cx, cy);
-    return pane && pane->term &&
-           pane_url_at(pane->term, GHOSTTY_POINT_TAG_VIEWPORT, cx - pane->x, cy - pane->y, url, size);
+    if (!pane || !pane->term)
+    {
+        return false;
+    }
+    s32 x = cx - pane->x, y = cy - pane->y;
+    viewport_from_window(pane, &x, &y);
+    return pane_url_at(pane->term, GHOSTTY_POINT_TAG_VIEWPORT, x, y, url, size);
 }
 
 // ---------------------------------------------------------------------------
@@ -252,15 +257,15 @@ static void gui_menu_on_action(GSimpleAction *action, GVariant *parameter, gpoin
     }
     else if (!strcmp(name, "split-right"))
     {
-        command_run("panesplit right");
+        command_run("vsplit");
     }
     else if (!strcmp(name, "split-down"))
     {
-        command_run("panesplit down");
+        command_run("split");
     }
     else if (!strcmp(name, "close"))
     {
-        command_run("paneclose");
+        command_run("close");
     }
     gui_after_events();
 }
@@ -331,7 +336,7 @@ static void gui_menu_popup(s32 cx, s32 cy, f64 x, f64 y)
     }
     g_menu_append(pane, "Split right", "menu.split-right");
     g_menu_append(pane, "Split down", "menu.split-down");
-    g_menu_append(pane, "Close pane", "menu.close");
+    g_menu_append(pane, "Close window", "menu.close");
     g_menu_append_section(menu, NULL, G_MENU_MODEL(text));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(pane));
     if (gui.menu)

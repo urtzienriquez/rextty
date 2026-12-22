@@ -57,16 +57,22 @@ static void pane_number_new(void)
         for (s32 i = 0; i < app.pane_count; i++)
         {
             Pane *p = app.panes[i];
-            if (!p->number && (!first || strcmp(p->block_id, first->block_id) < 0)) // (Rex's ids grow with time)
+            if (!p->number && !pane_is_second(p) &&
+                (!first || strcmp(p->block_id, first->block_id) < 0)) // (Rex's ids grow with time)
             {
                 first = p;
             }
         }
         if (!first)
         {
-            return;
+            break;
         }
         first->number = ++app.last_pane_number;
+    }
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        const Pane *own = pane_is_second(app.panes[i]) ? pane_by_id(app.panes[i]->buffer_id) : NULL;
+        app.panes[i]->number = own ? own->number : app.panes[i]->number;
     }
 }
 
@@ -127,11 +133,26 @@ static void pane_on_ticket(void *context, const Json *payload, const Json *error
     }
 }
 
+static bool pane_needs_stream(const Pane *p);
+
 static void pane_request_ticket(Pane *p)
 {
     if (app.reconnecting || app.attaching)
     {
         return; // (asked again once reattached, or for the panes bootstrap brought no ticket for)
+    }
+    if (pane_is_second(p))
+    {
+        Pane *own = pane_by_id(p->buffer_id);
+        if (own && pane_needs_stream(own))
+        {
+            pane_request_ticket(own);
+        }
+        else if (own)
+        {
+            pane_follow(p, own);
+        }
+        return;
     }
     if (p->ticket_pending)
     {
@@ -339,19 +360,56 @@ static s32 pane_columns_wanted(Pane *p)
     return columns;
 }
 
+// The size of a buffer's terminal: what its window has, or the largest of its windows' (as Neovim's :terminal), whose
+// smaller ones wrap it at theirs (viewport.c). Two that differ by a cell, as the halves of a split do, have the smaller
+// size: all of it fits in both. False: none of them is shown.
+static bool pane_size_wanted(Pane *own, s32 *columns, s32 *rows)
+{
+    s32 window_count = 0, least_columns = INT32_MAX, least_rows = INT32_MAX;
+    *columns = *rows = 0;
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        Pane *p = app.panes[i];
+        if (p->w > 0 && p->h > 0 && (p == own || (app.second_view_count && !strcmp(p->buffer_id, own->block_id))))
+        {
+            s32 wanted = pane_columns_wanted(p);
+            *columns = MAX(*columns, wanted), least_columns = MIN(least_columns, wanted);
+            *rows = MAX(*rows, p->h), least_rows = MIN(least_rows, p->h);
+            window_count++;
+        }
+    }
+    *columns = *columns - least_columns == 1 ? least_columns : *columns;
+    *rows = *rows - least_rows == 1 ? least_rows : *rows;
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        Pane *p = app.panes[i];
+        if (p == own || (app.second_view_count && !strcmp(p->buffer_id, own->block_id)))
+        {
+            bool shares = window_count > 1 && p->w > 0 && p->h > 0; // (alone, its terminal can be the wider one too)
+            p->rows_cut = shares ? *rows - p->h : 0, p->columns_cut = shares ? *columns - p->w : 0;
+        }
+    }
+    return window_count > 0;
+}
+
 static void pane_send_resize(Pane *p)
 {
     f64 now = time_now_ms();
+    p = pane_is_second(p) ? pane_by_id(p->buffer_id) : p; // (the size is the buffer's: one request for its windows)
+    if (!p)
+    {
+        return;
+    }
     if (app.pane_sizes_at)
     {
         return; // (the window may not have its own size yet: app_tick sends them)
     }
-    if (p->w <= 0 || p->h <= 0 || p->lost || now < p->resize_redraw_until) // (lost: another client's size, app_claim)
+    s32 cols, rows;
+    if (!pane_size_wanted(p, &cols, &rows) || p->lost || now < p->resize_redraw_until)
     {
-        return;
+        return; // (lost: another client's size, app_claim)
     }
-    s32 cols = pane_columns_wanted(p);
-    if (cols == p->asked_w && p->h == p->asked_h && app.cell_w == p->asked_cell_w && app.cell_h == p->asked_cell_h)
+    if (cols == p->asked_w && rows == p->asked_h && app.cell_w == p->asked_cell_w && app.cell_h == p->asked_cell_h)
     {
         return;
     }
@@ -359,18 +417,18 @@ static void pane_send_resize(Pane *p)
     p->resize_applied = false;
     watch_on_touched(p->block_id); // (it draws itself again: not work)
     p->asked_w = cols;
-    p->asked_h = p->h;
-    LOG("pane %s: size %dx%d", p->block_id, cols, p->h);
+    p->asked_h = rows;
+    LOG("pane %s: size %dx%d", p->block_id, cols, rows);
     p->asked_cell_w = app.cell_w, p->asked_cell_h = app.cell_h;
     char args[160];
     if (app.cell_w > 0 && app.cell_h > 0)
     {
         snprintf(args, sizeof args, "{\"columns\":%d,\"rows\":%d,\"cell_width_px\":%d,\"cell_height_px\":%d}", cols,
-                 p->h, app.cell_w, app.cell_h);
+                 rows, app.cell_w, app.cell_h);
     }
     else
     {
-        snprintf(args, sizeof args, "{\"columns\":%d,\"rows\":%d}", cols, p->h);
+        snprintf(args, sizeof args, "{\"columns\":%d,\"rows\":%d}", cols, rows);
     }
     pane_block_method(p->block_id, "resize", args, NULL, NULL);
 }
@@ -408,10 +466,14 @@ static void pane_own_blocks(void)
     buffer_append_text(&b, ",\"block_ids\":[");
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        Pane *p = app.panes[i];
-        if (p->owned || p->lost || p->in_other_tab)
+        if (app.panes[i]->in_other_tab)
         {
-            continue; // (another tab's: taken when it is shown, so a client showing it keeps its size)
+            continue; // (taken when it is shown, so a client showing it keeps its size)
+        }
+        Pane *p = pane_is_second(app.panes[i]) ? pane_by_id(app.panes[i]->buffer_id) : app.panes[i];
+        if (!p || p->owned || p->lost)
+        {
+            continue;
         }
         p->owned = true;
         if (n++)
@@ -474,7 +536,7 @@ static void pane_cwd(Pane *p, char *buf, u64 n)
         }
         buf[0] = 0; // (not a path, or a %00 in it)
     }
-    const Activity *a = p ? activity_get(p->block_id) : NULL; // (what Rex last said about its program)
+    const Activity *a = p ? activity_get(p->buffer_id) : NULL; // (what Rex last said about its program)
     if (a && a->cwd[0] == '/')
     {
         copy_text(buf, n, a->cwd);

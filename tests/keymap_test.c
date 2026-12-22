@@ -50,8 +50,8 @@ s32 main(void)
     char want[200];
     snprintf(want, sizeof want, "[\"%s\",\"c\"]", leader);
     expect_json("L c", true, want);
-    snprintf(want, sizeof want, "[\"%s\",\"p\",\"o\"]", leader);
-    expect_json("L p o", true, want);
+    snprintf(want, sizeof want, "[\"%s\",\"w\",\"o\"]", leader);
+    expect_json("L w o", true, want);
     expect_json("ctrl+alt+l", true, "[\"ctrl+alt+l\"]");
     expect_json("ctrl+b>c", false, "[\"ctrl+b\",\"c\"]");
     expect_json("ctrl+b", false, "[\"ctrl+b\"]");
@@ -60,17 +60,17 @@ s32 main(void)
 
     CHECK("a binding of one's own", !keymap_user_set("n", "<C-b>x", "pane.zoom", NULL, 0, "mine"));
     CHECK("too long a binding", !keymap_user_set("n", "abcdefghi", "pane.zoom", NULL, 0, NULL));
-    CHECK("a default taken away", !keymap_user_del("n", "<leader>po"));
+    CHECK("a default taken away", !keymap_user_del("n", "<leader>wo"));
     CHECK("a default replaced", !keymap_user_set("n", "<leader>u", "pane.zoom", NULL, 0, "mine"));
     keymap_build_local();
     const Binding *mine = binding_of("ctrl+b x", "pane.zoom", "rextty-init");
     CHECK("init.lua's binding is built", mine && mine->ok && !strcmp(mine->mode, "normal"));
     const Binding *too_long = binding_of("a b c d e f g h", "pane.zoom", "rextty-init");
     CHECK("a binding past KEYMAP_MAX_KEYS keys is kept off", too_long && !too_long->ok);
-    snprintf(want, sizeof want, "%s p o", leader);
+    snprintf(want, sizeof want, "%s w o", leader);
     const Binding *removed = binding_of(want, "rextty.cmd", "rextty");
     CHECK("the default is built, and taken away", removed && !removed->ok);
-    snprintf(want, sizeof want, "%s p f", leader);
+    snprintf(want, sizeof want, "%s w f", leader);
     const Binding *kept = binding_of(want, "rextty.cmd", "rextty");
     CHECK("a default next to it stays", kept != NULL);
     snprintf(want, sizeof want, "%s 3", leader);
@@ -82,8 +82,8 @@ s32 main(void)
     const Binding *colon = binding_of("shift+;", "rextty.cmdline", "rextty");
     CHECK("':' opens the command line", colon && colon->ok);
     Buffer line = {0};
-    CHECK("a Rex action's command line", action_command_line("pane.split", "{\"direction\":\"down\"}", &line) &&
-                                             !strcmp((char *)line.p, "panesplit down"));
+    CHECK("a Rex action's command line",
+          action_command_line("pane.split", "{\"direction\":\"down\"}", &line) && !strcmp((char *)line.p, "new down"));
     buffer_free(&line);
     CHECK("an action needing arguments runs no command without them", !action_command_line("pane.focus", NULL, &line));
     buffer_free(&line);
@@ -99,20 +99,21 @@ s32 main(void)
     keymap_free();
     keymap_user_clear();
 
-    // a pane's own keys (paneplugin.c): rextty's paneplugins bind theirs to the focused pane, and only to it
+    // a pane's own keys (bufferplugin.c): rextty's bufferplugins bind theirs to the focused pane, and only to it
     app_clean = true;
     config_setup();
     copy_text(app.focused, sizeof app.focused, "help-block");
-    for (u64 i = 0; i < array_count(paneplugin_builtin); i++)
+    copy_text(app.focused_buffer, sizeof app.focused_buffer, "help-block");
+    for (u64 i = 0; i < array_count(bufferplugin_builtin); i++)
     {
-        snprintf(what, sizeof what, "rextty's %s paneplugin runs", paneplugin_builtin[i].panetype);
+        snprintf(what, sizeof what, "rextty's %s bufferplugin runs", bufferplugin_builtin[i].buffertype);
         normal_map_clear_pane("help-block");
         clear_error();
-        paneplugin_run("help-block", paneplugin_builtin[i].panetype);
+        bufferplugin_run("help-block", bufferplugin_builtin[i].buffertype);
         CHECK(what, !error_message()[0] && normal_bind_count > (s32)array_count(normal_defaults));
     }
     Key heading[2] = {{']', 0}, {']', 0}};
-    paneplugin_run("help-block", "help");
+    bufferplugin_run("help-block", "help");
     normal_state.sequence_count = 2;
     memcpy(normal_state.seq, heading, sizeof heading);
     const Bind *exact;
@@ -121,13 +122,14 @@ s32 main(void)
     CHECK("in the help, ]] is a heading", exact && exact->cmd == M_NEXT_HEADING);
     CHECK("and q closes it", normal_pane_key_starts((Key){'q', 0}));
     copy_text(app.focused, sizeof app.focused, "shell-block");
+    copy_text(app.focused_buffer, sizeof app.focused_buffer, "shell-block");
     normal_lookup(&exact, &longer);
     CHECK("in another pane, ]] is the next prompt", exact && exact->cmd == M_NEXT_PROMPT);
     CHECK("and q isn't the help's", !normal_pane_key_starts((Key){'q', 0}));
     normal_state.sequence_count = 0;
-    config_run("rextty.keymap.set('t', 'x', ':tabnew', { pane = true })"); // (an error: notified)
+    config_run("rextty.keymap.set('t', 'x', ':tabnew', { buffer = true })"); // (an error: notified)
     CHECK("a pane's key is NORMAL mode's", !normal_pane_key_starts((Key){'x', 0}));
-    config_run("rextty.keymap.set('n', 'x', ':tabnew', { pane = true })");
+    config_run("rextty.keymap.set('n', 'x', ':tabnew', { buffer = true })");
     CHECK("of the focused pane", normal_pane_key_starts((Key){'x', 0}));
     normal_map_clear_pane("shell-block");
     normal_map_clear_pane("help-block");

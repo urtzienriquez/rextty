@@ -246,8 +246,9 @@ static const struct
     [A_HELP_FOLLOW] = {"help-follow", ACTION, 0, "the help's link under the cursor (else the word's help)"},
     [A_HELP_BACK] = {"help-back", ACTION, 0, "in the help: back to where the last jump came from"},
     [A_HELP_FORWARD] = {"help-forward", ACTION, 0, "in the help: forward again, to where help-back came from"},
-    [A_MARK] = {"mark", ACTION, NEEDS_CHAR, "set the mark CHAR here (a-z: this pane's, A-Z: any pane's)"},
-    [A_JUMP_BACK] = {"jump-back", ACTION, MOVES, "back to where the last jump came from, in any pane (the jump list)"},
+    [A_MARK] = {"mark", ACTION, NEEDS_CHAR, "set the mark CHAR here (a-z: this buffer's, A-Z: any buffer's)"},
+    [A_JUMP_BACK] = {"jump-back", ACTION, MOVES,
+                     "back to where the last jump came from, in any window (the jump list)"},
     [A_JUMP_FORWARD] = {"jump-forward", ACTION, MOVES, "forward again on the jump list, to where jump-back came from"},
     [A_DELETE] = {"delete", ACTION, 0, "delete the selection (or the motion or text object after) in the command"},
     [A_CHANGE] = {"change", ACTION, 0, "change the selection (or the motion or text object after) in the command"},
@@ -289,7 +290,7 @@ typedef struct
     s32 lua_ref;
     char *command; // a command line (a pane's own keys only: the others reach Rex's keymap)
     char *desc;
-    char pane[96]; // a pane's own key (its block id: |paneplugin|), else empty
+    char pane[96]; // a pane's own key (its block id: |bufferplugin|), else empty
 } Bind;
 
 static const struct
@@ -610,7 +611,7 @@ static bool normal_bind_drop_modes(const Key *k, s32 n, const char *modes, const
     return any;
 }
 
-// A pane's own key (rextty.keymap.set's opts.pane, |paneplugin|): in that pane, it comes before every other key of
+// A pane's own key (rextty.keymap.set's opts.pane, |bufferplugin|): in that pane, it comes before every other key of
 // NORMAL mode, Rex's keymap's included. pane "": a key of every pane. rhs: a NORMAL command, else a command line; or
 // lua_ref.
 static s32 normal_map_set_pane(const char *pane, const char *modes, const char *lhs, const char *rhs, s32 lua_ref,
@@ -651,7 +652,7 @@ static bool normal_map_del_pane(const char *pane, const char *modes, const char 
     return n > 0 && normal_bind_drop_modes(k, n, modes, pane);
 }
 
-// every key of the pane goes (its panetype changed, or it closed)
+// every key of the pane goes (its buffertype changed, or it closed)
 static void normal_map_clear_pane(const char *pane)
 {
     s32 j = 0;

@@ -2,7 +2,7 @@
 
 rextty is a terminal you use like Neovim. These nine lessons teach it by
 doing: each exercise has a mark, ✗, that turns to ✓ when rextty sees it done.
-This pane is the tutor; the one on the right is a shell to practise in.
+This window is the tutor; the one on the right is a shell to practise in.
 
 Read the tutor in NORMAL mode: `j` and `k` move a line, <C-d> and <C-u> half a
 screen. A link (underlined) opens the help: put the cursor on it and press
@@ -26,21 +26,21 @@ which. |modes.txt|
      <M-Space> (alt+space) and `yy`. The line is yanked, and you are back in
      TERMINAL mode. Moving first is fine: <M-Space> `k` `k` `yy`.
 
-Come back to this pane with <M-Space> <C-w>h (one command again), and read on
+Come back to this window with <M-Space> <C-w>h (one command again), and read on
 with `j`.
 
 ==============================================================================
 LESSON 2: READING                                                  *tutor-2*
 
-NORMAL mode reads a pane's text, its history too, as Neovim reads a file.
-Do these in this pane. |normal.txt|
+NORMAL mode reads a buffer's text, its history too, as Neovim reads a file.
+Do these in this window. |normal.txt|
 
 {x:top} 1. `gg` goes to the top.
 
 {x:bottom} 2. `G` goes to the bottom.
 
 {x:search} 3. Search your way back: type `/LESSON 2` and <CR>. The search covers
-     the pane's whole history.
+     the buffer's whole history.
 
 {x:next} 4. `n` goes to the next match, `N` to the one before.
 
@@ -49,37 +49,42 @@ Do these in this pane. |normal.txt|
 {x:yank} 6. `y` yanks it to the clipboard. `yy` yanks a line, `yw` a word.
 
 ==============================================================================
-LESSON 3: PANES                                                    *tutor-3*
+LESSON 3: WINDOWS AND BUFFERS                                      *tutor-3*
 
-A pane is a terminal and its program. Panes split a tab between them, and
-the keys are Neovim's: <C-w> and a letter. |layout.txt|
+A buffer is a running shell; a window is a place that shows one. Both work as
+in Neovim, and so do the keys: <C-w> and a letter. |layout.txt|
 
-{x:split} 1. Split a pane: <C-w>v splits it right, <C-w>s down. Do it in the shell
-     on the right (<C-w>l first).
+{x:split} 1. Split a window: <C-w>v to the right, <C-w>s below. Do it in the shell on
+     the right (<C-w>l first). Both show the same shell: type in one.
 
-{x:focus} 2. Move between panes: <C-w>h, <C-w>j, <C-w>k, <C-w>l. <M-h> to <M-l>
+{x:focus} 2. Move between windows: <C-w>h, <C-w>j, <C-w>k, <C-w>l. <M-h> to <M-l>
      (alt) do it in both modes.
 
-{x:zoom} 3. <C-w>z zooms the pane to fill the tab.
+{x:terminal2} 3. `:te` puts a new shell in this window. (<C-w>n is a split and a new
+     shell in one step.)
 
-{x:unzoom} 4. <C-w>z again puts it back.
+{x:zoom} 4. <C-w>z zooms the window to fill the tab.
 
-{x:resize} 5. <M-S-l> (alt+shift+l) moves the pane's border. `:paneresize right 10`
+{x:unzoom} 5. <C-w>z again puts it back.
+
+{x:resize} 6. <M-S-l> (alt+shift+l) moves the window's border. `:resize right 10`
      moves it ten cells.
 
-{x:close} 6. <C-w>q closes the pane. Close the one you made.
+{x:close} 7. <C-w>q closes the window. Close the one you made.
 
-It is hidden, not gone: its program keeps running, as a buffer without a
-window. `:undo` puts it back, `:ls` lists it, `:b` and its name shows it in
-this pane's place, and `:bd` (or `exit` in it) ends it (|hidden-panes|).
+{x:buffers} 8. Its buffer is hidden, not gone: its program keeps running. `:ls` (or
+     <leader>fb) lists the buffers: <CR> shows one in this window.
+
+`:b` and its number or name shows it too, `:undo` puts back what you closed, and
+`:bd` (or `exit` in it) ends a buffer (|buffers|).
 
 ==============================================================================
 LESSON 4: FLOATS                                                   *tutor-4*
 
-A float is a pane over the others: a shell for a moment, a log to watch.
+A float is a window over the others: a shell for a moment, a log to watch.
 |float|
 
-{x:float} 1. <leader>pf (space, p, f) opens a floating shell.
+{x:float} 1. <leader>wf (space, w, f) opens a floating shell.
 
 {x:minimize} 2. `:floatminimize` hides it; its program keeps running. The tab shows how
      many are hidden.
@@ -91,7 +96,7 @@ Close it with <C-w>q, or `exit` in it.
 ==============================================================================
 LESSON 5: TABS                                                     *tutor-5*
 
-A tab is a layout of panes. |tab|
+A tab is a layout of windows. |tab|
 
 {x:tabnew} 1. <leader>tn opens a tab.
 
@@ -100,7 +105,7 @@ A tab is a layout of panes. |tab|
 {x:tabnext} 3. `gt` goes to the next tab, `gT` to the one before, `1gt` to the
 first.
 
-{x:tabclose} 4. `:tabclose` closes the tab you made (go to it first). Its panes are
+{x:tabclose} 4. `:tabclose` closes the tab you made (go to it first). Its windows are
      hidden.
 
 ==============================================================================
@@ -151,7 +156,7 @@ rextty's help is as Neovim's: short pages, with links. |help.txt|
 
 {x:helpback} 3. <C-o> goes back, <C-i> forward again. `q` closes the help.
 
-{x:K} 4. `K` on a word, in any pane, opens its help. Try it on `:tabnew`
+{x:K} 4. `K` on a word, in any window, opens its help. Try it on `:tabnew`
      here.
 
 ==============================================================================
@@ -163,7 +168,7 @@ with `:lua`. |lua.txt|
 {x:option} 1. Show the bar: `:lua rextty.opt.bar = "top"`. Options are in
      |options.txt|.
 
-{x:map} 2. Map a key: `:lua rextty.keymap.set("n", "<leader>z", ":panezoom")`,
+{x:map} 2. Map a key: `:lua rextty.keymap.set("n", "<leader>z", ":windowzoom")`,
      then try <leader>z.
 
 {x:reload} 3. `:reload` (<leader>r) reads init.lua again, from the defaults: what you

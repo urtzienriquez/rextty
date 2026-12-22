@@ -21,7 +21,7 @@ One program, two ways to draw; everything else is the same:
 rextty is not a tmux clone. Its keys and modes come from Rex's keymap
 (|rex-keymap|), so a binding in Rex's init.lua works in every Rex client. It
 uses what Rex offers beyond tmux: closes you can undo (|:undo|), going back and
-forward through where you have been (|:historyback|), floating panes
+forward through where you have been (|:historyback|), floating windows
 (|float|), program status and notifications (|activity|), Program Resume
 (|program-resume|), and questions from your own Rex actions (|rex-ui|).
 
@@ -72,9 +72,9 @@ FILES                                                          *rextty-files*
                                  keys, actions and modes for every Rex client
 ~/.local/share/rextty/sessions/  saved sessions (|:sessionsave|)
 ~/.local/share/rextty/bash-*     rextty's bash integration (|shell-integration|)
-~/.local/share/rextty/help.txt   this help, as the help pane shows it
+~/.local/share/rextty/help.txt   this help, as the help window shows it
 ~/.local/state/rextty/history    the command line's history (|cmdline-history|)
-~/.cache/rextty/pasted/          images pasted into the window (|gui-paste|)
+~/.cache/rextty/pasted/          images pasted into the app window (|gui-paste|)
 
 Each `~/.config`, `~/.local/share`, `~/.local/state` and `~/.cache` is the
 `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` when
@@ -87,15 +87,15 @@ REX_SERVER       the Rex server to attach to, as `-S` takes it (|remote|)
 REX_SOCKET       this machine's Rex server, a socket path; the default is
                  Rex's own (`$XDG_RUNTIME_DIR/rex/server.sock`)
 REXTTY_LOG       a file to write a log to (|rextty-log|)
-REXTTY_STATS     with REXTTY_LOG, log how long the window's frames take
+REXTTY_STATS     with REXTTY_LOG, log how long the app window's frames take
 REXTTY_NESTED    `1`: start inside a Rex terminal anyway (no need with a
                  session's name or `-S`). rextty never shows the session
-                 holding the pane it runs in: it would draw itself
+                 holding the buffer it runs in: it would draw itself
 PAGER            what `rextty help` shows the help in
-SHELL            the shell for new panes when |'shell'| is empty
+SHELL            what new shells run when |'shell'| is empty
 
 Rex sets these in its terminals, for the programs inside: `TERM_PROGRAM=rex`,
-`REX_BLOCK` (the pane's block) and `BROWSER=rex-open` (|links|).
+`REX_BLOCK` (the buffer's block) and `BROWSER=rex-open` (|links|).
 
 ==============================================================================
 THE TUTOR                                                     *tutor* *:tutor*
@@ -103,6 +103,6 @@ THE TUTOR                                                     *tutor* *:tutor*
 :tutor [lesson]     Learn rextty by doing: a session "tutor" with the lessons
                     on the left and a shell to practise in on the right. Each
                     exercise shows a ✗ that turns to ✓ when rextty sees it
-                    done. Nine lessons: modes, reading, panes, floats, tabs,
+                    done. Nine lessons: modes, reading, windows, floats, tabs,
                     the command line, sessions, help, your config. {lesson}
                     is a number or a lesson's name; <Tab> completes it.

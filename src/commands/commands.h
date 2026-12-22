@@ -41,22 +41,26 @@ static s32 command_tablast(Args *a);
 static s32 command_tabrename(Args *a);
 static s32 command_tabclose(Args *a);
 static s32 command_tabonly(Args *a);
-static s32 command_panesplit(Args *a);
-static s32 command_panefocus(Args *a);
-static s32 command_panenavigate(Args *a);
+static s32 command_split(Args *a);
+static s32 command_vsplit(Args *a);
+static s32 command_new(Args *a);
+static s32 command_vnew(Args *a);
+static s32 command_terminal(Args *a);
+static s32 command_windowfocus(Args *a);
+static s32 command_windownavigate(Args *a);
 // the direction the first argument names: 0 left, 1 down, 2 up, 3 right; -1 (and fail) if none
 static s32 command_direction_arg(Args *a);
-static s32 command_paneresize(Args *a);
-static s32 command_panezoom(Args *a);
-static s32 command_paneclose(Args *a);
+static s32 command_resize(Args *a);
+static s32 command_windowzoom(Args *a);
+static s32 command_close(Args *a);
 // end a pane, or a tab with its panes, held for :undo
 static void command_close_block(const char *id);
 static void command_close_tab(const char *id);
 // a word for where a split goes, as Rex's direction and side; -1: none (no error recorded)
 static s32 command_split_side(const char *word, const char **direction, const char **side);
-static s32 command_paneonly(Args *a);
+static s32 command_only(Args *a);
 // TEXT: typed into the pane; nothing: the next key is sent to it as it is
-static s32 command_panesend(Args *a);
+static s32 command_buffersend(Args *a);
 static s32 command_fontincrease(Args *a);
 static s32 command_fontdecrease(Args *a);
 static s32 command_fontreset(Args *a);

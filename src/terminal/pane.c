@@ -16,15 +16,21 @@
 #define APC_PREFIX_LEN 7
 #define MAX_APC (1u << 20)
 
-static Pane *pane_new(const char *block_id)
+static Pane *pane_new(const char *block_id, const char *buffer_id)
 {
     Arena *arena = arena_create(16 * 1024);
     Pane *p = arena_push_struct(arena, Pane);
     p->arena = arena;
-    snprintf(p->block_id, sizeof p->block_id, "%s", block_id);
+    copy_text(p->block_id, sizeof p->block_id, block_id);
+    copy_text(p->buffer_id, sizeof p->buffer_id, buffer_id);
     p->ws.fd = -1;
     p->state = PANE_CLOSED;
     return p;
+}
+
+static bool pane_is_second(const Pane *p)
+{
+    return strcmp(p->block_id, p->buffer_id) != 0;
 }
 
 static void pane_title_changed(GhosttyTerminal t, void *context)
@@ -253,8 +259,8 @@ static void pane_note_prompt_marks(Pane *p, const u8 *data, u64 size, u64 seam)
                 p->command_at = time_now_ms(); // (a mark seen again across a seam: the first time stays)
             }
             u64 start = (u64)(at - data), end = start + mark_size + options;
-            if (*letter == 'D' && p->kept)
-            { // (another session's: nothing here hears of it)
+            if (*letter == 'D' && (p->kept || pane_is_second(p)))
+            { // (another session's: nothing here hears of it; or the buffer's own window tells it)
                 p->command_at = 0;
             }
             else if (*letter == 'D' && options < rest && (!seam || (start < seam && end >= seam)))
@@ -562,6 +568,19 @@ static s64 pane_parse_apc(Pane *p, const u8 *s, u64 n)
 
 static void pane_live_write(Pane *p, const u8 *d, u64 n);
 
+// the buffer's other windows get what came for its own
+static void pane_live_followers(const Pane *own, const u8 *d, u64 n)
+{
+    for (s32 i = 0; i < pane_count_streams(); i++)
+    {
+        Pane *p = pane_stream_at(i);
+        if (p != own && !strcmp(p->buffer_id, own->block_id))
+        {
+            p->state == PANE_LIVE ? pane_live(p, d, n) : pane_follow(p, own);
+        }
+    }
+}
+
 // output bytes: to the mirror, minus our records
 static void pane_live(Pane *p, const u8 *d, u64 n)
 {
@@ -569,6 +588,10 @@ static void pane_live(Pane *p, const u8 *d, u64 n)
     pane_live_write(p, d, n);
     normal_on_output(p, true);
     help_on_output(p); // (after NORMAL's: a jump to a tag wins over holding the view still)
+    if (!pane_is_second(p))
+    {
+        pane_live_followers(p, d, n);
+    }
 }
 
 static void pane_live_write(Pane *p, const u8 *d, u64 n)
@@ -747,6 +770,10 @@ static bool pane_history_restore(Pane *p, f64 stop)
     pane_history_drop(p);
     p->dirty = true; // (images whose pixels came last)
     help_on_output(p);
+    if (!pane_is_second(p))
+    {
+        pane_live_followers(p, NULL, 0);
+    }
     return false;
 }
 
@@ -795,6 +822,14 @@ static void pane_on_stream_bytes(Pane *p, const u8 *d, u64 n)
     }
     LOG("pane %s: snapshot %" PRIu64 " bytes", p->block_id, p->snapshot_whole);
     p->state = PANE_LIVE;
+    for (s32 i = 0; i < pane_count_streams(); i++)
+    { // (a stream begun again: its other windows begin again too, once its history is in)
+        Pane *other = pane_stream_at(i);
+        if (other != p && !strcmp(other->buffer_id, p->block_id))
+        {
+            other->state = PANE_CLOSED;
+        }
+    }
     p->fails = 0;
     p->dirty = true;
     if (p->snapshot.len > p->snapshot_whole)
@@ -806,6 +841,56 @@ static void pane_on_stream_bytes(Pane *p, const u8 *d, u64 n)
         pane_live(p, rest, size);
         scratch_end(scratch);
     }
+}
+
+// Rex gives a client one stream for a block, so a second window on a buffer has none: it starts as a copy of the
+// terminal of the buffer's own window, and gets the output that comes for that one (pane_live). Not while an escape
+// sequence is cut by the end of what came (libghostty can't copy that terminal): the next output tries again.
+static void pane_follow(Pane *p, const Pane *own)
+{
+    u8 *bytes = NULL;
+    u64 size = 0;
+    f64 began = time_now_ms();
+    if (own->state != PANE_LIVE || !own->term || pane_history_pending(own) ||
+        ghostty_snapshot_encode_alloc(own->term, NULL, &bytes, &size) != GHOSTTY_SUCCESS)
+    {
+        return;
+    }
+    pane_free_mirror(p);
+    buffer_append(&p->snapshot, bytes, size);
+    ghostty_free(NULL, bytes, size);
+    pane_snapshot_scan(p);
+    if (!p->snapshot_ready || !p->snapshot_finished || pane_make_mirror(p))
+    {
+        pane_free_mirror(p);
+        return;
+    }
+    LOG("pane %s: a copy of %s, %" PRIu64 " bytes, %.1f ms", p->block_id, own->block_id, size, time_now_ms() - began);
+    p->state = PANE_LIVE;
+    p->nonce = own->nonce;
+    buffer_clear(&p->pre);
+    buffer_append(&p->pre, own->pre.p, own->pre.len);
+    p->at_prompt = own->at_prompt, p->prompt_redraw_last = own->prompt_redraw_last;
+    p->commands_run = own->commands_run, p->command_at = own->command_at;
+    p->line_chars = own->line_chars, p->line_cursor = own->line_cursor;
+    p->line_known = own->line_known, p->shell_edits = own->shell_edits;
+    memcpy(p->mark_tail, own->mark_tail, sizeof p->mark_tail);
+    p->mark_tail_size = own->mark_tail_size;
+    p->exited = own->exited, p->exit_code = own->exit_code;
+    p->output_count++;
+    p->dirty = true;
+    const Pane *from = own; // (the window split: the one of the buffer focused last)
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        const Pane *other = app.panes[i];
+        if (other != p && other->term && !strcmp(other->buffer_id, p->buffer_id) &&
+            other->focus_order > from->focus_order)
+        {
+            from = other;
+        }
+    }
+    normal_place_copy(p, from);
+    help_on_output(p);
 }
 
 // Compress the history of a pane that has been quiet for a while, in short steps until the time is `stop`

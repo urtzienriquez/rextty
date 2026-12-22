@@ -5,22 +5,22 @@
 ==============================================================================
 IN BOTH                                                             *mouse*
 
-  click a pane         focus it
+  click a window         focus it
   click in the line at a shell's prompt
                        move the cursor there (arrow keys to the shell; needs
                        |shell-integration|)
-  drag a border        resize the panes on either side; the programs get each
-                       size as you drag (|pane-size|)
+  drag a border        resize the windows on either side; the programs get each
+                       size as you drag (|window-size|)
   click a tab          show it (in the bar, |'bar'|)
   the wheel on the bar the next tab, the one before
-  the wheel on a pane  scroll back through its history; in TERMINAL mode
+  the wheel on a window  scroll back through its history; in TERMINAL mode
                        this goes to NORMAL mode, and back at the bottom
                        (|'scroll_enters_normal'|). A program on the
                        alternate screen (a pager, an editor) gets arrow keys.
 
-A program that reads the mouse (Neovim, htop, a TUI) gets it in its pane,
+A program that reads the mouse (Neovim, htop, a TUI) gets it in its window,
 clicks, drags and the wheel. A program can also ask for a pointer of its own
-(OSC 22); the window shows it.
+(OSC 22); the app window shows it.
 
 ==============================================================================
 IN A TERMINAL                                                    *mouse-tui*
@@ -41,9 +41,9 @@ IN REXTTY-GUI                                               *mouse-gui*
   ctrl+click           open the link under the pointer (|links|); the pointer
                        becomes a hand while ctrl is held, and the link is
                        underlined (|link-preview|)
-  right-click          a menu: copy, paste, open the link, split the pane,
+  right-click          a menu: copy, paste, open the link, split the window,
                        close it                                 *mouse-menu*
-  drag the scrollbar   scroll; a pane's bar shows while it is scrolled back
+  drag the scrollbar   scroll; a window's bar shows while it is scrolled back
                        (|'scrollbar'|), and the pointer is a hand on it
   shift+drag           select even in a program that reads the mouse
                        (shift+right-click: its menu)

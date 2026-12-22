@@ -95,8 +95,12 @@ static void gui_pane_point(Pane *p, f64 x, f64 y, f64 *px, f64 *py, u16 *col, u1
     *px = x * gui.scale - (pad_left + p->x * m->cell_w);
     *py = y * gui.scale - (pad_top + p->y * m->cell_h);
     s32 c = (s32)floor(*px / m->cell_w), r = (s32)floor(*py / m->cell_h);
-    *col = (u16)CLAMP(c, 0, MAX(p->w - 1, 0));
-    *row = (u16)CLAMP(r, 0, MAX(p->h - 1, 0));
+    c = CLAMP(c, 0, MAX(p->w - 1, 0)), r = CLAMP(r, 0, MAX(p->h - 1, 0));
+    s32 view_x = c, view_y = r;
+    viewport_from_window(p, &view_x, &view_y);
+    *col = (u16)view_x, *row = (u16)view_y;
+    *px += (view_x - c) * m->cell_w;
+    *py += *py < 0 ? 0 : (view_y - r) * m->cell_h; // (above the window: libghostty scrolls)
 }
 
 static bool gui_selection_ref_at(Pane *p, u16 col, u16 row, GhosttyGridRef *ref)
@@ -109,10 +113,12 @@ static bool gui_selection_ref_at(Pane *p, u16 col, u16 row, GhosttyGridRef *ref)
 static void gui_selection_geometry(Pane *p, GhosttySelectionGestureEvent ev)
 {
     const Metrics *m = font_metrics();
-    GhosttySelectionGestureGeometry g = {.columns = (u32)MAX(p->w, 1),
+    s32 first, last;
+    viewport_visible(p, &first, &last);
+    GhosttySelectionGestureGeometry g = {.columns = (u32)MAX(p->view_row_count ? p->view_columns : p->w, 1),
                                          .cell_width = (u32)m->cell_w,
                                          .padding_left = 0,
-                                         .screen_height = (u32)MAX(p->h * m->cell_h, 1)};
+                                         .screen_height = (u32)MAX((last + 1) * m->cell_h, 1)};
     ghostty_selection_gesture_event_set(ev, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_GEOMETRY, &g);
 }
 

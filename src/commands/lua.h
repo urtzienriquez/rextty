@@ -20,7 +20,7 @@ typedef struct
     char session[96];
     char tab[96];
     char pane[96]; // a pane's id
-    char panetype[64];
+    char buffertype[64];
     char theme[128];
     char mode[16];
     char client[96]; // another client's id

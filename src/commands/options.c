@@ -52,10 +52,10 @@ static const Option options[] = {
     {"bar_right",             OPTION_FUNCTION, FIELD(bar_right_ref),            0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"tab_title",             OPTION_FUNCTION, FIELD(tab_title_ref),            0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"tab_base_index",        OPTION_INTEGER,  FIELD(tab_base_index),           0,    9,      NULL,                   false, OPTION_CHANGES_SCREEN},
-    {"pane_borders",          OPTION_WORDS,    FIELD(pane_borders),             0,    0,      "heavy thin",           false, OPTION_CHANGES_SCREEN},
-    {"pane_resize_step",      OPTION_INTEGER,  FIELD(pane_resize_step),         1,    1000,   NULL,                   false, OPTION_CHANGES_SCREEN},
-    {"pane_dim_unfocused",    OPTION_NUMBER,   FIELD(pane_dim_unfocused),       0,    1,      NULL,                   true,  OPTION_CHANGES_SCREEN},
-    {"pane_hidden",           OPTION_BOOL,     FIELD(pane_hidden),              0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
+    {"window_borders",          OPTION_WORDS,    FIELD(window_borders),             0,    0,      "heavy thin",           false, OPTION_CHANGES_SCREEN},
+    {"window_resize_step",      OPTION_INTEGER,  FIELD(window_resize_step),         1,    1000,   NULL,                   false, OPTION_CHANGES_SCREEN},
+    {"window_dim_unfocused",    OPTION_NUMBER,   FIELD(window_dim_unfocused),       0,    1,      NULL,                   true,  OPTION_CHANGES_SCREEN},
+    {"hidden",           OPTION_BOOL,     FIELD(hidden),              0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"minibuffer_lines",      OPTION_INTEGER,  FIELD(minibuffer_lines),         1,    50,     NULL,                   false, OPTION_CHANGES_SCREEN},
     {"clue_delay_ms",         OPTION_INTEGER,  FIELD(clue_delay_ms),            -1,   60000,  NULL,                   true,  OPTION_CHANGES_SCREEN},
     {"start_mode",            OPTION_WORDS,    FIELD(start_mode),               0,    0,      "normal terminal",      false, OPTION_CHANGES_SCREEN},
@@ -96,14 +96,14 @@ static void options_default(void)
     o->title = true;
     o->notify_desktop = true;
     o->remote_control = REMOTE_VIEW;
-    o->pane_hidden = true;
+    o->hidden = true;
     o->undo_seconds = 300;
     o->tab_base_index = 1;
-    o->pane_resize_step = 5;
+    o->window_resize_step = 5;
     o->confirm_kill = true;
-    o->pane_borders = BORDERS_THIN;
+    o->window_borders = BORDERS_THIN;
     o->minibuffer_lines = 10;
-    o->pane_dim_unfocused = 0.40;
+    o->window_dim_unfocused = 0.40;
     o->scroll_enters_normal = true;
     o->yank_enters_terminal = false;
     o->yank_highlight_ms = 150; // (Neovim's vim.hl.on_yank)

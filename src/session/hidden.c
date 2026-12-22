@@ -1,5 +1,5 @@
 // Hidden panes, Neovim's hidden buffers: closing a pane takes it out of its tab and leaves its program running (Rex
-// calls the block detached), until :panedelete or its own end. Rex's view doesn't have them: session.list_blocks does.
+// calls the block detached), until :bdelete or its own end. Rex's view doesn't have them: session.list_blocks does.
 // Their terminals stay up to date as another tab's do (view_relayout), so that showing one is as quick as a tab.
 //
 // A hidden pane goes in another's place in three steps (there is no swap with one in no tab): moved beside it, the
@@ -33,8 +33,8 @@ static bool hidden_from_block(const Json *block, HiddenPane *out)
     const char *block_id = json_get_str(block, "block_id", "");
     if (!strcmp(json_get_str(block, "placement", "placed"), "placed") || !*block_id ||
         strcmp(json_get_str(block, "creator_name", TERMINAL_CREATOR), TERMINAL_CREATOR) != 0 ||
-        !strcmp(block_id, app.own_block_id))
-    { // (rex cp has blocks in no tab too, which are no terminals)
+        !strcmp(block_id, app.own_block_id) || view_label_buffer(json_get_str(block, "label", "")))
+    { // (rex cp has blocks in no tab too, which are no terminals; and one that held a window's place is no buffer)
         return false;
     }
     *out = (HiddenPane){0};
@@ -144,7 +144,7 @@ static bool hidden_on_closed(const char *block_id)
     hidden_remove(block_id);
     AutocmdArgs args = {0};
     copy_text(args.pane, sizeof args.pane, block_id);
-    config_emit_later("pane_closed", &args);
+    config_emit_later("buffer_closed", &args);
     view_relayout(); // (its terminal goes)
     return true;
 }
@@ -488,17 +488,43 @@ static s32 hidden_count_visible(void)
     return count;
 }
 
-// a pane out of its tab; the help's and the tutor's end (they are opened again as easily, and would fill the lists)
+// A window closes. Its buffer stays in the others that show it, else it is hidden; the help's and the tutor's end (they
+// are opened again as easily, and would fill the lists)
 static void hidden_take_out(const char *block_id)
 {
+    if (view_leave(block_id))
+    {
+        return;
+    }
     const char *name = view_block_label(block_id);
-    if (!app.opt.pane_hidden || (name && help_block_is_unsaved(name)))
+    if (!app.opt.hidden || (name && help_block_is_unsaved(name)))
     {
         command_close_block(block_id);
         return;
     }
     hidden_add(block_id);
     session_call_ids("session.detach_block", "block_id", block_id, NULL, NULL);
+}
+
+// Every window of these layers but one (NULL: none stays): the second views first, so that a buffer whose other
+// windows all close here isn't put in one of them.
+static void hidden_take_out_layers(const Json *first, const Json *end, const char *stays)
+{
+    for (s32 pass = 0; pass < 2; pass++)
+    {
+        for (const Json *l = first; l && l != end; l = l->next)
+        {
+            const Json *blocks = json_get(l, "blocks");
+            for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+            {
+                const char *block_id = json_get_str(b, "block_id", "");
+                if (view_is_second(block_id) == (pass == 0) && (!stays || strcmp(block_id, stays) != 0))
+                {
+                    hidden_take_out(block_id);
+                }
+            }
+        }
+    }
 }
 
 // a hidden pane in the place of one in a tab, which is hidden, or ends
@@ -511,11 +537,11 @@ static void hidden_show_at(const char *hidden_id, const char *at_id, bool end)
     view_change_begin();
     hidden_move(&(HiddenMove){block_id, place, false, true, 0.5});
     hidden_remove(block_id);
+    end ? command_close_block(place) : hidden_take_out(place);
     Buffer b = {0};
     buffer_append_text(&b, "\"block_id\":");
     json_quote_str(&b, block_id);
     session_call("session.focus_block", (char *)b.p);
-    end ? command_close_block(place) : hidden_take_out(place);
     if (zoomed)
     { // (a zoom belongs to its pane in Rex: the place stays zoomed)
         buffer_append_text(&b, ",\"zoom\":true");
@@ -573,7 +599,14 @@ static void hidden_end_visible(const char *block_id)
 
 static void hidden_close_pane(const char *block_id)
 {
-    if (!app.opt.pane_hidden || hidden_count_visible() < 2)
+    view_change_begin();
+    bool stays = view_leave(block_id);
+    view_change_end();
+    if (stays)
+    {
+        return;
+    }
+    if (!app.opt.hidden || hidden_count_visible() < 2)
     {
         hidden_end_visible(block_id);
         return;
@@ -586,18 +619,13 @@ static void hidden_close_pane(const char *block_id)
 
 static void hidden_close_others(void)
 {
-    if (app.opt.pane_hidden && pane_count_in_tab() > 1)
+    if (app.opt.hidden && pane_count_in_tab() > 1)
     {
         hidden_note_tab(hidden_tab_of(app.focused));
     }
+    const Json *layers = json_get(view_tab_json(app.active_tab), "layers");
     view_change_begin();
-    for (s32 i = 0; i < app.pane_count; i++)
-    {
-        if (strcmp(app.panes[i]->block_id, app.focused) != 0 && !app.panes[i]->in_other_tab)
-        {
-            hidden_take_out(app.panes[i]->block_id);
-        }
-    }
+    hidden_take_out_layers(layers ? layers->child : NULL, NULL, app.focused);
     view_change_end();
 }
 
@@ -606,10 +634,7 @@ static void hidden_close_layer(const Json *layer)
     const Json *blocks = json_get(layer, "blocks");
     hidden_note_tab(blocks && blocks->child ? hidden_tab_of(json_get_str(blocks->child, "block_id", "")) : NULL);
     view_change_begin();
-    for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
-    {
-        hidden_take_out(json_get_str(b, "block_id", ""));
-    }
+    hidden_take_out_layers(layer, layer->next, NULL);
     view_change_end();
 }
 
@@ -631,7 +656,7 @@ static void hidden_close_tab(const char *window_id)
         pane_to_new_tab(hidden_recent(), "", hidden_on_last_tab);
         return;
     }
-    if (!app.opt.pane_hidden || app.tab_count < 2)
+    if ((!app.opt.hidden && !app.second_view_count) || app.tab_count < 2)
     {
         command_close_tab(window_id);
         return;
@@ -639,19 +664,12 @@ static void hidden_close_tab(const char *window_id)
     const Json *tab = view_tab_json(window_id), *layers = json_get(tab, "layers");
     hidden_note_tab(tab);
     view_change_begin();
-    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
-    {
-        const Json *blocks = json_get(l, "blocks");
-        for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
-        {
-            hidden_take_out(json_get_str(b, "block_id", ""));
-        }
-    }
+    hidden_take_out_layers(layers ? layers->child : NULL, NULL, NULL);
     view_change_end();
 }
 
 // ---------------------------------------------------------------------------
-// :panedelete, :panerestore, :panenext, :paneprevious
+// :bdelete, :sbuffer, :bnext, :bprevious
 
 typedef struct
 {
@@ -680,7 +698,7 @@ static void hidden_on_confirm_delete(void *context, s32 index, const char *text,
     const HiddenDelete *pane = context;
     if (text && (text[0] == 'y' || text[0] == 'Y') && hidden_delete_now(pane->session_id, pane->block_id))
     {
-        notify_failure("panedelete");
+        notify_failure("bdelete");
     }
 }
 
@@ -689,7 +707,7 @@ static s32 hidden_delete(const char *session_id, const char *block_id, bool ask)
     bool here = !strcmp(session_id, app.session_id);
     if (here && !hidden_has(block_id))
     {
-        hidden_end_visible(block_id); // (:undo brings it back)
+        hidden_end_visible(block_id); // (:undo brings it back; its other windows close: views_repair)
         return 0;
     }
     const Pane *p = pane_by_id(block_id);
@@ -706,8 +724,8 @@ static s32 hidden_delete(const char *session_id, const char *block_id, bool ask)
     return 0;
 }
 
-// :panedelete[!] [PANE], Neovim's :bdelete
-static s32 command_panedelete(Args *a)
+// :bdelete[!] [PANE], Neovim's :bdelete
+static s32 command_bdelete(Args *a)
 {
     PaneInfo info;
     if (target_pane(a->rest, &info))
@@ -717,8 +735,8 @@ static s32 command_panedelete(Args *a)
     return hidden_delete(info.session_id, info.block_id, !a->bang);
 }
 
-// :panerestore [DIR] [PANE], Neovim's :sbuffer: a hidden pane in a split (no name: the one focused last)
-static s32 command_panerestore(Args *a)
+// :sbuffer [DIR] [PANE], Neovim's :sbuffer: a hidden pane in a split (no name: the one focused last)
+static s32 command_sbuffer(Args *a)
 {
     const char *direction, *side;
     bool has_direction = command_arg(a, 1) && !command_split_side(command_arg(a, 1), &direction, &side);
@@ -732,7 +750,7 @@ static s32 command_panerestore(Args *a)
         const char *recent = hidden_recent();
         if (!recent)
         {
-            fail("no hidden pane");
+            fail("no hidden buffer");
             return -1;
         }
         hidden_show_beside(recent, direction, side);
@@ -743,58 +761,60 @@ static s32 command_panerestore(Args *a)
     {
         return -1;
     }
-    if (!info.hidden)
-    {
-        fail("%s is in a tab: :pane goes to it", target);
-        return -1;
-    }
     if (strcmp(info.session_id, app.session_id) != 0)
     {
         fail("%s is in session %s", target, info.session_name);
         return -1;
     }
-    hidden_show_beside(info.block_id, direction, side);
+    view_show_beside(info.block_id, direction, side);
     return 0;
 }
 
-// The hidden pane after the focused one (before it), in the order they were made, round the ends: the focused one is
-// hidden among them in turn, so going on shows each.
+// The buffer after the focused one (before it) by number, round the ends, as Neovim's :bnext; NULL: no other. The
+// help's and the tutor's are left out, as Neovim leaves out its help's.
 static const char *hidden_step(const char *from, s32 step)
 {
-    const char *next = NULL, *end = NULL;
-    for (s32 i = 0; i < app.hidden_count; i++)
-    { // (Rex's ids grow with time)
-        const char *id = app.hidden[i].block_id;
-        if (strcmp(id, from) * step > 0 && (!next || strcmp(id, next) * step < 0))
+    const Pane *here = pane_by_id(from), *next = NULL, *end = NULL;
+    s32 number = here ? here->number : 0;
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        const Pane *p = app.panes[i];
+        const char *name = view_block_label(p->block_id);
+        if (p == here || pane_is_second(p) || (name && help_block_is_unsaved(name)))
         {
-            next = id;
+            continue;
         }
-        if (!end || strcmp(id, end) * step < 0)
+        if ((p->number - number) * step > 0 && (!next || (p->number - next->number) * step < 0))
         {
-            end = id;
+            next = p;
+        }
+        if (!end || (p->number - end->number) * step < 0)
+        {
+            end = p;
         }
     }
-    return next ? next : end;
+    next = next ? next : end;
+    return next ? next->block_id : NULL;
 }
 
 static s32 hidden_go(s32 step)
 {
-    const char *next = hidden_step(app.focused, step);
+    const char *next = hidden_step(app.focused_buffer, step);
     if (!next)
     {
-        notify(false, "no hidden pane");
+        notify(false, "no other buffer");
         return 0;
     }
-    hidden_show(next);
+    view_show(next);
     return 0;
 }
 
-static s32 command_panenext(Args *a)
+static s32 command_bnext(Args *a)
 {
     return hidden_go(1);
 }
 
-static s32 command_paneprevious(Args *a)
+static s32 command_bprevious(Args *a)
 {
     return hidden_go(-1);
 }

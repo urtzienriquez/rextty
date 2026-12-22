@@ -48,7 +48,7 @@ static void clipboard_read_next(void)
 
 static void clipboard_on_written(const char *block_id, const Json *payload)
 {
-    if (strcmp(block_id, app.focused) != 0)
+    if (strcmp(block_id, app.focused_buffer) != 0)
     {
         LOG("clipboard: a copy from %s, not the focused pane, is not taken", block_id);
         return;

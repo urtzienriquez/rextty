@@ -42,11 +42,11 @@ static void normal_lookup_in(const char *pane, const Bind **exact, bool *longer)
     }
 }
 
-// the focused pane's own keys first (|paneplugin|), as Neovim's buffer-local ones: where they have the keys so far,
+// the focused pane's own keys first (|bufferplugin|), as Neovim's buffer-local ones: where they have the keys so far,
 // the others aren't looked at
 static void normal_lookup(const Bind **exact, bool *longer)
 {
-    normal_lookup_in(app.focused, exact, longer);
+    normal_lookup_in(app.focused_buffer, exact, longer);
     if (!*exact && !*longer)
     {
         normal_lookup_in("", exact, longer);
@@ -62,7 +62,7 @@ static bool normal_pane_key_starts(Key k)
     for (s32 i = 0; i < normal_bind_count && app.focused[0]; i++)
     {
         const Bind *b = &normal_binds[i];
-        if (strchr(b->modes, m) && !strcmp(b->pane, app.focused) && key_eq(b->keys[0], k))
+        if (strchr(b->modes, m) && !strcmp(b->pane, app.focused_buffer) && key_eq(b->keys[0], k))
         {
             return true;
         }
@@ -180,7 +180,7 @@ static void normal_each_binding(char mode, ClueFn fn, void *context)
         for (s32 i = normal_bind_count - 1; i >= 0; i--)
         {
             const Bind *b = &normal_binds[i];
-            if (strchr(b->modes, mode) && !strcmp(b->pane, pass ? "" : app.focused))
+            if (strchr(b->modes, mode) && !strcmp(b->pane, pass ? "" : app.focused_buffer))
             {
                 fn(context, b->keys, b->key_count, normal_bind_desc(b));
             }
@@ -188,14 +188,14 @@ static void normal_each_binding(char mode, ClueFn fn, void *context)
     }
 }
 
-// the focused pane's own keys (|paneplugin|), for :keys: keys as typed, what they do, their mode letters
+// the focused pane's own keys (|bufferplugin|), for :keys: keys as typed, what they do, their mode letters
 static void normal_each_pane_binding(void (*fn)(void *context, const char *keys, const char *what, const char *modes),
                                      void *context)
 {
     for (s32 i = 0; i < normal_bind_count && app.focused[0]; i++)
     {
         const Bind *b = &normal_binds[i];
-        if (strcmp(b->pane, app.focused))
+        if (strcmp(b->pane, app.focused_buffer))
         {
             continue;
         }
@@ -366,7 +366,7 @@ static void normal_follow_answer(f64 until)
 // Claude Code does when it draws itself again, and `clear`: the screen and the scrollback together), there are fewer
 // rows than before, and the text the cursor was on is gone or blank: it goes back on the program's cursor. So it does
 // when the program moves its cursor for a key it was just given (normal_follow_answer).
-static void normal_on_output(Pane *p, bool done)
+static void normal_on_output_here(Pane *p, bool done)
 {
     if (!normal_on_pane(p) || !normal_begin())
     {
@@ -446,6 +446,19 @@ static void normal_on_output(Pane *p, bool done)
         app.bar_dirty = true; // (the bar's line and count)
     }
     normal_hold.held = false;
+}
+
+static void normal_on_output(Pane *p, bool done)
+{
+    if (!done)
+    {
+        normal_place_before_output(p);
+    }
+    normal_on_output_here(p, done);
+    if (done)
+    {
+        normal_place_after_output(p);
+    }
 }
 
 static void normal_search_start(bool backward)

@@ -35,6 +35,7 @@ static void mouse_to_pane(Pane *p, const Mouse *m)
         return;
     }
     s32 x = MIN(MAX(m->x - p->x, 0), p->w - 1), y = MIN(MAX(m->y - p->y, 0), p->h - 1);
+    viewport_from_window(p, &x, &y);
     char buf[64];
     s32 n;
     if (pane_mode_on(p->term, GHOSTTY_MODE_MOUSE_FORMAT_SGR_PIXELS) && app.cell_w > 0)
@@ -287,7 +288,9 @@ static void mouse_handle(const Mouse *m)
         else if (p && m->release && app.click_plain && m->x == app.click_x && m->y == app.click_y &&
                  app.mode == MODE_TERMINAL && !strcmp(p->block_id, app.focused))
         {
-            mouse_click_moves_cursor(p, m->x - p->x, m->y - p->y);
+            s32 x = m->x - p->x, y = m->y - p->y;
+            viewport_from_window(p, &x, &y);
+            mouse_click_moves_cursor(p, x, y);
         }
         if (m->release)
         {

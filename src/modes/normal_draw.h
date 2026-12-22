@@ -8,6 +8,8 @@ static void normal_tick(f64 now, f64 *wake);
 static void normal_after_draw(Pane *p);
 // the cursor (app.cursor_x/y)
 static void normal_compose(void);
+// the row of NORMAL's cursor in the pane's terminal as it is scrolled; false if NORMAL isn't on it
+static bool normal_point_in_view(const Pane *p, s32 *x, s32 *y);
 // NORMAL's cursor: its pane (gen) and its cell in the pane's view; false if NORMAL is off or the cursor out of view
 static bool normal_cursor_in_view(u64 *gen, s32 *x, s32 *y);
 // NORMAL's (or VISUAL's) parts of the mode's status; false when not in NORMAL's text

@@ -12,6 +12,10 @@ static void shell_options(Buffer *b, bool comma);
 static void shell_block(Buffer *b, const char *cwd, const char *program);
 // a new tab, split or float (method) with a shell (or program), in the focused pane's directory; a new tab goes
 // before the tab before_tab (NULL: last)
-static void shell_new(const char *method, const char *extra, const char *program, const char *before_tab);
+// in_place_of (NULL: none): the window it was made beside, which leaves its place to it
+static void shell_new(const char *method, const char *extra, const char *program, const char *before_tab,
+                      const char *in_place_of);
+// session.new_window with these members, before a tab (NULL: last)
+static void shell_new_tab(const char *members, const char *before_tab);
 
 #endif

@@ -204,7 +204,8 @@ static void save_block(SaveContext *c, const char *sid, const Json *layer, const
     json_free(p);
 }
 
-// a part of a layout with nothing to save: the help's and the tutor's panes
+// a part of a layout with nothing to save: the help's and the tutor's panes, and second windows on a buffer (one is
+// saved for each)
 static bool save_layout_is_empty(const Json *layer, const Json *node, s32 depth)
 {
     const Json *sp = json_get(node, "split");
@@ -214,7 +215,8 @@ static bool save_layout_is_empty(const Json *layer, const Json *node, s32 depth)
                save_layout_is_empty(layer, json_get(sp, "after"), depth + 1);
     }
     const Json *block = save_view_block(layer, json_get_str(node, "block_id", ""));
-    return help_block_is_unsaved(json_get_str(block, "label", ""));
+    const char *label = json_get_str(block, "label", "");
+    return help_block_is_unsaved(label) || view_label_buffer(label);
 }
 
 static void save_layout(SaveContext *c, const char *sid, const Json *layer, const Json *node, const char *tmp,
@@ -257,7 +259,7 @@ static s32 save_hidden(SaveContext *c, const char *sid, const char *tmp, const c
     if (!list)
     {
         clear_error();
-        saved_add_warning(c, "couldn't list the %s panes: they aren't saved", "hidden");
+        saved_add_warning(c, "couldn't list the %s buffers: they aren't saved", "hidden");
         return 0;
     }
     s32 count = 0;
@@ -422,7 +424,7 @@ static s32 save_now_in(const char *name, char *msg, u64 msglen)
     {
         snprintf(hidden, sizeof hidden, " (%d hidden)", hidden_count);
     }
-    snprintf(msg, msglen, "saved %s: %d tab%s, %d pane%s%s%s%s%s%s", name, wi, wi == 1 ? "" : "s", c.pane_count,
+    snprintf(msg, msglen, "saved %s: %d tab%s, %d buffer%s%s%s%s%s%s", name, wi, wi == 1 ? "" : "s", c.pane_count,
              c.pane_count == 1 ? "" : "s", hidden, *c.programs ? " (" : "", c.programs, *c.programs ? ")" : "",
              *c.warn ? ". " : "");
     if (*c.warn)
@@ -446,7 +448,7 @@ static s32 save_now(const char *name, char *msg, u64 msglen)
     if (r == 0 && time_now_ms() >= until)
     {
         u64 l = strlen(msg);
-        snprintf(msg + l, msglen - l, " (out of time: some panes were saved without scrollback or Neovim's session)");
+        snprintf(msg + l, msglen - l, " (out of time: some buffers were saved without scrollback or Neovim's session)");
     }
     return r;
 }

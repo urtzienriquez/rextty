@@ -184,7 +184,7 @@ static bool nvim_focused_busy(void)
     {
         return false;
     }
-    Json *r = pane_block_method_sync(app.session_id, app.focused, "process", "{}", 1000);
+    Json *r = pane_block_method_sync(app.session_id, app.focused_buffer, "process", "{}", 1000);
     const Json *fg = json_get(r, "foreground");
     s32 pid = (s32)json_get_int(fg, "pid", -1, -1, INT32_MAX);
     bool is_nvim = !strncmp(json_get_str(fg, "name", ""), "nvim", 4);

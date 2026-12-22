@@ -112,14 +112,24 @@ static void mark_place_keep(MarkPlace *place, GhosttyTerminal term, Point at)
     mark_row_text(term, at.y, place->line, sizeof place->line);
 }
 
+// a row of the text in one window of a buffer, as another counts it (its history can be shorter)
+static s32 mark_row_in(const Pane *from, const Pane *to, s32 y)
+{
+    return from == to ? y : MAX(y - mark_rows(from->term) + mark_rows(to->term), 0);
+}
+
 static MarkPlace mark_place_make(const Pane *p, bool has_point, Point at)
 {
     MarkPlace place = {.has_point = has_point};
     copy_text(place.session_id, sizeof place.session_id, app.session_id);
-    copy_text(place.block_id, sizeof place.block_id, p->block_id);
+    copy_text(place.block_id, sizeof place.block_id, p->buffer_id);
     if (has_point && p->term)
     {
-        place.ref = mark_track(p->term, at);
+        const Pane *own = pane_by_id(p->buffer_id); // (the buffer's own window tracks it: it stays the longest)
+        if (own && own->term)
+        {
+            place.ref = mark_track(own->term, (Point){at.x, mark_row_in(p, own, at.y)});
+        }
         if (!place.ref)
         {
             mark_place_keep(&place, p->term, at);
@@ -228,8 +238,11 @@ static bool mark_place_point(MarkPlace *place, const Pane *p, bool found_only, P
     {
         return false;
     }
+    const Pane *own = mark_pane(place);
+    own = own && own->term ? own : p;
     if (mark_place_tracked(place, at))
     {
+        at->y = mark_row_in(own, p, at->y);
         return true;
     }
     mark_place_free(place); // (its text went: what it kept, if anything)
@@ -244,7 +257,7 @@ static bool mark_place_point(MarkPlace *place, const Pane *p, bool found_only, P
         found = guess;
     }
     *at = (Point){place->x, found};
-    place->ref = mark_track(p->term, *at);
+    place->ref = mark_track(own->term, (Point){at->x, mark_row_in(p, own, at->y)});
     return true;
 }
 
@@ -445,10 +458,10 @@ static s32 mark_set_at(u32 name, Pane *p, Point at)
     }
     if (!mark_is_local(name) && !mark_is_global(name))
     {
-        fail("mark: a letter (a-z: this pane's, A-Z: any pane's), not %c", name < 0x80 ? (char)name : '?');
+        fail("mark: a letter (a-z: this buffer's, A-Z: any buffer's), not %c", name < 0x80 ? (char)name : '?');
         return -1;
     }
-    Mark *mark = mark_find(name, p->block_id);
+    Mark *mark = mark_find(name, p->buffer_id);
     if (!mark)
     {
         mark = mark_push();
@@ -474,7 +487,7 @@ static s32 mark_set(u32 name)
     }
     if (name == '"')
     {
-        fail("mark: \" is set by leaving a pane");
+        fail("mark: \" is set by leaving a window");
         return -1;
     }
     return mark_set_at(name, p, at);
@@ -499,12 +512,12 @@ static MarkWhere mark_where(u32 name, Point *at)
     {
         return MARK_UNSET;
     }
-    MarkPlace *place = mark_place_of(name, p->block_id);
+    MarkPlace *place = mark_place_of(name, p->buffer_id);
     if (!place)
     {
         return MARK_UNSET;
     }
-    if (strcmp(place->block_id, p->block_id) || strcmp(place->session_id, app.session_id))
+    if (strcmp(place->block_id, p->buffer_id) || strcmp(place->session_id, app.session_id))
     {
         return MARK_ELSEWHERE;
     }
@@ -535,7 +548,7 @@ static void jump_tick(void)
     }
     MarkPlace *place = &mark_state.pending.place;
     Pane *p = pane_focused();
-    if (strcmp(app.session_id, place->session_id) || !p || strcmp(p->block_id, place->block_id) || !p->term)
+    if (strcmp(app.session_id, place->session_id) || !p || strcmp(p->buffer_id, place->block_id) || !p->term)
     {
         return;
     }
@@ -575,10 +588,10 @@ static void jump_tick(void)
 static s32 jump_go(const MarkPlace *place, bool first_char)
 {
     bool here = !strcmp(place->session_id, app.session_id);
-    Pane *p = here ? pane_by_id(place->block_id) : NULL;
+    Pane *p = here ? pane_by_id(view_window_of(place->block_id)) : NULL;
     if (here && !p)
     {
-        fail("that pane is closed");
+        fail("that buffer is gone");
         return -1;
     }
     jump_pending_end();
@@ -598,7 +611,7 @@ static s32 jump_go(const MarkPlace *place, bool first_char)
         }
     }
     mark_state.moving = true;
-    if (!here || strcmp(app.focused, place->block_id))
+    if (!here || strcmp(app.focused_buffer, place->block_id))
     {
         navigation_defer_switch(place->session_id, place->block_id);
     }
@@ -609,7 +622,7 @@ static s32 jump_go(const MarkPlace *place, bool first_char)
 static s32 mark_go(u32 name, bool first_char)
 {
     Pane *p = pane_focused();
-    MarkPlace *place = mark_place_of(name, p ? p->block_id : "");
+    MarkPlace *place = mark_place_of(name, p ? p->buffer_id : "");
     if (!place)
     {
         fail("mark not set: %c", name < 0x80 ? (char)name : '?');
@@ -876,7 +889,7 @@ static s32 command_marks(Args *a)
     Pane *p = pane_focused();
     ArenaTemp scratch = scratch_begin(NULL);
     MarkInfo *items;
-    s32 count = mark_list(scratch.arena, p ? p->block_id : "", &items);
+    s32 count = mark_list(scratch.arena, p ? p->buffer_id : "", &items);
     choice_begin();
     for (s32 i = 0; i < count; i++)
     {
@@ -898,7 +911,7 @@ static s32 command_marks(Args *a)
 static s32 mark_delete_named(const char *names)
 {
     Pane *p = pane_focused();
-    const char *block_id = p ? p->block_id : "";
+    const char *block_id = p ? p->buffer_id : "";
     for (const char *s = names; *s; s++)
     {
         if (*s == ' ')

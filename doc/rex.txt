@@ -21,14 +21,15 @@ Rex's words and rextty's, which are Neovim's:
 
   Rex          rextty      what it is
   session      session     a set of tabs, with a name (|sessions.txt|)
-  window       tab         a layout of panes; rextty never says "window"
-  block        pane        one terminal and its program
+  window       tab         a layout of windows
+  block        buffer      one terminal and its program; rextty's window is the
+                           place that shows it (|window|)
   layer        float       a tab has one tiled layer and floating layers
                            over it (|float|)
   client       client      something attached: rextty is one
 
 Every client sees the same sessions. Two clients on one session show the same
-panes; the one you used last sets the panes' sizes (|pane-size|).
+windows; the one you used last sets the windows' sizes (|window-size|).
 
 ==============================================================================
 ACTIONS                                                          *rex-actions*

@@ -5,7 +5,7 @@
 // the tiled pane that the focus goes to from p that way (0 left, 1 down, 2 up, 3 right), as Rex's focus_direction
 // chooses: of several beside it, the one focused last. NULL: none, or only Rex knows.
 static Pane *pane_to_focus(Pane *p, s32 dir);
-static s32 command_paneswap(Args *a);
+static s32 command_windowswap(Args *a);
 static void choice_free(void);
 static void choice_begin(void);
 static void choice_add(const char *id, const char *line);
@@ -14,14 +14,14 @@ static s32 choice_open(const char *prompt, PickDone done, const char *refresh);
 // a pane, hidden or in a tab, into a new tab before before_tab ("": last); then: called once it is there
 typedef void (*PaneInNewTab)(const char *window_id, const char *block_id);
 static void pane_to_new_tab(const char *block_id, const char *before_tab, PaneInNewTab then);
-static s32 command_panetotab(Args *a);
+static s32 command_windowtotab(Args *a);
 static s32 command_tabmove(Args *a);
 static s32 command_tabs(Args *a);
 static s32 command_tabtosession(Args *a);
-static s32 command_panetosession(Args *a);
+static s32 command_buffertosession(Args *a);
 // a float's place and size, as fractions of the tab's: x, y, w, h (saved ones have the same)
 static void float_bounds(const Json *layer, f64 bounds[4]);
-static s32 command_panefloat(Args *a);
+static s32 command_windowfloat(Args *a);
 static s32 command_floatnew(Args *a);
 static s32 command_floatmove(Args *a);
 static s32 command_floatresize(Args *a);
@@ -33,16 +33,16 @@ static s32 command_floatminimize(Args *a);
 // the tab's floats, to bring one back (enter) or minimize it (ctrl-x)
 static s32 command_floats(Args *a);
 // every pane of every session, to go to one
-static s32 command_panes(Args *a);
-static s32 command_pane(Args *a);
+static s32 command_buffers(Args *a);
+static s32 command_buffer(Args *a);
 // name the focused pane
-static s32 command_panerename(Args *a);
+static s32 command_bufferrename(Args *a);
 // the ports the tab's programs listen on, to open one in the browser
 static s32 command_ports(Args *a);
 // Rex's clear and reset of the focused pane's terminal (or of the pane a target names)
-static s32 command_paneclear(Args *a);
-static s32 command_panereset(Args *a);
-static s32 command_panebalance(Args *a);
-static s32 command_panescroll(Args *a);
+static s32 command_bufferclear(Args *a);
+static s32 command_bufferreset(Args *a);
+static s32 command_windowbalance(Args *a);
+static s32 command_windowscroll(Args *a);
 
 #endif

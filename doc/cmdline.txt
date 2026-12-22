@@ -43,7 +43,7 @@ still match; a space, or moving to another word, closes them.
                      sessions, tab numbers, actions (after `:action`),
                      themes, help topics.
   after `:lua`       Lua's own names, from the running Lua:
-                     `:lua rextty.pane.` <Tab> lists what `rextty.pane`
+                     `:lua rextty.buffer.` <Tab> lists what `rextty.buffer`
                      holds, `rextty.opt.` the options.
 
 ==============================================================================

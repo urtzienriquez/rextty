@@ -32,10 +32,10 @@ Why does a bash prompt pile up when I resize?                 *faq-prompt*
         (|shell-integration|): rextty's bash has them; add them to another
         bash's `~/.bashrc`.
 
-Where did my pane go?                                            *faq-lost*
-        Closed: it is hidden, still running (|hidden-panes|): `:undo`
+Where did my shell go?                                             *faq-lost*
+        Its window closed: it is hidden, still running (|hidden-buffers|): `:undo`
         (<leader>u) puts it back, `:ls` lists it. In another tab or session:
-        `:ls` finds every pane. Minimized:
+        `:ls` finds every buffer. Minimized:
         `:floats`.
 
 How do I use another Rex server?                               *faq-server*
@@ -71,6 +71,6 @@ REPORTING A PROBLEM                                              *reporting*
 
 Say what you did, what you expected and what happened, with:
   - rextty's version (`:lua print(rextty.version)`) and `rex version`;
-  - the terminal you use (or the window) and your desktop;
+  - the terminal you use (or the app window) and your desktop;
   - whether `rextty --clean` does the same;
   - the log (|rextty-log|) of a run that shows it.

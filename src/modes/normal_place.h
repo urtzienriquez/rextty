@@ -1,0 +1,21 @@
+// What the rest of rextty uses from normal_place.c (the file says what it does).
+#ifndef REXTTY_MODES_NORMAL_PLACE_H
+#define REXTTY_MODES_NORMAL_PLACE_H
+
+// let go of a window's place (its terminal goes, or it is typed in)
+static void normal_place_drop(Pane *p);
+// NORMAL mode leaves its window, and comes back to it (normal_begin first)
+static void normal_place_keep(void);
+static bool normal_place_restore(void);
+// where a window's kept cursor is in its view (false: none there)
+static bool normal_place_in_view(const Pane *p, s32 *x, s32 *y);
+// around a resize of its terminal, around its output, and before a frame: the cursor goes back on its text
+static void normal_place_resize_begin(Pane *p);
+static void normal_place_resize_end(Pane *p);
+static void normal_place_before_output(Pane *p);
+static void normal_place_after_output(Pane *p);
+static void normal_place_before_frame(void);
+// a second window on a buffer starts where another is
+static void normal_place_copy(Pane *to, const Pane *from);
+
+#endif

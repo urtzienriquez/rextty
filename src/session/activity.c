@@ -371,7 +371,7 @@ static void activity_on_progress(Activity *a, const Json *payload)
 static void activity_command_finished(const Pane *p, f64 took_ms, bool has_exit_code, s32 exit_code)
 {
     s32 seconds = app.opt.notify_command_seconds;
-    bool in_sight = !p->in_other_tab && !strcmp(p->block_id, app.focused) && frontend_has_focus();
+    bool in_sight = !strcmp(p->block_id, app.focused_buffer) && frontend_has_focus();
     if (!seconds || took_ms < seconds * 1000.0 || in_sight || activity_is_muted(p->block_id))
     {
         return;
@@ -590,6 +590,10 @@ static void activity_state_moved(Activity *a, s32 before, bool tell)
 
 static void activity_event(const char *session_id, const char *block_id, const char *name, const Json *pl)
 {
+    if (view_is_second(block_id))
+    {
+        return; // (it only holds a window's place)
+    }
     Activity *a = activity_find(block_id, true);
     if (session_id && *session_id)
     {
@@ -645,7 +649,7 @@ static void activity_event(const char *session_id, const char *block_id, const c
         a->exited = true;
         a->exit_code = (s32)json_get_int(pl, "exit_code", 0, INT32_MIN, INT32_MAX);
         args.exit_code = a->exit_code, args.has_exit_code = true;
-        config_emit_later("pane_exited", &args);
+        config_emit_later("buffer_exited", &args);
         return;
     }
     if (!strcmp(name, "bell"))
@@ -827,7 +831,7 @@ static s32 activity_shown_state(const Activity *a)
 // put it (scrolled back, reading, searching), so an agent that ends there is not seen, even in the focused pane.
 static bool activity_is_seen(const char *block_id)
 {
-    return app.mode == MODE_TERMINAL && !strcmp(block_id, app.focused);
+    return app.mode == MODE_TERMINAL && !strcmp(block_id, app.focused_buffer);
 }
 
 static bool activity_needs_you(s32 state)
@@ -1015,7 +1019,7 @@ static s32 activity_step(s32 step)
     s32 here = -1;
     for (s32 i = 0; i < count && here < 0; i++)
     {
-        here = !strcmp(stops[i].activity->block_id, app.focused) ? i : -1;
+        here = !strcmp(stops[i].activity->block_id, app.focused_buffer) ? i : -1;
     }
     s32 next = here < 0 ? (step > 0 ? 0 : count - 1) : ((here + step) % count + count) % count;
     char session_id[96], block_id[96]; // (copies: the scratch goes before the switch)

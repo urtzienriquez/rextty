@@ -88,11 +88,12 @@ static Cursor gui_find_cursor(void)
     {
         x--;
     }
-    if (x >= p->w || y >= p->h)
+    c.x = x, c.y = y;
+    if (!viewport_to_window(p, &c.x, &c.y))
     {
         return c;
     }
-    c.x = p->x + x, c.y = p->y + y;
+    c.x += p->x, c.y += p->y;
     if (c.x >= app.scr.cols || c.y >= app.scr.rows || screen_covers(&app.scr, c.x, c.y))
     {
         return c;

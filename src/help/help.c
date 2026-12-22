@@ -545,12 +545,19 @@ static bool help_block_is_unsaved(const char *label)
 
 static bool help_reader_is(const HelpReader *reader, const Pane *p)
 {
-    return p && reader->block_id[0] && !strcmp(p->block_id, reader->block_id);
+    return p && reader->block_id[0] && !strcmp(p->buffer_id, reader->block_id);
 }
 
 static bool help_pane_is(const Pane *p)
 {
     return help_reader_is(&help_state.reader, p);
+}
+
+// the window its text is read in: the focused one if it shows it, else the block's own (NULL: none)
+static Pane *help_reader_window(const HelpReader *reader)
+{
+    Pane *focused = pane_focused();
+    return help_reader_is(reader, focused) ? focused : pane_by_id(reader->block_id);
 }
 
 // The reader shows a file again, from its top, marked with a new generation.
@@ -617,7 +624,7 @@ static void help_reader_replace(HelpReader *reader, Pane *p, const char *label, 
 // (reader->opening). NULL if there's none.
 static Pane *help_reader_pane(HelpReader *reader, const char *label, const char *path)
 {
-    Pane *p = pane_by_id(reader->block_id);
+    Pane *p = help_reader_window(reader);
     if (p || reader->opening)
     {
         return p;
@@ -657,7 +664,7 @@ static Pane *help_reader_pane(HelpReader *reader, const char *label, const char 
 // Shows what is pending (a tag, else a row) once the pane holds all of its text: the reader's mark is there.
 static void help_reader_try_jump(HelpReader *reader)
 {
-    Pane *p = pane_by_id(reader->block_id);
+    Pane *p = help_reader_window(reader);
     if ((!reader->pending[0] && !reader->place_pending) || !p || !p->term)
     {
         return;

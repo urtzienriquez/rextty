@@ -16,7 +16,7 @@ static bool app_theme_known(void)
 
 static void app_theme_pane(const Pane *p)
 {
-    if (!app_shown_theme.on || !p || !p->block_id[0])
+    if (!app_shown_theme.on || !p || !p->block_id[0] || pane_is_second(p)) // (the block's own window tells it)
     {
         return;
     }

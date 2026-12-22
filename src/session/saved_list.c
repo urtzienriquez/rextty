@@ -77,7 +77,7 @@ static s32 saved_list(Arena *arena, SavedInfo **out)
         {
             strftime(when, sizeof when, "%Y-%m-%d %H:%M", &tm);
         }
-        snprintf(save->desc, sizeof save->desc, "%s  %d tab%s, %d pane%s%s%s", when, saved_tabs,
+        snprintf(save->desc, sizeof save->desc, "%s  %d tab%s, %d buffer%s%s%s", when, saved_tabs,
                  saved_tabs == 1 ? "" : "s", panes, panes == 1 ? "" : "s", *progs ? "  " : "", progs);
         json_free(saved);
     }

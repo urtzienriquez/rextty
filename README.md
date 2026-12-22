@@ -2,12 +2,12 @@
 
 A client for the [Rex](https://www.superlogical.com/rex) server. `rextty` opens a window of its
 own; `rextty --tui` runs inside your terminal instead and looks like a plain terminal: no bar
-and no frames, so every cell belongs to your panes. Where there is no display (over ssh), it
+and no frames, so every cell belongs to your windows. Where there is no display (over ssh), it
 always runs in the terminal.
 
 Your shells live in the Rex server, so they keep running when you close the terminal. Rex
 saves your sessions and brings them back after a restart, including the programs Rex knows
-how to resume. rextty draws panes with Ghostty's own terminal engine (libghostty-vt). In a
+how to resume. rextty draws them with Ghostty's own terminal engine (libghostty-vt). In a
 terminal, it writes only the cells that changed, and the focused program talks to your terminal
 directly (kitty keyboard protocol, bracketed paste, mouse), so it feels like plain Ghostty.
 
@@ -17,7 +17,7 @@ rextty also uses what Rex offers beyond tmux:
 
 - closes you can undo
 - going back and forward through where you've been, across sessions
-- floating panes
+- floating windows
 - program status (OSC 7501) and notifications from every session, with why an agent waits
   (permission, a question, a sign-in)
 - Program Resume
@@ -69,20 +69,20 @@ it leaves.
 ## Help and the tutor
 
 rextty has help as Neovim's: short pages with tags and links, for everything (Rex, the modes,
-every command, option, key and Lua function). `:help` opens it in a floating pane, read in
+every command, option, key and Lua function). `:help` opens it in a floating window, read in
 NORMAL mode: enter (or ctrl+]) follows a link, ctrl+o goes back, `q` closes it. `:help TOPIC`
 goes to a topic (`:help :tabnew`, `:help 'leader'`, `:help rextty.keymap.set()`, `:help gx`), with
-tab to complete; `K` on a word in any pane looks it up, and `g?` opens the contents.
+tab to complete; `K` on a word in any window looks it up, and `g?` opens the contents.
 `rextty help TOPIC` reads the same pages from a shell. The pages are in [doc/](doc/).
 
-`:tutor` teaches rextty by doing, as Neovim's `:Tutor`: nine short lessons (modes, reading, panes,
+`:tutor` teaches rextty by doing, as Neovim's `:Tutor`: nine short lessons (modes, reading, windows,
 floats, tabs, the command line, sessions, help, your config) in a session of their own, beside a
 shell to practise in. Each exercise shows ✗ until rextty sees it done, then ✓.
 
-## The window
+## The app window
 
 `rextty` opens a window of its own, so no terminal runs underneath. It is the same client as
-`rextty --tui` (sessions, tabs, splits, floats, undo, the keymap, `init.lua`), drawn by the window
+`rextty --tui` (sessions, tabs, splits, floats, undo, the keymap, `init.lua`), drawn by the app window
 itself. Tabs sit in a slim bar at the top, borders are thin lines, and the colours are
 `rextty.opt.theme`'s ([Themes](#themes)). It reads no other program's configuration.
 
@@ -98,7 +98,7 @@ the text's colour), or where the program asks with a variation selector (`⚠️
 
 - **Keys:** libghostty-vt's encoder, so the kitty keyboard protocol, modifyOtherKeys and
   input methods (dead keys, compose) work as in Ghostty.
-- **Mouse:** click a tab to switch to it, click a pane to focus it, drag a border to resize.
+- **Mouse:** click a tab to switch to it, click a window to focus it, drag a border to resize.
   Drag to select, double-click for a word, triple-click for a line (ctrl+triple
   for a command's output), alt+drag for a block. Selecting copies to the primary selection;
   middle-click pastes it. Programs that read the mouse get it; hold shift to select anyway.
@@ -107,7 +107,7 @@ the text's colour), or where the program asks with a variation selector (`⚠️
   program's link goes shows in a box at it (`K` on a link in NORMAL mode shows it too). Click in the line at a shell's prompt to move the cursor there.
 - **Clipboard:** ctrl+shift+c copies, ctrl+shift+v pastes (bracketed when the program asks).
 - **Scrolling:** the wheel scrolls back through history; typing returns to the bottom. A
-  scrollbar shows while a pane is scrolled back.
+  scrollbar shows while a window is scrolled back.
 
 Set `REXTTY_STATS=1` with `REXTTY_LOG` to log how long frames take.
 
@@ -130,7 +130,7 @@ corner (red for errors), and go away on their own: after 3 seconds, 6 for an err
   too. After a command,
   tab completes its argument: directions, session names,
   saved sessions, tab numbers. After `:lua`, it completes Lua's own names from
-  the running Lua: `:lua rextty.pane.` tab lists what `rextty.pane` holds, `rextty.opt.` the
+  the running Lua: `:lua rextty.buffer.` tab lists what `rextty.buffer` holds, `rextty.opt.` the
   options.
   Up/down (and ctrl-p/ctrl-n while no choices are shown) go through earlier commands; with something typed, only those that start with it
   (`:lua` then up: your earlier `:lua` lines). The history is kept between runs, in
@@ -141,19 +141,19 @@ corner (red for errors), and go away on their own: after 3 seconds, 6 for an err
 ## Images and resizing
 
 Programs can show images with the Kitty graphics protocol: Neovim's built-in
-`vim.ui.img`, `kitten icat`, `chafa -f kitty`, image previews. The window draws them
+`vim.ui.img`, `kitten icat`, `chafa -f kitty`, image previews. The app window draws them
 itself. In a terminal, rextty sends them on to the terminal it runs in, so that one
-needs the protocol too (Ghostty and kitty have it). Either way they're cut to their pane
-and stay out of the minibuffer. A pane keeps up to 320 MB of images (their pixels,
+needs the protocol too (Ghostty and kitty have it). Either way they're cut to their window
+and stay out of the minibuffer. A buffer keeps up to 320 MB of images (their pixels,
 uncompressed), as Ghostty does; past that the oldest go.
 
-A pane can be squeezed down to one column, but its terminal never gets narrower
-than 12 columns (the pane shows the left part), as with a narrow Ghostty window.
+A window can be squeezed down to one column, but its terminal never gets narrower
+than 12 columns (the window shows the left part), as with a narrow Ghostty window.
 While a border moves, the programs get each new size at once, so text reflows as you
 drag. When two rextty windows show the same session, the one you used last sets the
-panes' sizes.
+windows' sizes.
 
-Bash doesn't mark its prompt, so resizing a pane makes it redraw the prompt over
+Bash doesn't mark its prompt, so resizing a window makes it redraw the prompt over
 the wrong lines. As Ghostty does, rextty starts bash (4.4 or later) with a shell integration of
 its own: it marks the prompt and each command's output (OSC 133), and says the directory (OSC 7).
 Your startup files still run, through `~/.local/share/rextty/bash-startup.bash`, and `~/.bashrc`
@@ -165,7 +165,7 @@ below that, bash miscounts its own lines.
 A bash that rextty doesn't start (one you run from zsh, or on another machine over ssh) has
 no marks, and a quick drag piles up copies of its prompt. To give it the marks, add this at the
 end of its `~/.bashrc` (rextty writes the file when it starts; `REX_BLOCK` is set only in
-Rex's panes):
+Rex's terminals):
 
 ```bash
 if [ -n "$REX_BLOCK" ] && [ -r "${XDG_DATA_HOME:-$HOME/.local/share}/rextty/bash-integration.bash" ]; then
@@ -185,7 +185,7 @@ it isn't part of it), for NORMAL mode's editing of the command.
 
 rextty is modal, like Neovim, and starts in NORMAL mode:
 
-- **NORMAL**: keys move through the focused pane's text and run rextty's keys. Space is
+- **NORMAL**: keys move through the focused buffer's text and run rextty's keys. Space is
   the leader. Nothing you type reaches the program. `NORMAL` and your position show in
   the bar (or in the bottom-right corner with no bar).
 - **TERMINAL**: `i` (or `a`, `I`, `A`). Every key goes to the program (your shell,
@@ -209,8 +209,8 @@ Ghostty, to tell it from `esc`.
 The bar reads `MODE session  1 tab  2 tab …` from the left, and at the right the keys of a
 sequence you're typing (`space`, `2y`) and, in NORMAL mode, your line (`12/340`). The mode is a
 pill in its colour and the tab you're on another; a tab's marks follow its name: `󰊓` a zoomed
-pane, `󰈉 2` minimized floating panes, `󰂛` muted, `●` something needs you. The pills' round ends
-and the marks are Nerd Font symbols: Ghostty has them built in, and the window's default font
+window, `󰈉 2` minimized floating windows, `󰂛` muted, `●` something needs you. The pills' round ends
+and the marks are Nerd Font symbols: Ghostty has them built in, and the app window's default font
 (JetBrainsMono Nerd Font) has them; another font may show boxes. With no bar, the bottom-right
 corner shows the same marks for the tab you're on. The mode's name has a fixed width, so the
 tabs don't move when the mode changes. The whole bar, tabs
@@ -220,7 +220,7 @@ kept readable on it. NORMAL mode keeps the plain bar, with the mode a quiet grey
 tab you're on a little lifted from it. `rextty.opt.bar_right` adds text of your own at the right end. The colours are `mode_text` (the name) and `mode_terminal`,
 `mode_visual` (the tints), set with `rextty.color.set` (see [Themes](#themes)).
 
-In NORMAL mode the block cursor starts on the program's cursor, and the pane holds still:
+In NORMAL mode the block cursor starts on the program's cursor, and the window holds still:
 output that keeps coming (Claude writing an answer, a build) doesn't scroll the text or the
 cursor away while you read or select. TERMINAL mode shows what came meanwhile. Scrolling
 back with the wheel in TERMINAL mode goes to NORMAL mode, and back to TERMINAL at the bottom
@@ -244,8 +244,8 @@ and what they do, like mini.clue. `+name` marks a group of more keys.
 | `[[ ]]` | the shell prompt before or after (needs shell integration, OSC 133) |
 | `/ ?`, `n N`, `* #` | search forward or back (incremental, every match highlighted) |
 | `zz zt zb` | the cursor's line in the middle, top or bottom |
-| `m{a-z}`, `m{A-Z}`, `'{mark}` `` `{mark} `` | set a mark of the pane, or a global one (any pane, any session, kept for the next start); go to its line or its place (`''` back where the last jump came from; `:marks`, `:markdelete`) |
-| `ctrl+o`, `ctrl+i` (`tab`) | back and forward along the jump list (`gg G`, searches, marks, and going to another pane, tab or session, as Neovim's); `:jumps` |
+| `m{a-z}`, `m{A-Z}`, `'{mark}` `` `{mark} `` | set a mark of the buffer, or a global one (any buffer, any session, kept for the next start); go to its line or its place (`''` back where the last jump came from; `:marks`, `:markdelete`) |
+| `ctrl+o`, `ctrl+i` (`tab`) | back and forward along the jump list (`gg G`, searches, marks, and going to another window, tab or session, as Neovim's); `:jumps` |
 | `v V ctrl+v`, `o` | select characters, lines or a block; jump to the other end |
 | `iw aw iW aW ip ap i" a" i' i( a( i[ i{ i< …` | text objects, after `v` or `y` |
 | `y` | yank the selection, or `y` + a motion or object (`yw`, `y$`, `yi(`, `2yy`) |
@@ -257,56 +257,69 @@ and what they do, like mini.clue. `+name` marks a group of more keys.
 | `K`, `gx` | the help for the word under the cursor; open the link under it |
 | `gt gT`, `ctrl+pagedown ctrl+pageup` | next and previous tab (round from the last to the first); `3gt` tab 3, `2gT` two back |
 | `g tab` | the tab you were on before |
-| `+ - =` | zoom in, out, back to 100% (the window: its font, a point at a time; in a terminal the zoom is the terminal's own) |
+| `+ - =` | zoom in, out, back to 100% (the app window: its font, a point at a time; in a terminal the zoom is the terminal's own) |
 | `ZD` | detach: leave, the session keeps running |
 | `ZZ` | close the session and its programs (asks first) |
 | `ZQ` | close every session and stop the Rex server: the next `rextty` starts clean (asks first; `rex server stop` keeps the sessions) |
-| `ctrl+w h/j/k/l`, arrows, `w p` | focus a pane; the next, the previous |
-| `ctrl+w H/J/K/L` | move the pane (swap with the neighbour) |
-| `ctrl+w v / s` | split right / down |
-| `ctrl+w t / b` | the first pane (top left) / the last |
-| `ctrl+w T` | move the pane to a new tab |
+| `ctrl+w h/j/k/l`, arrows, `w p` | focus a window; the next, the previous |
+| `ctrl+w H/J/K/L` | move the window (swap with the neighbour) |
+| `ctrl+w v / s` | split, on the same buffer: right / below |
+| `ctrl+w n` | a new window on the right with a new shell (below: `rextty.keymap.set("n", "<C-w>n", ":new")`) |
+| `ctrl+w t / b` | the first window (top left) / the last |
+| `ctrl+w T` | move the window to a new tab |
 | `ctrl+w gt / gT / g tab` | as `gt`, `gT`, `g tab` |
-| `ctrl+w q / o` | close the pane / the others (hidden, still running) |
-| `ctrl+w z / =` | zoom the pane (again: back) / balance the panes |
+| `ctrl+w q / o` | close the window / the others (their buffers keep running) |
+| `ctrl+w z / =` | zoom the window (again: back) / balance the windows |
 
 As in Neovim, the `ctrl+w` keys also work with ctrl held on the second key
 (`ctrl+w ctrl+v`).
 
-A zoomed pane shows `[Z]` on its tab, or `ZOOM` in the bottom-right corner
-with no bar. A tab has two zooms, as in Rex: a tiled pane zooms behind the floating
-panes, and a floating pane zooms in front of everything.
+A zoomed window shows `[Z]` on its tab, or `ZOOM` in the bottom-right corner
+with no bar. A tab has two zooms, as in Rex: a tiled window zooms behind the floating
+windows, and a floating window zooms in front of everything.
 
-A closed pane is hidden, not ended, as Neovim hides a buffer when its window closes: its program
-keeps running, and the bar says how many are hidden (with the mark of an agent there that needs
-you). `:ls` lists them, `:b NAME` shows one in this pane's place (which is hidden in turn), `:b #`
-the one before, `:bn` and `:bp` the next and previous, `:sb NAME` shows one in a split, and
-`:bd [NAME]` ends one. Their full names are `:panes`, `:pane`, `:panenext`, `:paneprevious`,
-`:panerestore` and `:panedelete`. `:tabclose`, `:tabonly` and `:floatclose` hide their panes too;
-`:undo` puts back what was hidden last, a tab with its layout. The session's last visible pane ends
-when closed, and a hidden one takes its place. `rextty.opt.pane_hidden = false`: closing ends panes.
+Windows and buffers are Neovim's. A buffer is a running shell or program; a window is a place that
+shows one. `ctrl+w v` and `ctrl+w s` split the window on the same buffer, and no new shell starts.
+Closing a window keeps its buffer running, hidden if no other window shows it; the bar says how many
+are (with the mark of an agent there that needs you). `rextty.opt.hidden = false` ends it instead.
 
-Only a floating pane can be minimized (`:floatminimize`; Rex's `pane.minimize_floating`).
+| | |
+|---|---|
+| `:ls` (`<leader>fb`) | the buffers: enter shows one here, ctrl-v and ctrl-s in a split, ctrl-t in a new tab; ctrl-g goes to its window, ctrl-x ends it |
+| `:b NAME`, `:b 3`, `:b #` | show a buffer in this window (`#`: the one before) |
+| `:bn`, `:bp` | the next, the previous |
+| `:sb NAME` | show one in a split |
+| `:te [PROGRAM]` | a new shell in this window; the buffer it showed goes to the back |
+| `ctrl+w n` (`:vnew`; `:new` below) | a split and a new shell in one step |
+| `:bd [NAME]` | end a buffer, and close its windows |
+| `:undo` | put back what was hidden last, a tab with its layout |
+
+A program has one size: a buffer in two windows has the larger one's, and the smaller window wraps its lines
+at its own width, as Neovim does with a file (a full-screen program is cut around the cursor instead). Each window scrolls, searches and selects by itself. The session's last window
+ends its buffer when closed, and a hidden one takes its place. Rex's other clients show a second window
+as an empty terminal named `rextty-view`.
+
+Only a floating window can be minimized (`:floatminimize`; Rex's `pane.minimize_floating`).
 Its program keeps running, and the tab shows `[min N]` (with no bar, the corner says
 `N minimized`). `:floatminimize` with no float focused brings them all back,
 `:floatminimize all` minimizes every float of the tab (`pane.minimize_all_floating`), and
 `:floats` lists them: enter brings one back and focuses it, ctrl-x minimizes it. A tab
-keeps one pane visible, so its last visible panes can't be minimized. `:floatmove DIR` and
+keeps one window visible, so its last visible windows can't be minimized. `:floatmove DIR` and
 `:floatresize DIR` move a float and its right or bottom edge, `:floatraise` and `:floatlower`
 put it in front of the others or behind them, and `:floatclose` closes it.
 
-`ctrl+\ ctrl+v` sends the next key to the pane as it is (`:panesend` with no text), as Vim's
+`ctrl+\ ctrl+v` sends the next key to the program as it is (`:buffersend` with no text), as Vim's
 `ctrl+v`: a rextty inside this one gets `ctrl+\` (then `ctrl+n`: its NORMAL mode).
 
 `zz`, `zt` and `zb` scroll within the scrollback; a terminal can't scroll past its last
 line, so near the bottom they move the view only as far as the text goes.
 
-A yank goes to the clipboard. In the window it also goes to the primary selection; in a
+A yank goes to the clipboard. In the app window it also goes to the primary selection; in a
 terminal it uses OSC 52, so Ghostty puts it on the clipboard.
 
 ## Keys
 
-In NORMAL mode the leader is space. It holds what Neovim has no key for; panes, splits and
+In NORMAL mode the leader is space. It holds what Neovim has no key for; windows, splits and
 tabs use Neovim's keys (above). Keys are written in Rex's spelling: `shift+5` is `%`.
 
 | after the leader | command | |
@@ -314,13 +327,14 @@ tabs use Neovim's keys (above). Keys are written in Rex's spelling: `shift+5` is
 | `space` | `:commands` | every command, with its keys: yours too |
 | `?` | `:help` | the help |
 | `1`–`9` | `:tabnext N` | |
-| `u` | `:undo` | bring back the last closed pane, tab or session, programs and all |
+| `u` | `:undo` | bring back the last closed window, tab or session, programs and all |
 | `<` / `>` | `:historyback` / `:historyforward` | where you were, even in another session |
 | `r` | `:reload` | rextty's and Rex's config |
 | **`f`** | **find** | |
 | `ff` | `:sessions` | enter switches (or creates), ctrl-x closes, ctrl-r renames |
+| `fb` | `:buffers` | the session's buffers: enter shows one here |
 | `fk` | `:keys` | the keys in force and the file that set each one |
-| `fa` | `:activity` | panes that need you, are working, or finished |
+| `fa` | `:activity` | buffers that need you, are working, or finished |
 | `fr` | `:resumes` | what Program Resume will bring back after a restart |
 | **`s`** | **session** | |
 | `sn` / `sr` | `:sessionnew` / `:sessionrename` | |
@@ -330,17 +344,20 @@ tabs use Neovim's keys (above). Keys are written in Rex's spelling: `shift+5` is
 | `tn` | `:tabnew` | a new tab, after this one |
 | `tr` | `:tabrename` | |
 | `ts` | `:tabtosession` | move the tab to another session |
-| `ps` | `:panetosession` | move the pane to another session |
-| **`p`** | **pane** | |
-| `pf` / `po` | `:floatnew` / `:panefloat` | a floating shell / float or unfloat this pane |
-| `pt` | `:panetotab` | move the pane to another tab |
+| **`w`** | **window** | (the rest are `ctrl+w`'s) |
+| `wf` / `wo` | `:floatnew` / `:windowfloat` | a floating shell / float or unfloat this window |
+| `wt` | `:windowtotab` | move the window to another tab |
+| **`b`** | **buffer** | |
+| `br` | `:bufferrename` | |
+| `bs` | `:buffertosession` | move the buffer to another session |
+| `bd` | `:bdelete` | end the buffer and its program |
 
 Your own groups get a name in the clue box with `rextty.keymap.group("n", "<leader>g", "git")`.
 
-In both modes, `alt+h/j/k/l` move between panes, `alt+shift+h/j/k/l` resize and
+In both modes, `alt+h/j/k/l` move between windows, `alt+shift+h/j/k/l` resize and
 `ctrl+alt+h` / `ctrl+alt+l` switch tabs. In TERMINAL mode these keys don't reach the
-program (zsh's `alt+h`, for one). In a vim or Neovim pane, `alt+h/j/k/l` go to Neovim in
-either mode, so one key moves through Neovim's windows and rextty's panes alike. Neovim needs to hand
+program (zsh's `alt+h`, for one). In a vim or Neovim buffer, `alt+h/j/k/l` go to Neovim in
+either mode, so one key moves through Neovim's windows and rextty's windows alike. Neovim needs to hand
 back at its edge; in its config:
 
 ```lua
@@ -355,7 +372,7 @@ for dir, name in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
 end
 ```
 
-When a pane in a session you aren't looking at finishes, errors or waits for you, a note
+When a buffer in a session you aren't looking at finishes, errors or waits for you, a note
 appears at the bottom. The terminal title shows `● N` and you get a desktop
 notification (`rextty.opt.notify_desktop = false`: only rextty's own notes and marks).
 A program's progress (OSC 9;4) fills its tab from the left and a `42%` in the title, and a long command
@@ -364,7 +381,7 @@ them one by one asks first (`paste_protection`).
 
 The mouse works too:
 
-- Click a pane to focus it.
+- Click a window to focus it.
 - Drag a border to resize.
 - Scroll back with the wheel. Programs that use the mouse get it themselves.
 - Hold shift to select text with Ghostty.
@@ -400,14 +417,14 @@ action is reached with `:action NAME` or `rextty.action.run`.
 
 An action that asks with `rex.ui.input` or `rex.ui.pick` gets rextty's prompt or minibuffer.
 Another program can drive rextty with `rex -C rextty do pane.zoom`. By default only actions
-that change the view are taken this way (moving between sessions, tabs and panes, zoom, opening a
+that change the view are taken this way (moving between sessions, tabs and windows, zoom, opening a
 link): `rextty.opt.remote_control = "all"` takes any of Rex's actions rextty performs (never a
 command line or Lua, which stay rextty's own), `false` none. A link never opens a program: an executable or a
 `.desktop` file is refused.
 
 **nvim:** with `TERM_PROGRAM=rex`, nvim hands off at its edge by writing `ESC ] 7701 ; F=left BEL` to its
 terminal (the snippet under the keys above): no program to start, and it works over ssh. rextty takes it only
-from the focused pane, once, within a second of `alt+h/j/k/l` going to it.
+from the focused window, once, within a second of `alt+h/j/k/l` going to it.
 `rex --autostart=false -C rextty do pane.focus direction=left` does the same from a script, more slowly.
 
 **Program Resume:** to bring nvim back after a restart, add this to Rex's `init.lua`:
@@ -416,17 +433,17 @@ from the focused pane, once, within a second of `alt+h/j/k/l` going to it.
 rex.set("resume.trust.nvim", { command = { "nvim" }, detect = true })
 ```
 
-`<leader>fr` (`:resumes`) lists what Rex would start again in this pane after a restart:
+`<leader>fr` (`:resumes`) lists what Rex would start again in this buffer after a restart:
 ▶ "comes back", or why it won't (no rule, a flag the rule doesn't list…). When there is
 nothing, a message says so and shows the rule to add.
 
 **Agents and links.** A program's copy (OSC 52: an editor's yank, Claude Code's `/copy`) goes
-to your clipboard when it comes from the focused pane; a pane out of sight can't overwrite
+to your clipboard when it comes from the focused window; a buffer out of sight can't overwrite
 it. Rex sets `BROWSER=rex-open` in its terminals, so a link a program opens (a pull request,
 a sign-in page) opens in your browser through rextty, from the `rex` command on this machine
 only, at most 5 in 30 seconds. `:open URL` opens one yourself, `gx` in NORMAL mode opens the
-link under the cursor, and in the window ctrl+click opens a link (the pointer becomes a hand
-while ctrl is held). In the window, files dropped on a pane are typed into it as paths, and
+link under the cursor, and in the app window ctrl+click opens a link (the pointer becomes a hand
+while ctrl is held). In the app window, files dropped on a window are typed into it as paths, and
 an image pasted with ctrl+shift+v (a screenshot) is kept in `~/.cache/rextty/pasted` and its
 path typed: how a screenshot reaches Claude Code.
 
@@ -437,23 +454,23 @@ it shows a prompt rextty recognises. `rextty.opt.activity_agents = "myagent"` ad
 
 When an agent waits, its mark and `:activity` say why: "needs permission", "has a question"
 or "needs a sign-in" (OSC 7501's kind). What agents do shows where they are: `✻` works (it
-turns while it does), `?` waits for you, `✓` is done and `✗` failed until you are on its pane in TERMINAL mode (in NORMAL mode, even on that
-pane, the mark stays: you may be scrolled back, reading).
-A tab carries its most urgent agent's mark (`2 docs ?`), and a pane out of the focus that waits
+turns while it does), `?` waits for you, `✓` is done and `✗` failed until you are on its window in TERMINAL mode (in NORMAL mode, even on that
+window, the mark stays: you may be scrolled back, reading).
+A tab carries its most urgent agent's mark (`2 docs ?`), and a window out of the focus that waits
 or finished has its outline in that colour. Another session shows only when an agent there needs
 you, as a tinted badge after the session's name (`default  work ?`, a click goes there);
 `:sessions` lists each session's agents, working ones too. `]a` and `[a` go to the next and
 previous agent that needs you in every session, the waiting ones first, and `<C-o>` comes back: you can stay
 in NORMAL mode and still see, and answer, what needs you (`rextty.opt.activity_marks = false`
 leaves only the tab's ●). A session is what a running Neovim is:
-its panes, as buffers, and its tabs are its own. `:ls` (`:panes`) lists its panes: number, marks
-(`%` focused, `#` the one before, `a` in a tab, `h` hidden, `R` running, `F` finished, `>` at its
-prompt), name, program, tab and state: type `claude` or `blocked` and enter goes there. `:b 3` and
-`:b tests` (`:panerename tests`) go to one; in Lua and in a script a pane has the same name, or its
-Rex id. `:sessions` goes to another session, and `:tabtosession` and `:panetosession` move a tab or
-a pane there, still running. `:ports` lists the ports
-the tab's programs listen on; enter opens `http://localhost:PORT`. `:panerename NAME` names
-a pane (empty gives back its own name): the name shows on its float, its tab and the lists.
+its buffers and tabs are its own. `:ls` (`:buffers`) lists its buffers: number, marks
+(`%` focused, `#` the one before, `a` in a window, `h` hidden, `R` running, `F` finished, `>` at its
+prompt), name, program, tab and state: type `claude` or `blocked` and enter shows it here, ctrl-g goes to its window. `:b 3` and
+`:b tests` (`:bufferrename tests`) show one; in Lua and in a script a buffer has the same name, or its
+Rex id. `:sessions` goes to another session, and `:tabtosession` and `:buffertosession` move a tab or
+a buffer there, still running. `:ports` lists the ports
+the tab's programs listen on; enter opens `http://localhost:PORT`. `:bufferrename NAME` names
+a buffer (empty gives back its own name): the name shows on its float, its tab and the lists.
 `:tabmute` keeps a tab quiet (no bells, marks or notifications; again unmutes), and
 `:tabunread` marks it with `•` until you come back to it.
 
@@ -461,7 +478,7 @@ a pane (empty gives back its own name): the name shows on its float, its tab and
 after you close it or reboot, save it: `:sessionsave NAME` (or `<leader>ss`, which uses the
 session's name). `:sessionrestore` (`<leader>fs`) lists what you saved and brings one back, or
 run `rextty sessionrestore NAME` from a shell; `rextty sessionrestore` lists them. A save holds the session's tabs,
-splits and floats, each pane's directory and scrollback, and its programs. These start
+splits and floats, each buffer's directory and scrollback, and its programs. These start
 again by themselves:
 
 - Claude Code on the conversation it had open (`claude --resume …`);
@@ -491,7 +508,7 @@ rextty.opt.theme = { dark = "catppuccin_mocha", light = "catppuccin_latte" }
 rextty.opt.theme = false   -- none: in a terminal, the terminal's own colours
 ```
 
-rextty switches between the two at once when the desktop does (the window) or the terminal it
+rextty switches between the two at once when the desktop does (the app window) or the terminal it
 runs in does (rextty, which asks it). `:themes` lists them all and shows each as you move to it;
 enter keeps it, escape goes back. `:theme NAME` changes it at once. Either is for now: to keep it,
 set `rextty.opt.theme` in init.lua.
@@ -506,7 +523,7 @@ Themes come from three places, the first that has the name:
   iTerm2-Color-Schemes, MIT, and Neovim's own).
 
 rextty's own colours (the bar, borders, the minibuffer) are made from the theme's. With no
-theme, the window uses `nvim_dark` and `nvim_light`.
+theme, the app window uses `nvim_dark` and `nvim_light`.
 
 ### Changing a theme's colours
 
@@ -552,7 +569,7 @@ rextty.opt.theme = "my_nord"
 ## Commands
 
 One vocabulary runs through the commands, Lua and the options: the objects
-`session`, `tab`, `pane`, `float`, `font`, `theme`, `server`, `mode`, and verbs such as `new`, `close`,
+`session`, `tab`, `window`, `buffer`, `float`, `font`, `theme`, `server`, `mode`, and verbs such as `new`, `close`,
 `only`, `next`, `previous`, `rename`, `move`, `split`, `focus`, `resize`, `swap`, `zoom`,
 `save`, `restore`. A command is its object and its verb fused, as in Neovim (`:tabnew`,
 `:tabclose`); a command that lists things to choose from is the plural (`:keys`).
@@ -563,13 +580,14 @@ Neovim has take Neovim's short forms (`:tabn`, `:se`, `:h`, `:u`); an ambiguous 
 | | |
 |---|---|
 | rextty | `:detach`, `:server [SERVER]`, `:serverstop[!]`, `:redraw`, `:reload`, `:lua CODE`, `:echo [TEXT]`, `:open URL`, `:help [TOPIC]`, `:tutor [LESSON]`, `:action NAME ARGS`, `:undo`, `:historyback`, `:historyforward`, `:mode normal\|terminal`, `:normal [KEYS]`, `:search [backward\|next\|previous]` |
-| lists | `:keys`, `:commands`, `:sessions`, `:servers`, `:clients`, `:normalcommands`, `:activity`, `:resumes`, `:themes`, `:floats`, `:panes`, `:ports` |
+| lists | `:keys`, `:commands`, `:sessions`, `:servers`, `:clients`, `:normalcommands`, `:activity`, `:resumes`, `:themes`, `:floats`, `:buffers`, `:ports` |
 | sessions | `:session NAME`, `:sessionnew`, `:sessionnext`, `:sessionprevious`, `:sessionrename`, `:sessionclose[!]`, `:sessionsave`, `:sessionrestore`, `:sessiondelete[!]` |
 | tabs | `:tabs`, `:tabnew`, `:tabnext [N\|+N\|-N\|$\|#]`, `:tabprevious [N]`, `:tabfirst`, `:tablast`, `:tabrename`, `:tabmove [N\|+N\|-N\|$]`, `:tabtosession [next\|previous\|NAME]`, `:tabclose [N]`, `:tabonly [N]`, `:tabmute`, `:tabunread`; a count before the name as in Neovim (`:3tabnext`, `:0tabnew`) |
-| panes | `:panesplit [right\|left\|down\|up\|auto] [PROGRAM]`, `:panefocus DIR\|next\|previous`, `:panenavigate DIR`, `:paneresize DIR [N]`, `:paneswap DIR`, `:panetotab`, `:panetosession [next\|previous\|NAME]`, `:panezoom`, `:panerename [NAME]`, `:panebalance`, `:panefloat`, `:pane N\|NAME`, `:panesend [TEXT]` (`make<CR>`, `<C-c>`, `<leader>`; none: the next key as it is), `:panescroll N\|pageup\|pagedown\|top\|bottom\|prompt next\|prompt previous`, `:paneclear [PANE]`, `:panereset [PANE]`, `:paneclose`, `:paneonly`, `:panedelete[!] [PANE]`, `:panerestore [DIR] [PANE]`, `:panenext`, `:paneprevious` |
+| windows | `:split`, `:vsplit`, `:new`, `:vnew` (each `[right\|left\|down\|up\|auto] [PROGRAM]`), `:close`, `:only`, `:resize DIR [N]`, `:windowfocus DIR\|next\|previous`, `:windownavigate DIR`, `:windowswap DIR`, `:windowtotab [new]`, `:windowzoom`, `:windowbalance`, `:windowfloat`, `:windowscroll N\|pageup\|pagedown\|top\|bottom\|prompt next\|prompt previous` |
+| buffers | `:buffer N\|NAME\|#`, `:terminal [PROGRAM]`, `:bnext`, `:bprevious`, `:sbuffer [DIR] [BUFFER]`, `:bdelete[!] [BUFFER]`, `:bufferrename [NAME]`, `:buffertosession [next\|previous\|NAME]`, `:buffersend [TEXT]` (`make<CR>`, `<C-c>`, `<leader>`; none: the next key as it is), `:bufferclear [BUFFER]`, `:bufferreset [BUFFER]` |
 | floats | `:floatnew [PROGRAM]`, `:floatmove DIR [N]`, `:floatresize DIR [N]`, `:floatraise`, `:floatlower`, `:floatclose`, `:floatminimize [all]`, `:floats` |
 | the theme | `:theme [NAME]` (none: which is shown) |
-| the font | `:fontincrease`, `:fontdecrease`, `:fontreset` (the window) |
+| the font | `:fontincrease`, `:fontdecrease`, `:fontreset` (the app window) |
 
 `DIR` is `left`, `down`, `up` or `right`. A `!` after a command skips its question, and means
 nothing else. `:` runs commands only, as Neovim's runs Ex commands: Lua runs with `:lua`, and
@@ -587,8 +605,8 @@ local r = rextty
 r.opt.leader = ","                 -- NORMAL mode's leader (default: space)
 r.opt.start_mode = "terminal"      -- (default: "normal")
 r.opt.clue_delay_ms = 1000         -- before the clue box shows; false: never (default: 500)
-r.opt.pane_hidden = true            -- closing a pane hides it, still running; false: it ends
-r.opt.pane_dim_unfocused = 0.25    -- fade the panes without the focus, text and background; 0: off (default: 0.18)
+r.opt.hidden = true                -- a buffer without a window keeps running; false: it ends
+r.opt.window_dim_unfocused = 0.25  -- fade the windows without the focus, text and background; 0: off (default: 0.18)
 r.opt.minimum_contrast = 4.5       -- text too faint for its background made readable (default: 1, as the program set it)
 r.opt.notify_command_seconds = 30  -- notify when a command that ran 30 s ends out of sight (default: false)
 r.opt.bar = "bottom"               -- or "top"; false: no bar (the default)
@@ -599,21 +617,21 @@ r.opt.scroll_enters_normal = false -- the wheel just scrolls (default: it goes t
 r.opt.yank_highlight_ms = false    -- a yank's text not lit (default: lit for 150 ms, as vim.hl.on_yank)
 r.opt.shell_integration = false    -- bash without rextty's prompt marks (default: with them)
 r.opt.theme = { dark = "tokyonight_night", light = "tokyonight_day" } -- or one name for both
-r.opt.font_family = "Iosevka Term"  -- the window (default: "JetBrainsMono Nerd Font", 13)
+r.opt.font_family = "Iosevka Term"  -- the app window (default: "JetBrainsMono Nerd Font", 13)
 
 -- modes: "n" NORMAL, "t" TERMINAL, "" every mode, "v" selecting, "o" after y, or a list.
 -- Keys in Neovim notation. The right side, as Neovim's: a command line, a text command
 -- (:normalcommands), or a function.
-r.keymap.set("n", "<leader>aa", ":panesplit down", { desc = "split down" })
-r.keymap.set("", "<M-n>", function() r.cmd.panefocus("left") end)
+r.keymap.set("n", "<leader>aa", ":split", { desc = "split down" })
+r.keymap.set("", "<M-n>", function() r.cmd.windowfocus("left") end)
 r.keymap.set("t", "<C-[>", ":mode normal")                    -- another way back (kitty protocol)
 r.keymap.set("n", "Q", "next-word")
 r.keymap.group("n", "<leader>a", "apps")                    -- the clue box shows +apps
-r.keymap.del("n", "<leader>po")
+r.keymap.del("n", "<leader>wo")
 
--- a pane's own keys, as Neovim's ftplugins: ~/.config/rextty/paneplugin/<panetype>.lua runs when
--- the focused pane's panetype (help, tutor, or its program: nvim, lazygit...) changes, e.g. lazygit.lua:
---   r.keymap.set("n", "q", ":paneclose", { pane = true })
+-- a buffer's own keys, as Neovim's ftplugins: ~/.config/rextty/bufferplugin/<buffertype>.lua runs when
+-- the focused buffer's buffertype (help, tutor, or its program: nvim, lazygit...) changes, e.g. lazygit.lua:
+--   r.keymap.set("n", "q", ":close", { buffer = true })
 
 -- commands and events of your own; every registry has set, del and list
 r.command.set("work", function(c) r.cmd.session("work") end, { desc = "go to work" }) -- c: name, args, fargs, bang
@@ -628,12 +646,12 @@ r.autocmd.set("session_changed", function() r.notify(r.session.current().name) e
 | `rextty.feedkeys(keys)` | keys as if typed (`"<leader>ff"`), as `nvim_feedkeys`; `:normal KEYS` runs them in NORMAL mode |
 | `rextty.keymap.set/del/list/group` | key bindings |
 | `rextty.command.set/del/list` | your own commands |
-| `rextty.autocmd.set/del/list` | events: `attached`, `session_changed`, `tab_changed`, `pane_changed`, `panetype`, `theme_changed`, `mode_changed`, `pane_opened`, `pane_closed`, `pane_hidden`, `pane_shown`, `command_finished`, `pane_exited`, `bell`, `client_attached`, `client_detached`; the callback gets a table (`args.pane`, `args.exit_code`...) |
+| `rextty.autocmd.set/del/list` | events: `attached`, `session_changed`, `tab_changed`, `window_changed`, `buffertype`, `theme_changed`, `mode_changed`, `buffer_opened`, `buffer_closed`, `buffer_hidden`, `buffer_shown`, `command_finished`, `buffer_exited`, `bell`, `client_attached`, `client_detached`; the callback gets a table (`args.buffer`, `args.exit_code`...) |
 | `rextty.action.run(name, args)`, `rextty.action.list()` | Rex's actions (`:action`) |
 | `rextty.server.list/current` | this machine's Rex server and those of `rex hosts`; the one attached to |
 | `rextty.client.list({session})` | the server's clients (other rextty, `rex`, apps, phones), as `:clients` |
-| `rextty.session.list/current`, `rextty.tab.list`, `rextty.pane.list/get/current` | what is open: the session's tabs and panes (`{ session = "work" }`: another's; `{ tab = 0 }`: this tab's) |
-| `rextty.pane.send(text, { pane, keys, submit })`, `rextty.pane.text(pane, { scrollback, lines })` | type into a pane (`"make<CR>"`), read its lines: any pane, in any session |
+| `rextty.session.list/current`, `rextty.tab.list`, `rextty.buffer.list/get/current`, `rextty.window.list/current` | what is open: the session's tabs and buffers (`{ session = "work" }`: another's; `{ tab = 0 }`: this tab's) |
+| `rextty.buffer.send(text, { buffer, keys, submit })`, `rextty.buffer.text(buffer, { scrollback, lines })` | type into a buffer (`"make<CR>"`), read its lines: any buffer, in any session |
 | `rextty.timer.set/del/list`, `rextty.system(argv, opts, on_exit)` | timers, and programs run without waiting for them (as `vim.system`) |
 | `rextty.notify(msg, level)`, `rextty.ui.select`, `rextty.ui.input` | messages and questions |
 | `rextty.theme.set/del/list/get` | themes of your own, and any theme's colours |

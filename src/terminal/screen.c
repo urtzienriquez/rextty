@@ -273,6 +273,78 @@ static bool screen_marked(const Screen *s, const Pane *p, s32 *x, s32 *y)
     return false;
 }
 
+// the row the iterator is on, into at most w cells of line; how many there were
+static s32 screen_read_row(Pane *p, ScreenCell *line, s32 w, const GhosttyRenderStateColors *colors, f64 dim,
+                           f64 contrast)
+{
+    s32 x = 0;
+    while (x < w && ghostty_render_state_row_cells_next(p->cells))
+    {
+        screen_read_cell(p->cells, &line[x]);
+        if (contrast > 1)
+        {
+            screen_contrast_cell(&line[x], colors, contrast);
+        }
+        if (dim > 0)
+        {
+            screen_dim_cell(&line[x], colors, dim);
+        }
+        x++;
+    }
+    return x;
+}
+
+// a wide character can't hang over the pane's edge
+static void screen_cut_wide(ScreenCell *line, s32 w, const ScreenCell *blank)
+{
+    if (line[w - 1].width == 2)
+    {
+        u32 bg = line[w - 1].bg;
+        line[w - 1] = *blank;
+        line[w - 1].bg = bg;
+    }
+    if (line[0].width == 0)
+    {
+        line[0] = *blank;
+    }
+}
+
+// a window smaller than its terminal: the cells viewport.c gives each of its rows
+static void screen_draw_viewport(Screen *s, Pane *p, s32 w, s32 h, const ScreenCell *blank,
+                                 const GhosttyRenderStateColors *colors, f64 dim, f64 contrast)
+{
+    ArenaTemp scratch = scratch_begin(NULL);
+    s32 columns = p->view_columns, first, last;
+    viewport_visible(p, &first, &last);
+    last++; // (a line's end can be on the terminal's next row)
+    ScreenCell *cells = arena_push_array(scratch.arena, ScreenCell, (u64)(last - first + 1) * (u64)columns);
+    for (s32 y = 0; y <= last && ghostty_render_state_row_iterator_next(p->rows); y++)
+    {
+        ScreenCell *line = y >= first ? &cells[(y - first) * columns] : NULL;
+        s32 x = 0;
+        if (line &&
+            ghostty_render_state_row_get(p->rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &p->cells) == GHOSTTY_SUCCESS)
+        {
+            x = screen_read_row(p, line, columns, colors, dim, contrast);
+        }
+        for (; line && x < columns; x++)
+        {
+            line[x] = *blank;
+        }
+    }
+    for (s32 y = 0; y < h; y++)
+    {
+        ScreenCell *line = screen_at(s, p->x, p->y + y);
+        s32 i = y + p->rows_above, count = i < p->view_row_count ? MIN(p->view_rows[i].count, w) : 0;
+        for (s32 x = 0; x < w; x++)
+        {
+            line[x] = x < count ? cells[p->view_rows[i].start - first * columns + x] : *blank;
+        }
+        screen_cut_wide(line, w, blank);
+    }
+    scratch_end(scratch);
+}
+
 static bool screen_draw_pane(Screen *s, Pane *p, bool full, f64 dim, f64 contrast)
 {
     if (!p->term || p->w <= 0 || p->h <= 0)
@@ -330,6 +402,12 @@ static bool screen_draw_pane(Screen *s, Pane *p, bool full, f64 dim, f64 contras
         screen_fill(s, p->x, p->y, w, h, COLOR_DEFAULT, blank.bg);
     }
     ghostty_render_state_get(p->rs, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &p->rows);
+    if (p->view_row_count)
+    {
+        screen_draw_viewport(s, p, w, h, &blank, &colors, dim, contrast);
+        ghostty_render_state_clean(p->rs);
+        return true;
+    }
     u16 y = 0;
     s32 row = -1;
     for (;;)
@@ -359,35 +437,11 @@ static bool screen_draw_pane(Screen *s, Pane *p, bool full, f64 dim, f64 contras
             continue;
         }
         ScreenCell *line = screen_at(s, p->x, p->y + y);
-        s32 x = 0;
-        while (x < w && ghostty_render_state_row_cells_next(p->cells))
-        {
-            screen_read_cell(p->cells, &line[x]);
-            if (contrast > 1)
-            {
-                screen_contrast_cell(&line[x], &colors, contrast);
-            }
-            if (dim > 0)
-            {
-                screen_dim_cell(&line[x], &colors, dim);
-            }
-            x++;
-        }
-        for (; x < w; x++)
+        for (s32 x = screen_read_row(p, line, w, &colors, dim, contrast); x < w; x++)
         {
             line[x] = blank;
         }
-        // a wide character can't hang over the pane's edge
-        if (line[w - 1].width == 2)
-        {
-            u32 bg = line[w - 1].bg;
-            line[w - 1] = blank;
-            line[w - 1].bg = bg;
-        }
-        if (line[0].width == 0)
-        {
-            line[0] = blank;
-        }
+        screen_cut_wide(line, w, &blank);
     }
     ghostty_render_state_clean(p->rs);
     return true;
@@ -820,11 +874,11 @@ static inline void screen_flush(Screen *s, Buffer *out, Pane *cursor_pane)
     {
         GhosttyRenderStateCursor cur = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
         if (ghostty_render_state_get(cursor_pane->rs, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cur) == GHOSTTY_SUCCESS &&
-            cur.visible && cur.viewport_has_value && cur.viewport_x < cursor_pane->w && cur.viewport_y < cursor_pane->h)
+            cur.visible && cur.viewport_has_value)
         {
-            on = true;
-            x = cursor_pane->x + cur.viewport_x - (cur.wide_tail ? 1 : 0);
-            y = cursor_pane->y + cur.viewport_y;
+            x = cur.viewport_x - (cur.wide_tail ? 1 : 0), y = cur.viewport_y;
+            on = viewport_to_window(cursor_pane, &x, &y);
+            x += cursor_pane->x, y += cursor_pane->y;
             switch (cur.visual_style)
             {
                 case GHOSTTY_CURSOR_STYLE_BAR:

@@ -1,21 +1,25 @@
-*layout.txt*  Tabs, panes and floats
+*layout.txt*  Windows, buffers, tabs and floats
 
 ==============================================================================
 TABS                                                                  *tab*
 
-A session is to rextty what a running Neovim is: its panes (buffers), tabs and
-layouts are its own, and `:ls`, `:b` and `:tabs` see only them. `:sessions`
-goes to another; `:tabtosession` and `:panetosession` move things there.
+As in Neovim:
 
-A session holds tabs; a tab holds a layout of panes (Rex's "window", |rex-objects|).
+  buffer    a running shell or program, shown or not          (|buffers|)
+  window    a place on the screen that shows a buffer         (|window|)
+  tab       a layout of windows
+  session   one running Neovim: its buffers and tabs are its own; `:ls`,
+            `:b` and `:tabs` see only them. `:sessions` goes to another,
+            `:tabtosession` and `:buffertosession` move things there.
+
 With a bar (|'bar'|) the tabs show in it, numbered from |'tab_base_index'|; a
 tab's marks follow its name:
 
-  󰊓        a zoomed pane                    󰂛      muted (|:tabmute|)
+  󰊓        a zoomed window                  󰂛      muted (|:tabmute|)
   󰈉 2      two minimized floats             ●      something needs you
   •        marked unread (|:tabunread|)
 
-The marks are Nerd Font symbols: Ghostty has them built in, and the window's
+The marks are Nerd Font symbols: Ghostty has them built in, and the app window's
 default font has them. With no bar, the bottom-right corner shows the same
 marks for the tab you're on. |'tab_title'| names tabs your way.
 
@@ -34,52 +38,68 @@ g<Tab>              The tab you were on before (|:tabnext| `#`).       *g<Tab>*
 `:tabfirst`, `:tablast`… : |commands-tabs|.
 
 ==============================================================================
-PANES                                                                *pane*
+WINDOWS                                                             *window*
 
-A pane is one terminal and its program (Rex's "block"). Panes split the tab
-between them; the focused one has the bright border (`border_active`).
+Windows split the tab between them; the focused one has the bright border
+(`border_active`). Splitting shows the same buffer twice, as in Neovim: no new
+shell starts, and the new window has the cursor and the view of the one it was
+split from. Then show another buffer in one of them (`:b`, `:te`).
 
                                                                     *CTRL-W*
 <C-w> and a key, as in Neovim, in NORMAL mode; the second key works with ctrl
 held too (<C-w><C-v>):
 
-<C-w>h <C-w>j <C-w>k <C-w>l   focus the pane left, down, up,          *<C-w>h*
-<C-w><Left> … <C-w><Right>    right (|:panefocus|)            *<C-w>j* *<C-w>k*
-                                                                    *<C-w>l*
-<C-w>w  <C-w>p      the next pane, the one before (around the ends)  *<C-w>w*
-                                                                    *<C-w>p*
-<C-w>H <C-w>J <C-w>K <C-w>L   move the pane: swap it with the         *<C-w>H*
-                              neighbour (|:paneswap|)         *<C-w>J* *<C-w>K*
-                                                                    *<C-w>L*
-<C-w>v  <C-w>s      split right, split down (|:panesplit|)    *<C-w>v* *<C-w>s*
-<C-w>t  <C-w>b      the first pane (top left), the last          *<C-w>t*
+<C-w>v  <C-w>s      split, on the same buffer (|:vsplit|, |:split|)
+                                                              *<C-w>v* *<C-w>s*
+<C-w>n              a new window on the right with a new shell       *<C-w>n*
+                    (|:vnew|). For one below, as Neovim's, in init.lua:
+                    `rextty.keymap.set("n", "<C-w>n", ":new")` (and the
+                    same for `<C-w><C-n>`)
+<C-w>q              close the window; its buffer stays (|:close|)     *<C-w>q*
+<C-w>o              close the other windows (|:only|)                 *<C-w>o*
+<C-w>T              move the window to a new tab (|:windowtotab| `new`)
+                                                                      *<C-w>T*
+<C-w>h <C-w>j <C-w>k <C-w>l   focus the window left, down, up,        *<C-w>h*
+<C-w><Left> … <C-w><Right>    right (|:windowfocus|)          *<C-w>j* *<C-w>k*
+                                                                      *<C-w>l*
+<C-w>w  <C-w>p      the next window, the one before (around the ends) *<C-w>w*
+                                                                      *<C-w>p*
+<C-w>t  <C-w>b      the first window (top left), the last             *<C-w>t*
                     (bottom right)                                    *<C-w>b*
-<C-w>T              move the pane to a new tab (|:panetotab| `new`)   *<C-w>T*
+<C-w>H <C-w>J <C-w>K <C-w>L   move the window: swap it with the       *<C-w>H*
+                              neighbour (|:windowswap|)       *<C-w>J* *<C-w>K*
+                                                                      *<C-w>L*
 <C-w>gt  <C-w>gT    as `gt`, `gT` and `g<Tab>`                       *<C-w>gt*
-<C-w>g<Tab>                                                 *<C-w>gT* *<C-w>g<Tab>*
-<C-w>q              close the pane (|:paneclose|)                     *<C-w>q*
-<C-w>o              close the other panes (|:paneonly|)               *<C-w>o*
-<C-w>z              zoom the pane; again: back (|:panezoom|)          *<C-w>z*
-<C-w>=              share the space evenly (|:panebalance|)           *<C-w>=*
+<C-w>g<Tab>                                          *<C-w>gT* *<C-w>g<Tab>*
+<C-w>z              zoom the window; again: back (|:windowzoom|)      *<C-w>z*
+<C-w>=              share the space evenly (|:windowbalance|)         *<C-w>=*
 
-In both modes (|alt-keys|): <M-h/j/k/l> focus a pane, Neovim's windows first
-in a Neovim pane (|nvim-navigate|); <M-S-h/j/k/l> resize it by
-|'pane_resize_step'| cells.
+In both modes (|alt-keys|): <M-h/j/k/l> focus a window, Neovim's windows first
+in a Neovim window (|nvim-navigate|); <M-S-h/j/k/l> resize it by
+|'window_resize_step'| cells.
 
                                                                      *zoom*
-A zoomed pane fills its tab; the tab shows 󰊓. A tab has two zooms, as in Rex:
-a tiled pane zooms behind the floats, a float in front of everything.
+A zoomed window fills its tab; the tab shows 󰊓. A tab has two zooms, as in Rex:
+a tiled window zooms behind the floats, a float in front of everything.
 
-                                                                *pane-size*
-A pane can be squeezed to one column, but its terminal is never narrower than
-12 columns: the pane shows the left part, as a narrow Ghostty window does.
-While a border moves, the programs get each new size at once, so text
+                                                              *window-size*
+A window can be squeezed to one column, but its terminal is never narrower
+than 12 columns: the window shows the left part, as a narrow Ghostty window
+does. While a border moves, the programs get each new size at once, so text
 reflows as you drag. When two clients show the same session, the one you
-used last sets the panes' sizes.
+used last sets the sizes.
+
+A program has one size. A buffer in several windows on the screen has the
+largest one's, and a smaller window wraps the lines at its own width, as
+Neovim's windows on a file do ('wrap'); the program knows nothing of it. A
+full-screen program (Neovim, htop) isn't wrapped: a smaller window shows the
+part around the cursor. Windows that differ by one cell, as the halves of a
+split, give the program the smaller size, so that all of it fits in both. Each
+window scrolls, searches and selects by itself.
 
                                                              *nvim-navigate*
-<M-h/j/k/l> in a vim or Neovim pane go to Neovim first, so one key moves
-through Neovim's windows and rextty's panes. Neovim hands back at its edge
+<M-h/j/k/l> in a vim or Neovim window go to Neovim first, so one key moves
+through Neovim's windows and rextty's windows. Neovim hands back at its edge
 with this in its config: >
     for dir, name in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
       vim.keymap.set({ "n", "t" }, "<M-" .. dir .. ">", function()
@@ -92,63 +112,73 @@ with this in its config: >
     end
 <
 The sequence it writes, `ESC ] 7701 ; F=left BEL`, is for rextty: it moves
-the focus from there. It counts only from the focused pane, once, within a
+the focus from there. It counts only from the focused window, once, within a
 second of <M-h/j/k/l> going to it, so what a program prints can't move your
 focus. It works over ssh too. A script can use |rex-do| instead.
 
 In NORMAL mode the cursor goes to Neovim's in the window it moved to, and
 stays with it until a key moves it. A selection stays as it is.
 
-Borders are |'pane_borders'|; the panes without the focus fade by
-|'pane_dim_unfocused'|.
+Borders are |'window_borders'|; the windows without the focus fade by
+|'window_dim_unfocused'|.
 
 ==============================================================================
 FLOATS                                                       *float* *floats*
 
-A float is a pane over the others (a Rex "layer"), with a frame and its name
-on it. `:floatnew` (<leader>pf) opens a floating shell, `:panefloat`
-(<leader>po) floats the pane or puts a float back in the layout.
+A float is a window over the others (a Rex "layer"), with a frame and its name
+on it. `:floatnew` (<leader>wf) opens a floating shell, `:windowfloat`
+(<leader>wo) floats the window or puts a float back in the layout.
 
                                                                 *minimize*
 Only a float can be minimized (`:floatminimize`). Its program keeps running,
 and the tab shows 󰈉 and how many. `:floatminimize` with no float focused
 brings them all back, `:floatminimize all` minimizes every float of the tab,
 and `:floats` lists them: <CR> brings one back, <C-x> minimizes it. A tab
-keeps one pane visible, so its last visible panes can't be minimized.
+keeps one window visible, so its last visible windows can't be minimized.
 
 ==============================================================================
-HIDDEN PANES                                                  *hidden-panes*
+BUFFERS                                             *buffers* *hidden-buffers*
 
-A closed pane isn't gone: as Neovim hides a buffer when its window closes,
-rextty hides the pane, and its program keeps running. <C-w>q, <C-w>o,
-`:tabclose`, `:tabonly` and `:floatclose` all hide. The bar says how many are
-hidden, with the mark of a program there that needs you (|activity-marks|;
-]a goes to it). They stay when you detach, and |:sessionsave| keeps them.
+A buffer is a running shell or program. It lives until its program ends
+(`exit`, <C-d>) or you delete it (`:bd`), whether a window shows it or not. One
+that no window shows is hidden: its program keeps running. <C-w>q, <C-w>o,
+`:tabclose`, `:tabonly` and `:floatclose` close windows, never buffers.
 
-  `:ls`           lists them with the others (|:panes|)
-  `:b` {pane}       shows one in this pane's place; this one is hidden
-  `:b #`          the pane that was here before
-  `:bn` `:bp`       the next, the previous hidden one, here
-  `:sb` {pane}      shows one in a split (|:panerestore|)
-  `:bd` [{pane}]    ends one, hidden or not (|:panedelete|)
-  `:undo`         puts back what was hidden last, a tab with its layout
+  `:ls`             lists them (<leader>fb, |:buffers|)
+  `:b` {buffer}     shows one in this window; the one here goes to the back
+  `:b #`            the buffer shown here before
+  `:bn` `:bp`         the next, the previous, here
+  `:sb` {buffer}    shows one in a split
+  `:te`             a new shell in this window (|:terminal|)
+  `:bd` [{buffer}]  ends one, and closes its windows
+  `:undo`           puts back what was hidden last, a tab with its layout
 
-A pane also ends when its shell does (`exit`, <C-d>). The session's last
-visible pane isn't hidden by closing it: it ends, and the hidden pane you were
-in last takes its place. Unlike a buffer, a pane is in one place at a time.
-The help's and the tutor's panes just close.
+In `:ls`, <CR> shows the buffer here, <C-v> and <C-s> in a split, <C-t> in a new
+tab, <C-g> goes to its window, and <C-x> ends it.
 
-`rextty.opt.pane_hidden = false` ends what you close, as before
-(|'pane_hidden'|).
+The bar says how many are hidden, with the mark of a program there that needs
+you (|activity-marks|; ]a goes to it). They stay when you detach, and
+|:sessionsave| keeps them; a saved session has one window for each buffer.
+
+The session's last window can't be left empty: closing it ends its buffer, and
+the buffer hidden last takes its place. The help's and the tutor's windows
+just close.
+
+`rextty.opt.hidden = false`: a buffer ends with its last window (|'hidden'|).
+
+Rex has no second window on a terminal: there it is a block of its own, named
+`rextty-view`, that rextty draws the buffer in. Rex's other clients show it
+empty.
 
 ==============================================================================
 UNDO                                                                  *undo*
 
-`:undo` (<leader>u) brings back what you closed last: a hidden pane or tab
-goes back where it was. One that ended (`:bd`, a session) comes back for
-|'undo_seconds'|, its programs still running: Rex keeps it for that long. A
-pane that was already hidden when `:bd` ended it can't come back.
+`:undo` (<leader>u) brings back what you closed last: a hidden buffer's window
+or a tab goes back where it was. One that ended (`:bd`, a session) comes back
+for |'undo_seconds'|, its programs still running: Rex keeps it for that long. A
+buffer that was already hidden when `:bd` ended it can't come back. Closing one
+of several windows on a buffer hides nothing, so there is nothing to undo.
 
 `:historyback` (<leader><) and `:historyforward` (<leader>>) go back and
-forth through the panes you were in, across tabs and sessions, as a browser
+forth through the windows you were in, across tabs and sessions, as a browser
 does.

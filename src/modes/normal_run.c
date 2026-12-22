@@ -14,7 +14,7 @@ static void normal_enter(bool by_wheel)
     Pane *p = pane_focused();
     if (!p || !p->term)
     {
-        notify(true, "NORMAL mode: no pane");
+        notify(true, "NORMAL mode: no window");
         return;
     }
     if (normal_state.on)
@@ -321,12 +321,15 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
         }
         case A_CENTER:
             normal_scroll_to((u64)MAX((s64)normal_state.cur.y - (s64)view_len / 2, 0));
+            normal_pane->view_put = VIEWPORT_MIDDLE;
             break;
         case A_VIEW_TOP:
             normal_scroll_to((u64)normal_state.cur.y);
+            normal_pane->view_put = VIEWPORT_TOP;
             break;
         case A_VIEW_BOTTOM:
             normal_scroll_to((u64)MAX((s64)normal_state.cur.y - (s64)view_len + 1, 0));
+            normal_pane->view_put = VIEWPORT_BOTTOM;
             break;
         case A_SEARCH:
         case A_SEARCH_BACK:
@@ -336,6 +339,7 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
         case A_SEARCH_WORD_BACK:
             jump_store_here();
             normal_search_word(cmd == A_SEARCH_WORD_BACK);
+            normal_state.want_x = normal_state.cur.x;
             normal_moved();
             break;
         case A_VISUAL:

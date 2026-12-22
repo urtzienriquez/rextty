@@ -15,9 +15,9 @@ static lua_State *config_state(void)
 
 // the events rextty.autocmd.set takes
 static const char *const autocmd_events[] = {
-    "attached",       "session_changed",  "tab_changed", "pane_changed", "panetype",
-    "theme_changed",  "mode_changed",     "pane_opened", "pane_closed",  "pane_hidden",
-    "pane_shown",     "command_finished", "pane_exited", "bell",         "client_attached",
+    "attached",       "session_changed",  "tab_changed",   "window_changed", "buffertype",
+    "theme_changed",  "mode_changed",     "buffer_opened", "buffer_closed",  "buffer_hidden",
+    "buffer_shown",   "command_finished", "buffer_exited", "bell",           "client_attached",
     "client_detached"};
 static s32 config_autocmd_last_id; // (ids are never given twice in one Lua state)
 
@@ -183,8 +183,8 @@ static void config_push_autocmd_args(const char *event, const AutocmdArgs *args)
     const struct
     {
         const char *name, *value;
-    } fields[] = {{"tab", args->tab},     {"pane", args->pane}, {"panetype", args->panetype},
-                  {"theme", args->theme}, {"mode", args->mode}, {"client", args->client}};
+    } fields[] = {{"tab", args->tab},     {"buffer", args->pane}, {"buffertype", args->buffertype},
+                  {"theme", args->theme}, {"mode", args->mode},   {"client", args->client}};
     for (u64 i = 0; i < array_count(fields); i++)
     {
         if (fields[i].value[0])
@@ -251,7 +251,7 @@ static bool config_emit_queue_running;
 static bool config_autocmd_args_equal(const AutocmdArgs *a, const AutocmdArgs *b)
 {
     return !strcmp(a->session, b->session) && !strcmp(a->tab, b->tab) && !strcmp(a->pane, b->pane) &&
-           !strcmp(a->panetype, b->panetype) && !strcmp(a->theme, b->theme) && !strcmp(a->mode, b->mode) &&
+           !strcmp(a->buffertype, b->buffertype) && !strcmp(a->theme, b->theme) && !strcmp(a->mode, b->mode) &&
            !strcmp(a->client, b->client) && a->has_exit_code == b->has_exit_code && a->exit_code == b->exit_code;
 }
 

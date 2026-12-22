@@ -24,10 +24,10 @@ typedef struct
     bool title;          // set the terminal's title (session, program, activity)
     bool notify_desktop; // notify-send too for what happens out of sight (false: told in rextty only)
     s32 remote_control;  // REMOTE_VIEW (the default), REMOTE_ALL or REMOTE_OFF
-    bool pane_hidden;    // closing a pane hides it, its program running (Neovim's 'hidden'); false: it ends
+    bool hidden;         // closing a pane hides it, its program running (Neovim's 'hidden'); false: it ends
     s32 undo_seconds;    // how long a closed pane, window or session can be undone
     s32 tab_base_index;  // first window's number
-    s32 pane_resize_step;
+    s32 window_resize_step;
     bool confirm_kill; // ask before kill-session / kill-server
     // rextty's own colours: made from the theme (theme_ui_colors), changed by rextty.color.set
     u32 c_bar_bg, c_bar_fg, c_tab_bg, c_tab_fg, c_session, c_border, c_border_active, c_message, c_warn, c_error;
@@ -43,9 +43,9 @@ typedef struct
     u32 c_mode_terminal, c_mode_visual;   // the bar's tint in TERMINAL and VISUAL
     bool shell_integration;               // new bash shells mark their prompts (rextty's own script)
     char shell[256];                      // the shell for new panes ("": the account's login shell)
-    s32 pane_borders;                     // BORDERS_HEAVY "┃" or BORDERS_THIN "│" between panes
+    s32 window_borders;                   // BORDERS_HEAVY "┃" or BORDERS_THIN "│" between panes
     s32 minibuffer_lines;                 // the minibuffer's most lines of choices
-    f64 pane_dim_unfocused;               // how much the panes without the focus fade (0: not at all)
+    f64 window_dim_unfocused;             // how much the panes without the focus fade (0: not at all)
     s32 bar_right_ref;                    // Lua function: text at the bar's right end (0: none)
     s32 tab_title_ref;                    // Lua function(win) -> title (0: built in)
     char theme_dark[64], theme_light[64]; // the theme's name for a dark desktop and a light one ("": none)

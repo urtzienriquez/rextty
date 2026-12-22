@@ -31,17 +31,31 @@ static bool view_placing_other_tab; // the tabs not shown, laid out at no size
 
 static void view_place_block(const char *id, s32 x, s32 y, s32 w, s32 h)
 {
-    Pane *p = pane_by_id(id);
-    if (!p)
+    const char *buffer_id = view_buffer_of(id);
+    s32 at = 0;
+    while (at < app.pane_count && strcmp(app.panes[at]->block_id, id) != 0)
     {
-        p = pane_new(id);
-        p->gen = ++app.next_gen;
-        if (!activity_get(id))
+        at++;
+    }
+    Pane *p = at < app.pane_count ? app.panes[at] : NULL;
+    if (!p || strcmp(p->buffer_id, buffer_id) != 0)
+    { // (new, or a window that shows another buffer now)
+        if (p)
         {
-            pane_block_method_with(id, "process", "{}", title_on_process, id,
-                                   strlen(id) + 1); // (its program and directory)
+            pane_free(p);
         }
-        *arena_array_push(app_arena(), app.panes, app.pane_count, app.pane_capacity) = p;
+        else
+        {
+            arena_array_push(app_arena(), app.panes, app.pane_count, app.pane_capacity);
+        }
+        p = pane_new(id, buffer_id);
+        p->gen = ++app.next_gen;
+        app.panes[at] = p;
+        if (!activity_get(buffer_id))
+        {
+            pane_block_method_with(buffer_id, "process", "{}", title_on_process, buffer_id,
+                                   strlen(buffer_id) + 1); // (its program and directory)
+        }
     }
     p->seen = true;
     p->z = view_placing_z;
@@ -447,7 +461,7 @@ static void title_set_program(const char *block_id, const Json *foreground)
     char program[64] = "";
     activity_program_name(foreground, program, sizeof program);
     title_set(block_id, title_version_like(program) ? "" : program);
-    paneplugin_update(); // (the panetype is the program's)
+    bufferplugin_update(); // (the buffertype is the program's)
 }
 
 static void title_on_process(void *context, const Json *payload, const Json *error)
@@ -494,8 +508,9 @@ static void title_forget(const Json *view)
     app.title_count = k;
 }
 
-// The panes a new view of the same session has that the old one hadn't, and those it lost: pane_opened and
-// pane_closed, or pane_shown and pane_hidden for one that is or was hidden (queued: they run once the new view is in).
+// The panes a new view of the same session has that the old one hadn't, and those it lost: buffer_opened and
+// buffer_closed, or buffer_shown and buffer_hidden for one that is or was hidden (queued: they run once the new view is
+// in).
 static void view_emit_opened_closed(const Json *old_view, const Json *new_view)
 {
     if (!old_view || strcmp(json_get_str(old_view, "session_id", ""), json_get_str(new_view, "session_id", "")) != 0)
@@ -515,14 +530,18 @@ static void view_emit_opened_closed(const Json *old_view, const Json *new_view)
                 for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
                 {
                     const char *block_id = json_get_str(b, "block_id", "");
+                    if (view_label_buffer(json_get_str(b, "label", "")))
+                    {
+                        continue; // (one more window on a buffer: none opened or closed)
+                    }
                     if (!view_has_block(views[1 - k], block_id))
                     {
                         AutocmdArgs args = {0};
                         copy_text(args.pane, sizeof args.pane, block_id);
                         copy_text(args.tab, sizeof args.tab, json_get_str(w, "window_id", ""));
                         // (a pane that came with its terminal here was hidden)
-                        const char *event = k ? (hidden_has(block_id) ? "pane_hidden" : "pane_closed")
-                                              : (pane_by_id(block_id) ? "pane_shown" : "pane_opened");
+                        const char *event = k ? (hidden_has(block_id) ? "buffer_hidden" : "buffer_closed")
+                                              : (pane_by_id(block_id) ? "buffer_shown" : "buffer_opened");
                         config_emit_later(event, &args);
                     }
                 }
@@ -536,6 +555,10 @@ static void view_emit_opened_closed(const Json *old_view, const Json *new_view)
 static void view_focus_moved(const char *left_tab, const char *left_block, bool queue_events)
 {
     Pane *focused = pane_focused();
+    char left_buffer[96];
+    copy_text(left_buffer, sizeof left_buffer, app.focused_buffer);
+    copy_text(app.focused_buffer, sizeof app.focused_buffer, focused ? focused->buffer_id : app.focused);
+    bool buffer_changed = strcmp(left_buffer, app.focused_buffer) != 0;
     if (focused && (!focused->focus_order || strcmp(left_block, app.focused)))
     {
         focused->focus_order = ++app.focus_count;
@@ -554,7 +577,7 @@ static void view_focus_moved(const char *left_tab, const char *left_block, bool 
         app.borders_dirty = app.bar_dirty = true;
         app.layout_dirty |= app.float_count > 0;
     }
-    title_ask_names(app.focused);
+    title_ask_names(app.focused_buffer);
     activity_seen();
     app_title_mark_dirty();
     if (strcmp(left_tab, app.active_tab))
@@ -563,20 +586,25 @@ static void view_focus_moved(const char *left_tab, const char *left_block, bool 
         copy_text(args.tab, sizeof args.tab, app.active_tab);
         queue_events ? config_emit_later("tab_changed", &args) : config_emit_with("tab_changed", &args);
     }
-    if (strcmp(left_block, app.focused))
+    if (strcmp(left_block, app.focused) || buffer_changed)
     {
         if (left_block[0])
         {
-            jump_focus_left(left_block);
-            copy_text(app.previous_focused, sizeof app.previous_focused, left_block);
+            // (its window is gone, or shows another buffer now: the buffer)
+            bool there = strcmp(left_block, app.focused) != 0 && pane_by_id(left_block);
+            jump_focus_left(there ? left_block : left_buffer);
+        }
+        if (left_buffer[0] && buffer_changed)
+        {
+            copy_text(app.previous_buffer, sizeof app.previous_buffer, left_buffer);
         }
         tutor_on_view();
         help_on_focus();
         AutocmdArgs args = {0};
-        copy_text(args.pane, sizeof args.pane, app.focused);
-        queue_events ? config_emit_later("pane_changed", &args) : config_emit_with("pane_changed", &args);
+        copy_text(args.pane, sizeof args.pane, app.focused_buffer);
+        queue_events ? config_emit_later("window_changed", &args) : config_emit_with("window_changed", &args);
     }
-    paneplugin_update();
+    bufferplugin_update();
 }
 
 // Whether a view has the focus where Rex's last word is: not while a focus request of ours is unanswered, nor in a view
@@ -620,6 +648,7 @@ static void view_apply(Json *view)
     view_emit_opened_closed(app.view, view);
     json_free(app.view);
     app.view = view;
+    views_set(view);
     title_forget(view);
     activity_forget_closed(view);
     char prev_win[96], prev_focus[96];
@@ -638,7 +667,7 @@ static void view_apply(Json *view)
         copy_text(d->id, sizeof d->id, json_get_str(w, "window_id", ""));
         copy_text(d->label, sizeof d->label, json_get_str(w, "label", ""));
         copy_text(d->focused, sizeof d->focused, json_get_str(w, "focused_block_id", ""));
-        title_ask_names(d->focused); // (every tab's name, not only the one on screen)
+        title_ask_names(view_buffer_of(d->focused)); // (every tab's name, not only the one on screen)
         if (!strcmp(d->id, app.active_tab))
         {
             copy_text(app.focused, sizeof app.focused, d->focused);
@@ -700,6 +729,7 @@ static void view_apply(Json *view)
     app.layout_dirty = redraw || app.float_count || view_layout_hash() != layout_before;
     app.bar_dirty = true;
     view_focus_moved(prev_win, prev_focus, false);
+    views_repair();
 }
 
 static void view_on_reply(void *context, const Json *payload, const Json *error);

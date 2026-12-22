@@ -68,12 +68,12 @@ static Pane *pane_to_focus(Pane *p, s32 dir)
     return count > 1 && !best->focus_order ? NULL : best; // (none focused since rextty attached: Rex knows)
 }
 
-static s32 command_paneswap(Args *a)
+static s32 command_windowswap(Args *a)
 {
     s32 d = pane_direction(a->argc > 1 ? a->argv[1] : NULL);
     if (d < 0)
     {
-        fail("paneswap: left, down, up or right");
+        fail("windowswap: left, down, up or right");
         return -1;
     }
     Pane *p = pane_focused(), *q = p ? pane_neighbour(p, d) : NULL;
@@ -145,7 +145,7 @@ static void pane_move_to(const char *window_id)
     const char *anchor = json_get_str(w, "focused_block_id", NULL);
     if (!anchor || !app.focused[0])
     {
-        notify(true, "panetotab: that tab has no pane to go beside");
+        notify(true, "windowtotab: that tab has no window to go beside");
         return;
     }
     pane_move_beside(app.focused, anchor);
@@ -235,14 +235,14 @@ static void pane_to_tab_after(const char *block_id)
     pane_to_new_tab(block_id, current + 1 < app.tab_count ? app.tabs[current + 1].id : "", NULL);
 }
 
-// :panetotab: choose a tab to move the pane to; :panetotab new: to a new tab, after this one (Neovim's <C-w>T)
-static s32 command_panetotab(Args *a)
+// :windowtotab: choose a tab to move the pane to; :windowtotab new: to a new tab, after this one (Neovim's <C-w>T)
+static s32 command_windowtotab(Args *a)
 {
     if (command_arg(a, 1) && !strcmp(command_arg(a, 1), "new"))
     {
         if (!app.focused[0] || pane_count_in_tab() < 2)
         {
-            fail("panetotab: the pane is alone in its tab");
+            fail("windowtotab: the window is alone in its tab");
             return -1;
         }
         pane_to_tab_after(app.focused);
@@ -262,10 +262,10 @@ static s32 command_panetotab(Args *a)
     if (!choice.count)
     {
         choice_free();
-        fail("panetotab: no other tab");
+        fail("windowtotab: no other tab");
         return -1;
     }
-    return choice_open("move the pane to tab ", pane_on_pick_tab, NULL);
+    return choice_open("move the window to tab ", pane_on_pick_tab, NULL);
 }
 
 // :tabmove N (or :Ntabmove): after tab N (one before the first: first); +N, -N: N places on or back;
@@ -352,19 +352,22 @@ static s32 command_tabs(Args *a)
 // the tab, or the pane in a tab of its own, to another session; this one stays on screen
 static void pane_or_tab_to_session(bool pane, const char *session_id, const char *label)
 {
+    view_change_begin();
     if (pane && pane_count_in_tab() > 1)
     {
         PaneToNewTab move = {0};
-        copy_text(move.block_id, sizeof move.block_id, app.focused);
+        copy_text(move.block_id, sizeof move.block_id, view_bring_home(app.focused));
         copy_text(move.to_session, sizeof move.to_session, session_id);
         copy_text(move.from_tab, sizeof move.from_tab, app.active_tab);
         pane_make_tab(&move);
     }
     else
     {
+        views_bring_home(view_tab_json(app.active_tab));
         tab_transfer(app.active_tab, session_id);
     }
-    notify(false, "moved the %s to %s", pane ? "pane" : "tab", label);
+    view_change_end();
+    notify(false, "moved the %s to %s", pane ? "buffer" : "tab", label);
 }
 
 static void tab_on_pick_session(void *context, s32 idx, const char *query, const char *key)
@@ -412,7 +415,7 @@ static s32 command_to_session(Args *a, bool pane)
             }
         }
         scratch_end(scratch);
-        return choice_open(pane ? "move the pane to session " : "move the tab to session ",
+        return choice_open(pane ? "move the buffer to session " : "move the tab to session ",
                            pane ? pane_on_pick_session : tab_on_pick_session, NULL);
     }
     if (!strcmp(which, "next") || !strcmp(which, "+"))
@@ -444,7 +447,7 @@ static s32 command_tabtosession(Args *a)
     return command_to_session(a, false);
 }
 
-static s32 command_panetosession(Args *a)
+static s32 command_buffertosession(Args *a)
 {
     return app.focused[0] ? command_to_session(a, true) : 0;
 }
@@ -452,7 +455,7 @@ static s32 command_panetosession(Args *a)
 // ---------------------------------------------------------------------------
 // floating panes
 
-static s32 command_panefloat(Args *a)
+static s32 command_windowfloat(Args *a)
 {
     if (!app.focused[0])
     {
@@ -465,7 +468,7 @@ static s32 command_panefloat(Args *a)
         const char *anchor = blocks && blocks->child ? json_get_str(blocks->child, "block_id", NULL) : NULL;
         if (!anchor)
         {
-            fail("the tab has no tiled pane to go beside");
+            fail("the tab has no tiled window to go beside");
             return -1;
         }
         pane_move_beside(app.focused, anchor);
@@ -482,7 +485,7 @@ static s32 command_panefloat(Args *a)
 
 static s32 command_floatnew(Args *a)
 {
-    shell_new("session.new_layer", "\"bounds\":[0.1,0.08,0.8,0.84],\"focus\":true", a->rest, NULL);
+    shell_new("session.new_layer", "\"bounds\":[0.1,0.08,0.8,0.84],\"focus\":true", a->rest, NULL, NULL);
     return 0;
 }
 
@@ -492,7 +495,7 @@ static const Json *float_focused(const char *command)
     const Json *layer = app.focused[0] ? view_layer_of(app.focused) : NULL;
     if (!layer || strcmp(json_get_str(layer, "kind", ""), "floating") != 0)
     {
-        fail("%s: the pane isn't floating (:floats lists the floats)", command);
+        fail("%s: the window isn't floating (:floats lists the floats)", command);
         return NULL;
     }
     return layer;
@@ -523,8 +526,8 @@ static s32 float_change(Args *a, bool resize)
     {
         return -1;
     }
-    s64 cells = command_arg(a, 2) ? strtol(command_arg(a, 2), NULL, 10) : app.opt.pane_resize_step;
-    cells = cells > 0 ? MIN(cells, 10000) : app.opt.pane_resize_step;
+    s64 cells = command_arg(a, 2) ? strtol(command_arg(a, 2), NULL, 10) : app.opt.window_resize_step;
+    cells = cells > 0 ? MIN(cells, 10000) : app.opt.window_resize_step;
     static const s32 dx[] = {-1, 0, 0, 1}, dy[] = {0, 1, -1, 0};
     f64 bounds[4];
     float_bounds(layer, bounds);
@@ -591,7 +594,7 @@ static s32 command_floatclose(Args *a)
     {
         return -1;
     }
-    if (!app.opt.pane_hidden || !float_visible_without(layer))
+    if ((!app.opt.hidden && !app.second_view_count) || !float_visible_without(layer))
     { // (the tab's only panes on show: the float ends)
         return float_layer_call("floatclose", "session.close_layer");
     }
@@ -634,7 +637,7 @@ static s32 float_minimize(const Json *layer)
 {
     if (!float_visible_without(layer))
     {
-        fail("floatminimize: the tab's only visible panes");
+        fail("floatminimize: the tab's only visible windows");
         return -1;
     }
     float_set_state(json_get_str(layer, "layer_id", ""), true, false);
@@ -663,7 +666,7 @@ static s32 command_floatminimize(Args *a)
         }
         if (!tiled)
         {
-            fail("floatminimize: the tab has no tiled pane to keep visible");
+            fail("floatminimize: the tab has no tiled window to keep visible");
             return -1;
         }
         for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
@@ -677,7 +680,7 @@ static s32 command_floatminimize(Args *a)
         }
         if (!count)
         {
-            notify(false, "no floating pane to minimize");
+            notify(false, "no floating window to minimize");
         }
         return 0;
     }
@@ -697,7 +700,7 @@ static s32 command_floatminimize(Args *a)
     }
     if (!count)
     {
-        notify(false, "no floating pane to minimize or bring back");
+        notify(false, "no floating window to minimize or bring back");
     }
     return 0;
 }
@@ -725,7 +728,7 @@ static void float_on_pick(void *context, s32 index, const char *query, const cha
     }
     if (!layer)
     {
-        notify(true, "floats: that floating pane is gone");
+        notify(true, "floats: that floating window is gone");
         return;
     }
     if (key && !strcmp(key, "ctrl-x"))
@@ -772,7 +775,7 @@ static s32 command_floats(Args *a)
     if (!list.count)
     {
         arena_release(arena);
-        notify(false, "no floating panes in this tab (:floatnew opens one)");
+        notify(false, "no floating windows in this tab (:floatnew opens one)");
         return 0;
     }
     PickerOptions picker_options = {.prompt = "float ",
@@ -800,21 +803,21 @@ static void pane_on_rename(void *context, s32 index, const char *text, const cha
 
 // name the focused pane: its name shows in its border, its tab's name and the lists; none asks (empty gives back
 // Rex's)
-static s32 command_panerename(Args *a)
+static s32 command_bufferrename(Args *a)
 {
     if (!app.focused[0])
     {
-        fail("panerename: no pane");
+        fail("bufferrename: no buffer");
         return -1;
     }
     if (a->rest && *a->rest)
     {
-        pane_rename(app.focused, a->rest);
+        pane_rename(app.focused_buffer, a->rest);
         return 0;
     }
-    const char *label = view_block_label(app.focused);
-    prompt_open("rename pane (empty: its own name): ", label ? label : "", false, pane_on_rename, app.focused,
-                strlen(app.focused) + 1);
+    const char *label = view_block_label(app.focused_buffer);
+    prompt_open("rename buffer (empty: its own name): ", label ? label : "", false, pane_on_rename, app.focused_buffer,
+                strlen(app.focused_buffer) + 1);
     return 0;
 }
 
@@ -836,6 +839,11 @@ static void panes_on_pick(void *context, s32 index, const char *query, const cha
     const PaneInfo *info = &list->panes[index];
     if (!key)
     {
+        view_show(info->block_id);
+        return;
+    }
+    if (!strcmp(key, "ctrl-g"))
+    {
         navigation_defer_switch(info->session_id, info->block_id);
         return;
     }
@@ -843,22 +851,17 @@ static void panes_on_pick(void *context, s32 index, const char *query, const cha
     {
         if (hidden_delete(info->session_id, info->block_id, true))
         {
-            notify_failure("panes");
+            notify_failure("buffers");
         }
-        return;
-    }
-    if (!hidden_has(info->block_id))
-    {
-        notify(true, "panes: only a hidden pane goes in a split or a new tab");
         return;
     }
     if (!strcmp(key, "ctrl-t"))
     {
-        pane_to_tab_after(info->block_id);
+        view_show_in_tab(info->block_id);
         return;
     }
     bool down = !strcmp(key, "ctrl-s");
-    hidden_show_beside(info->block_id, down ? "vertical" : "horizontal", "after");
+    view_show_beside(info->block_id, down ? "vertical" : "horizontal", "after");
 }
 
 // A pane's marks, as Neovim's :ls marks its buffers: % focused, # focused before it, a in a tab, h hidden, R its
@@ -869,9 +872,9 @@ static void panes_flags(const PaneInfo *info, char *out, u64 size)
     const Pane *pane = pane_by_id(info->block_id);
     bool exited = (pane && pane->exited) || (activity && activity->exited);
     snprintf(out, size, "%c%c%c%c",
-             !strcmp(info->block_id, app.focused)            ? '%'
-             : !strcmp(info->block_id, app.previous_focused) ? '#'
-                                                             : ' ',
+             !strcmp(info->block_id, app.focused_buffer)    ? '%'
+             : !strcmp(info->block_id, app.previous_buffer) ? '#'
+                                                            : ' ',
              info->hidden ? 'h' : 'a', exited ? 'F' : 'R', pane && pane->at_prompt ? '>' : ' ');
 }
 
@@ -882,7 +885,7 @@ static s32 panes_compare(const void *x, const void *y)
 
 // the session's panes, to go to one, as Neovim's :ls: type its number, name, program, tab or state ("blocked"). A
 // row: "  3 %aR>  name  program   2 tab   state"
-static s32 command_panes(Args *a)
+static s32 command_buffers(Args *a)
 {
     picker_close(); // (one open: its callback lets go of what it has)
     Arena *arena = arena_create(16 * 1024);
@@ -891,7 +894,7 @@ static s32 command_panes(Args *a)
     if (count <= 0)
     {
         arena_release(arena);
-        fail("no panes");
+        fail("no buffers");
         return -1;
     }
     qsort(items, (u64)count, sizeof *items, panes_compare);
@@ -919,20 +922,21 @@ static s32 command_panes(Args *a)
         lines[i] = arena_copy_text(arena, line);
     }
     PickerOptions picker_options = {
-        .prompt = "go to pane ",
-        .hint = "a hidden one: enter here · ctrl-v ctrl-s in a split · ctrl-t in a new tab · ctrl-x ends it",
-        .keys = "ctrl-v,ctrl-s,ctrl-t,ctrl-x",
+        .prompt = "buffer ",
+        .hint =
+            "enter here · ctrl-v ctrl-s in a split · ctrl-t in a new tab · ctrl-g go to its window · ctrl-x ends it",
+        .keys = "ctrl-v,ctrl-s,ctrl-t,ctrl-g,ctrl-x",
         .arena = arena};
     PaneList list = {items, count};
     return picker_open(lines, count, &picker_options, panes_on_pick, &list, sizeof list);
 }
 
 // :pane TARGET, Neovim's :buffer: go to the pane; a hidden one comes in this one's place
-static s32 command_pane(Args *a)
+static s32 command_buffer(Args *a)
 {
     if (!a->rest || !*a->rest)
     {
-        fail("pane: a pane's number or name (:ls lists them)");
+        fail("buffer: a buffer's number or name (:ls lists them)");
         return -1;
     }
     PaneInfo info;
@@ -940,7 +944,12 @@ static s32 command_pane(Args *a)
     {
         return -1;
     }
-    navigation_defer_switch(info.session_id, info.block_id);
+    if (strcmp(info.session_id, app.session_id) != 0)
+    { // (a whole id: another session's)
+        navigation_defer_switch(info.session_id, info.block_id);
+        return 0;
+    }
+    view_show(info.block_id);
     return 0;
 }
 
@@ -993,8 +1002,13 @@ static s32 command_ports(Args *a)
             for (const Json *b = blocks ? blocks->child : NULL; b && pane_count < (s32)array_count(requests);
                  b = b->next)
             {
-                const char *block_id = json_get_str(b, "block_id", "");
-                if ((strcmp(block_id, app.focused) == 0) != (pass == 0))
+                const char *block_id = view_buffer_of(json_get_str(b, "block_id", ""));
+                bool twice = false; // (two windows of the tab show it)
+                for (s32 i = 0; i < pane_count && !twice; i++)
+                {
+                    twice = !strcmp(block_ids[i], block_id);
+                }
+                if (twice || (strcmp(block_id, app.focused_buffer) == 0) != (pass == 0))
                 {
                     continue;
                 }
@@ -1036,7 +1050,7 @@ static s32 command_ports(Args *a)
     {
         choice_free();
         notify(false, pane_count && unsupported == pane_count ? "this Rex server can't list ports"
-                                                              : "nothing listens on a port in this tab's panes");
+                                                              : "nothing listens on a port in this tab's windows");
         return 0;
     }
     return choice_open("open port ", ports_on_pick, "ports");
@@ -1058,7 +1072,7 @@ static s32 pane_terminal_call(Args *a, const char *command, const char *method)
     else if (app.focused[0])
     {
         copy_text(info.session_id, sizeof info.session_id, app.session_id);
-        copy_text(info.block_id, sizeof info.block_id, app.focused);
+        copy_text(info.block_id, sizeof info.block_id, app.focused_buffer);
     }
     else
     {
@@ -1074,14 +1088,14 @@ static s32 pane_terminal_call(Args *a, const char *command, const char *method)
     return 0;
 }
 
-static s32 command_paneclear(Args *a)
+static s32 command_bufferclear(Args *a)
 {
-    return pane_terminal_call(a, "paneclear", "clear");
+    return pane_terminal_call(a, "bufferclear", "clear");
 }
 
-static s32 command_panereset(Args *a)
+static s32 command_bufferreset(Args *a)
 {
-    return pane_terminal_call(a, "panereset", "reset");
+    return pane_terminal_call(a, "bufferreset", "reset");
 }
 
 // ---------------------------------------------------------------------------
@@ -1117,7 +1131,7 @@ static void pane_balance_node(const Json *node, s32 depth)
     pane_balance_node(after, depth + 1);
 }
 
-static s32 command_panebalance(Args *a)
+static s32 command_windowbalance(Args *a)
 {
     const Json *t = view_tiled_layer();
     if (t)
@@ -1130,7 +1144,7 @@ static s32 command_panebalance(Args *a)
 // ---------------------------------------------------------------------------
 // scrolling
 
-static s32 command_panescroll(Args *a)
+static s32 command_windowscroll(Args *a)
 {
     const char *w = a->argc > 1 ? a->argv[1] : "";
     Pane *p = pane_focused();
@@ -1156,7 +1170,7 @@ static s32 command_panescroll(Args *a)
         const char *which = a->argc > 2 ? a->argv[2] : "";
         if (strcmp(which, "next") != 0 && strcmp(which, "previous") != 0)
         {
-            fail("panescroll: prompt next or prompt previous");
+            fail("windowscroll: prompt next or prompt previous");
             return -1;
         }
         if (app.mode != MODE_NORMAL)
@@ -1171,7 +1185,7 @@ static s32 command_panescroll(Args *a)
     }
     else
     {
-        fail("panescroll: N, pageup, pagedown, top, bottom or prompt");
+        fail("windowscroll: N, pageup, pagedown, top, bottom or prompt");
         return -1;
     }
     return 0;

@@ -32,8 +32,8 @@ have runs nothing and says which they are (`:tab`). Your own commands
 2. Lists           |commands-lists|
 3. Sessions        |commands-sessions|
 4. Tabs            |commands-tabs|
-5. Panes           |commands-panes|
-6. Floats          |commands-floats|
+5. Windows           |commands-windows|
+7. Floats          |commands-floats|
 7. Theme and font  |commands-look|
 
 ==============================================================================
@@ -62,11 +62,11 @@ have runs nothing and says which they are (`:tab`). Your own commands
                         {key}={value} arguments: `:action dev`, `:action
                         com.superlogical.terminal.reset`. It completes every
                         action's name, Rex's block methods too.
-:u[ndo]                 Bring back what you closed last (a pane, tab or       *:u* *:undo*
-                        session), its programs still running: a pane or tab
+:u[ndo]                 Bring back what you closed last (a window, tab or       *:u* *:undo*
+                        session), its programs still running: a window or tab
                         that was hidden where it was, one that ended within
                         |'undo_seconds'|. <leader>u.
-:historyback            Go back to the pane you were in, in any session.    *:historyback*
+:historyback            Go back to the window you were in, in any session.    *:historyback*
                         <leader><.
 :historyforward         Return to where `:historyback` left. <leader>>.  *:historyforward*
 :mod[e] normal|terminal Change the mode (|:mode|).
@@ -78,7 +78,7 @@ have runs nothing and says which they are (`:tab`). Your own commands
                         by <Esc>. In Lua: |rextty.feedkeys()|.
 :norm[al]               From TERMINAL mode: the keys you type next, for one
                         NORMAL command, then TERMINAL again (|<M-Space>|).
-:search [backward]      Search the pane's text in NORMAL mode (|/|).             *:search*
+:search [backward]      Search the buffer's text in NORMAL mode (|/|).             *:search*
 :search next|previous   The last search's next match, or the one before, in
                         NORMAL mode (|n|, |N|).
 :tutor [lesson]         The tutor (|tutor|).
@@ -113,27 +113,23 @@ Each opens a list in the minibuffer (|minibuffer.txt|): type to filter,
                         session: waiting first, then done and failed
                         (|activity-marks|). ]a.
 :activityprevious       The previous one. [a.                        *:activityprevious*
-:resumes                What Rex would start again in this pane after a         *:resumes*
+:resumes                What Rex would start again in this window after a         *:resumes*
                         restart, or why not (|program-resume|). <leader>fr.
 :themes                 The themes, each shown as you move to it; <Enter>        *:themes*
                         keeps it, <Esc> goes back (|themes.txt|).
-:panes                  The session's panes, as Neovim's `:ls` its buffers:        *:panes*
-                        number (`:b 3`), marks, name and program, tab, state.
-                        Type `claude` or `blocked` and <Enter> goes there.
-                        <leader>fb.
-                        Another session has its own: `:sessions` first. The
-                        marks:
-                          `%`  the focused pane   `#`  the one before it
-                          `a`  in a tab           `h`  hidden
+:ls                     The session's buffers, hidden ones too: number      *:ls* *:buffers*
+:buffers                (`:b 3`), marks, name and program, tab, state. Type
+                        `claude` or `blocked` to find one. <CR> shows it in
+                        this window, <C-v> and <C-s> in a split, <C-t> in a
+                        new tab after this one; <C-g> goes to its window, <C-x>
+                        ends it. <leader>fb. The marks:
+                          `%`  the focused one    `#`  the one before it
+                          `a`  a window shows it  `h`  hidden
                           `R`  its program runs   `F`  it finished
                           `>`  its shell is at its prompt
-                        On a |hidden-panes| row <Enter> shows it in this
-                        pane's place, <C-v> and <C-s> in a split, <C-t> in a
-                        new tab after this one. <C-x> ends the pane.
-                                                  *:ls* *:buffers*
 :ports                  The ports the tab's programs listen on; <Enter>            *:ports*
                         opens `http://localhost:PORT`.
-:floats                 The tab's floating panes: <Enter> brings one back and     *:floats*
+:floats                 The tab's floating windows: <Enter> brings one back and     *:floats*
                         focuses it, <C-x> minimizes it.
 
 ==============================================================================
@@ -168,7 +164,7 @@ shown before.
 :tabs                   The tabs, to go to one: `%` the one shown, `#` the one     *:tabs*
                         before it.
 :tabnew [name]          Open a tab after this one, with a shell in the focused    *:tabnew*
-                        pane's directory. `:0tabnew` first, `:$tabnew` last,
+                        buffer's directory. `:0tabnew` first, `:$tabnew` last,
                         `:Ntabnew` after tab N. <leader>tn.
 :tabn[ext] [N]          The next tab (after the last: the first), or that  *:tabn* *:tabnext*
                         (`:tabnext 3`, `:3tabnext`, `:tabnext #`). `gt`, `{N}gt`,
@@ -183,7 +179,7 @@ shown before.
                         and `forward`: a place.
 :tabtosession [next|previous|name]  Move the tab to another session;      *:tabtosession*
                         none: choose one. <leader>ts.
-:tabc[lose] [N]         Close this tab (its panes hidden), or tab N; *:tabc* *:tabclose*
+:tabc[lose] [N]         Close this tab (its windows hidden), or tab N; *:tabc* *:tabclose*
                         tab on the right comes (on the left from the last),
                         as Neovim's.
 :tabo[nly] [N]          Close every other tab (but tab N).          *:tabo* *:tabonly*
@@ -192,118 +188,130 @@ shown before.
 :tabunread              Mark this tab with `•` until you come back to it.      *:tabunread*
 
 ==============================================================================
-5. Panes                                                      *commands-panes*
+5. Windows                                                  *commands-windows*
 
-See |layout.txt|.
+See |window|.
 
-                                                                 *pane-target*
-A session's panes have numbers and names of their own, as a Neovim's buffers:
-  `0`             the focused pane (in Lua, nil too)
-  `3`             its number (`:ls`). It keeps it while you're attached, and no
-                  other pane gets it
-  `#`             the pane focused before this one (Neovim's `:b #`)
-  `tests`         its name (|:panerename|)
-  `c7c819`        its Rex id, or the end of it (4 characters or more)
-A name two of them have is an error that asks for the number. A script names a
-pane by its name or its Rex id (`rex focus`, `rex send -b`), which a shell in it
-has in `$REX_BLOCK`; the whole id works from any session. >
-    :panerename tests
-    :pane tests
-    rextty.pane.send("make<CR>", { pane = "tests", keys = true })
-    rex send --submit -b tests make
-<
-:pane {target}          Go to the pane. A hidden one comes in                  *:pane* *:b*
-:b[uffer] {target}      this one's place, which is hidden (|hidden-panes|).
-                        `:b #`: the pane before this one.
-:panesplit [{dir}|auto] [{program}]                                      *:panesplit*
-                        Split the pane: a new shell to the {dir} (`right`
-                        when none), in the same directory. `auto` splits
-                        along the longer side. <C-w>v, <C-w>s. With a
-                        {program}, it runs in place of the shell (as Neovim's
-                        `:terminal {cmd}`), by `sh` after your shell's startup
-                        files: `:panesplit down htop`. The pane closes when it
-                        ends.
-:panefocus {dir}|next|previous  Focus another pane. <C-w>h/j/k/l.          *:panefocus*
-                        `first`: the top left one, `last`: the bottom right
-                        one (<C-w>t, <C-w>b).
-:panenavigate {dir}     As `:panefocus`, but in a Neovim pane Neovim's       *:panenavigate*
+:sp[lit] [{dir}|auto] [{program}]                               *:sp* *:split*
+                        A second window on this buffer, below (or to the
+                        {dir}; `auto`: along the longer side). <C-w>s. With a
+                        {program}: a new buffer that runs it, by `sh` after
+                        your shell's startup files, and ends with it:
+                        `:split htop`.
+:vs[plit] [{dir}|auto] [{program}]                             *:vs* *:vsplit*
+                        The same, to the right. <C-w>v.
+:new [{dir}|auto] [{program}]                                           *:new*
+                        A new window with a new shell, below, in the same
+                        directory.
+:vne[w] [{dir}|auto] [{program}]                                *:vne* *:vnew*
+                        The same, to the right. <C-w>n.
+:clo[se]                Close the window. Its buffer keeps running, hidden   *:clo* *:close*
+                        if no other window shows it (|hidden-buffers|). <C-w>q.
+:on[ly]                 Close every other window in the tab. <C-w>o.     *:on* *:only*
+:res[ize] {dir} [N]     Move the window's border N cells                  *:res* *:resize*
+                        (|'window_resize_step'|). <M-S-h/j/k/l>.
+:windowfocus {dir}|next|previous                                *:windowfocus*
+                        Focus another window. <C-w>h/j/k/l. `first`: the top
+                        left one, `last`: the bottom right one (<C-w>t, <C-w>b).
+:windownavigate {dir}   As `:windowfocus`, but in a Neovim buffer Neovim's  *:windownavigate*
                         own windows first. <M-h/j/k/l>.
-:paneresize {dir} [N]   Move the pane's border N cells (|'pane_resize_step'|).  *:paneresize*
-                        <M-S-h/j/k/l>.
-:paneswap {dir}         Swap the pane with its neighbour. <C-w>H/J/K/L.        *:paneswap*
-:panetotab [new]        Move the pane to another tab: choose one. `new`: to a  *:panetotab*
-                        new tab after this one, as Neovim's <C-w>T.
-                        <leader>pt.
-:panetosession [next|previous|name]                              *:panetosession*
-                        Move the pane to another session, its program still
-                        running: it has a tab of its own there. You stay
-                        here. None: choose one. <leader>ps.
-:panezoom               Zoom the pane to fill the tab; again: back. <C-w>z.    *:panezoom*
-:panerename [name]      Name the pane: on its float, its tab and the         *:panerename*
-                        lists. Empty: its own name again.
-:panebalance            Share the space evenly between the panes. <C-w>=.   *:panebalance*
-:panefloat              Float the pane, or put a float back in the layout.    *:panefloat*
-                        <leader>po.
-:panesend [{text}]      Type text into the pane, its keys in Neovim's             *:panesend*
-                        notation (|key-notation|): `:panesend make<CR>` runs
-                        `make`, `:panesend <C-c>` stops it, `<lt>` is a `<`.
-                        Rex's spelling works too (`<ctrl+c>`), and `<leader>`
-                        sends the leader key itself. In Lua:
-                        |rextty.pane.send()|.
-                        No text: the next key you press goes to the pane as
-                        it is, whatever rextty binds it to (Vim's <C-v>).
-                        <C-\><C-v> (|<C-\><C-v>|).
-:panescroll {N}|pageup|pagedown|top|bottom  Scroll the pane's view.         *:panescroll*
-:panescroll prompt next|previous
+:windowswap {dir}       Swap the window with its neighbour. <C-w>H/J/K/L.      *:windowswap*
+:windowtotab [new]      Move the window to another tab: choose one. `new`: to *:windowtotab*
+                        a new tab after this one, as Neovim's <C-w>T.
+                        <leader>wt.
+:windowzoom             Zoom the window to fill the tab; again: back. <C-w>z.  *:windowzoom*
+:windowbalance          Share the space evenly between the windows. <C-w>=. *:windowbalance*
+:windowfloat            Float the window, or put a float back in the layout.  *:windowfloat*
+                        <leader>wo.
+:windowscroll {N}|pageup|pagedown|top|bottom                   *:windowscroll*
+                        Scroll the window.
+:windowscroll prompt next|previous
                         NORMAL mode, at the shell's next prompt or the one
                         before (|]]|, |[[|; |shell-integration|).
-:paneclear [{pane}]     Clear the pane's screen and scrollback, keeping the     *:paneclear*
-                        line being typed (as `clear`). Not while a full-screen
-                        program runs. {pane}: a |pane-target|.
-:panereset [{pane}]     Reset the pane's terminal: modes and colours as at      *:panereset*
-                        the start, the screen cleared; the program keeps
-                        running. For a terminal left in a strange state.
-:paneclose              Close the pane: it is hidden, its program running     *:paneclose* *:clo*
-:clo[se]                (|hidden-panes|). <C-w>q.
-:paneonly               Close every other pane in the tab: hidden too.       *:paneonly* *:on*
-:on[ly]                 <C-w>o.
-:panedelete[!] [{pane}] End the pane and its program, in a tab or hidden   *:panedelete* *:bd*
-:bd[elete][!] [{pane}]  ({pane}: a |pane-target|; none: this one). `:undo`
-                        brings back one that was in a tab. A hidden one is
-                        gone for good, so rextty asks first while a program
-                        runs in it (`!`: it doesn't).
-:panerestore [{dir}] [{pane}]                              *:panerestore* *:sb*
-:sb[uffer] [{dir}] [{pane}]
-                        Bring a hidden pane back in a split, to the right or
-                        the {dir}. None named: the one focused last.
-:panenext               The next hidden pane, in this one's place. Going     *:panenext* *:bn*
-:bn[ext]                on shows each in turn.
-:paneprevious           The one before.                                  *:paneprevious* *:bp*
-:bp[revious]
 
 ==============================================================================
-6. Floats                                                    *commands-floats*
+6. Buffers                                                  *commands-buffers*
+
+See |buffers|.
+
+                                                               *buffer-target*
+A session's buffers have numbers and names, as Neovim's:
+  `0`             the focused window's (in Lua, nil too)
+  `3`             its number (`:ls`). It keeps it while you're attached, and no
+                  other buffer gets it
+  `#`             the one focused before this one
+  `tests`         its name (|:bufferrename|)
+  `c7c819`        its Rex id, or the end of it (4 characters or more)
+A name two of them have is an error that asks for the number. A script names a
+buffer by its name or its Rex id (`rex focus`, `rex send -b`), which a shell in
+it has in `$REX_BLOCK`; the whole id works from any session. >
+    :bufferrename tests
+    :buffer tests
+    rextty.buffer.send("make<CR>", { buffer = "tests", keys = true })
+    rex send --submit -b tests make
+<
+:b[uffer] {buffer}      Show the buffer in this window; the one it showed is   *:b* *:buffer*
+                        hidden, if no other window shows it. `:b #`: the
+                        one before.
+:te[rminal] [{program}] A new shell in this window, in the same directory,  *:te* *:terminal*
+                        or the {program}. The buffer it showed is hidden.
+:bn[ext]                Show the next buffer in this window, by number;       *:bn* *:bnext*
+                        after the last, the first.
+:bp[revious]            The one before.                                   *:bp* *:bprevious*
+:sb[uffer] [{dir}] [{buffer}]                                  *:sb* *:sbuffer*
+                        Show a buffer in a split, to the right or the {dir}.
+                        None named: the one hidden last.
+:bd[elete][!] [{buffer}]                                       *:bd* *:bdelete*
+                        End the buffer and its program (none: this one), and
+                        close its windows. `:undo` brings back one that a
+                        window showed. A hidden one is gone for good, so
+                        rextty asks first while a program runs in it (`!`: it
+                        doesn't). <leader>bd.
+:bufferrename [name]    Name the buffer: on its float, its tab and the       *:bufferrename*
+                        lists. Empty: its own name again. <leader>br.
+:buffertosession [next|previous|name]                       *:buffertosession*
+                        Move the buffer to another session, its program still
+                        running: it has a tab of its own there. You stay
+                        here. None: choose one. <leader>bs.
+:buffersend [{text}]    Type text into the buffer, its keys in Neovim's        *:buffersend*
+                        notation (|key-notation|): `:buffersend make<CR>` runs
+                        `make`, `:buffersend <C-c>` stops it, `<lt>` is a `<`.
+                        Rex's spelling works too (`<ctrl+c>`), and `<leader>`
+                        sends the leader key itself. In Lua:
+                        |rextty.buffer.send()|.
+                        No text: the next key you press goes to the program as
+                        it is, whatever rextty binds it to (Vim's <C-v>).
+                        <C-\><C-v> (|<C-\><C-v>|).
+:bufferclear [{buffer}] Clear its screen and scrollback, keeping the line     *:bufferclear*
+                        being typed (as `clear`). Not while a full-screen
+                        program runs. {buffer}: a |buffer-target|.
+:bufferreset [{buffer}] Reset its terminal: modes and colours as at the       *:bufferreset*
+                        start, the screen cleared; the program keeps running.
+                        For a terminal left in a strange state.
+
+==============================================================================
+7. Floats                                                    *commands-floats*
 
 See |float|.
 
 :floatnew [{program}]   Open a floating shell, or the program (as             *:floatnew*
-                        |:panesplit|). <leader>pf.
-:floatmove {dir} [N]    Move the focused float N cells (|'pane_resize_step'|).  *:floatmove*
+                        |:split|). <leader>wf.
+:floatmove {dir} [N]    Move the focused float N cells (|'window_resize_step'|).  *:floatmove*
 :floatresize {dir} [N]  Move the float's right edge (`left`, `right`) or     *:floatresize*
                         bottom edge (`up`, `down`) N cells.
 :floatraise             Bring the float in front of the others.              *:floatraise*
 :floatlower             Put the float behind the others.                     *:floatlower*
-:floatclose             Close the float: its panes are hidden.               *:floatclose*
+:floatclose             Close the float: its windows are hidden.               *:floatclose*
 :floatminimize [all]    Minimize the focused float; `all`: every float of   *:floatminimize*
                         the tab. With no float focused: bring them all back.
 :floats                 The tab's floats (|:floats|).
 
 ==============================================================================
-7. Theme and font                                              *commands-look*
+8. Theme and font                                              *commands-look*
 
 :theme [name]           Show a theme now, for dark and light; none: say      *:theme*
                         which is shown. To choose one: |:themes|. For good:
                         |'theme'|.
-:fontincrease           The window: the text a point bigger. `+`.          *:fontincrease*
-:fontdecrease           The window: a point smaller. `-`.                  *:fontdecrease*
-:fontreset              The window: the text at |'font_size'|. `=`.           *:fontreset*
+:fontincrease           The app window: the text a point bigger. `+`.          *:fontincrease*
+:fontdecrease           The app window: a point smaller. `-`.                  *:fontdecrease*
+:fontreset              The app window: the text at |'font_size'|. `=`.           *:fontreset*

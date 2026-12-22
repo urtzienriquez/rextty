@@ -30,8 +30,8 @@ A value with a port or a scheme is always an address; a word is a label first.
 HTTPS checks the server's certificate against the system's trusted ones.
 `rextty -S {server} sessions` lists that server's sessions.
 
-Inside a pane of rextty, `rextty --tui -S {server}` runs as it is, but never
-shows the session holding that pane (it would draw its own drawing): it takes
+Inside a buffer of rextty, `rextty --tui -S {server}` runs as it is, but never
+shows the session holding that buffer (it would draw its own drawing): it takes
 another session of the server, or says so. `rextty --tui -S {server} {name}`
 picks one.
 
@@ -55,11 +55,11 @@ WHAT WORKS ONLY ON THIS MACHINE'S SERVER                         *remote-limits*
 
 The programs of another machine's server run there, so what passes files or
 ports of this machine to them says so instead, for now:
-  |:help|, |K| and |:tutor|     the reader pane shows a file of this machine
+  |:help|, |K| and |:tutor|     the reader window shows a file of this machine
   |:sessionsave|, |:sessionrestore|   saves are files of this machine
   |:ports|, `gx` on a localhost link or a path   they are on the server's
                               machine: rextty can't forward them yet
-  dropping files on the window    their paths are this machine's
+  dropping files on the app window    their paths are this machine's
   |'shell_integration'|       new bash shells start without rextty's script
 
 `rextty help` reads the help in a shell anywhere.

@@ -164,7 +164,7 @@ static void pane_input_send_to(Pane *p, const void *data, u64 n)
     {
         return;
     }
-    PaneInputQueue *queue = pane_input_queue(app.session_id, p->block_id);
+    PaneInputQueue *queue = pane_input_queue(app.session_id, p->buffer_id);
     if (pane_input_is_full(queue))
     {
         return;
@@ -197,7 +197,7 @@ static void pane_input_add_key(PaneInputQueue *queue, Key key)
 // a key count times, encoded by Rex for the program's keyboard modes (arrows: its cursor keys' mode)
 static void pane_input_send_key(Pane *p, Key key, s32 count)
 {
-    PaneInputQueue *queue = p ? pane_input_queue(app.session_id, p->block_id) : NULL;
+    PaneInputQueue *queue = p ? pane_input_queue(app.session_id, p->buffer_id) : NULL;
     if (!queue || pane_input_is_full(queue))
     {
         return;
@@ -213,7 +213,7 @@ static void pane_input_send_key(Pane *p, Key key, s32 count)
 // space where the program can't take a paste.
 static void pane_input_type(Pane *p, const char *text, u64 n)
 {
-    PaneInputQueue *queue = p && n ? pane_input_queue(app.session_id, p->block_id) : NULL;
+    PaneInputQueue *queue = p && n ? pane_input_queue(app.session_id, p->buffer_id) : NULL;
     if (!queue || pane_input_is_full(queue))
     {
         return;
@@ -308,7 +308,7 @@ static s32 pane_input_send_text(const char *session_id, const char *block_id, co
     PaneInputQueue *queue = pane_input_queue(session_id, block_id);
     if (pane_input_is_full(queue))
     {
-        fail("the pane isn't taking its input");
+        fail("the buffer isn't taking its input");
         return -1;
     }
     const char *kind = how.submit ? "paste" : "text";
@@ -324,7 +324,7 @@ static s32 pane_input_send_text(const char *session_id, const char *block_id, co
     {
         pane_input_add_part(queue, "key", "enter", 5);
     }
-    if (!strcmp(block_id, app.focused))
+    if (!strcmp(block_id, app.focused_buffer))
     {
         pane_scroll_to_bottom(pane_focused());
     }

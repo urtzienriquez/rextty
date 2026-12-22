@@ -1,11 +1,14 @@
-*gui.txt*  The window: rextty in a window of its own
+*gui.txt*  The app window: rextty in a window of its own
 
 ==============================================================================
 THE WINDOW                                                     *rextty-window*
 
+The rest of this help calls it the app window: a window by itself is a place
+that shows a buffer (|window|).
+
 `rextty` opens a window of its own, so no terminal runs underneath (|--tui|
 runs it in a terminal instead). It is the same client (sessions, tabs,
-splits, floats, undo, the keymap, init.lua), drawn by the window: tabs in a
+splits, floats, undo, the keymap, init.lua), drawn by the app window: tabs in a
 slim bar at the top (|'bar'|), thin borders, and |'theme'|'s colours (with
 none, `nvim_dark` and `nvim_light`). It reads no other program's
 configuration. >
@@ -32,7 +35,7 @@ KEYS                                                              *gui-keys*
 
 Keys go through libghostty-vt's encoder, so the kitty keyboard protocol,
 modifyOtherKeys and input methods (dead keys, compose) work as in Ghostty.
-The window keeps two for itself:
+The app window keeps two for itself:
 
   ctrl+shift+c      copy the selection                        *gui-copy*
   ctrl+shift+v      paste (bracketed when the program asks)   *gui-paste*
@@ -42,14 +45,14 @@ Pasting an image (a screenshot) keeps it in `~/.cache/rextty/pasted` and types
 its path: how a screenshot reaches Claude Code.
 
                                                                    *gui-drop*
-Files dropped on a pane are typed into it as paths.
+Files dropped on a buffer's window are typed into it as paths.
 
 The mouse: |mouse-gui|.
 
 ==============================================================================
 LIGHT AND DARK                                                  *gui-scheme*
 
-The window follows the desktop when it switches between light and dark, at
+The app window follows the desktop when it switches between light and dark, at
 once, with |'theme'|'s theme for each. The programs inside hear of it too:
 rextty gives Rex the colours, so Neovim, say, sees a light or dark
 background.

@@ -70,7 +70,8 @@ static void navigation_run_deferred(void)
 {
     if (app.hand_back)
     {
-        static const char *const moves[] = {"panefocus left", "panefocus down", "panefocus up", "panefocus right"};
+        static const char *const moves[] = {"windowfocus left", "windowfocus down", "windowfocus up",
+                                            "windowfocus right"};
         const char *command = moves[app.hand_back - 1];
         app.hand_back = 0;
         Pane *focused = pane_focused();
@@ -98,7 +99,7 @@ static void navigation_run_deferred(void)
     }
     else if (bid[0])
     {
-        pane_focus_block(bid);
+        pane_focus_block(view_window_of(bid));
     }
 }
 

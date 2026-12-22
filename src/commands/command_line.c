@@ -132,10 +132,10 @@ typedef struct
 {
     CommandKeysRow *rows; // (NULL: only counted)
     s32 count;
-    char panetype[64];
+    char buffertype[64];
 } CommandKeysPane;
 
-// a key of the focused pane's own (|paneplugin|): a row of :keys
+// a key of the focused pane's own (|bufferplugin|): a row of :keys
 static void command_keys_pane_row(void *context, const char *keys, const char *what, const char *modes)
 {
     CommandKeysPane *pane = context;
@@ -148,7 +148,7 @@ static void command_keys_pane_row(void *context, const char *keys, const char *w
                  !strcmp(modes, "n")   ? "normal"
                  : !strcmp(modes, "v") ? "visual"
                                        : modes);
-        snprintf(r->source, sizeof r->source, "this pane's (paneplugin %s)", pane->panetype);
+        snprintf(r->source, sizeof r->source, "this buffer's (bufferplugin %s)", pane->buffertype);
     }
     pane->count++;
 }
@@ -157,7 +157,7 @@ static s32 command_keys(Args *a)
 {
     // first every row's fields (the pane's own keys first: they win), then the columns as wide as what's in them
     CommandKeysPane pane = {0};
-    panetype_of(pane_focused(), pane.panetype, sizeof pane.panetype);
+    buffertype_of(pane_focused(), pane.buffertype, sizeof pane.buffertype);
     normal_each_pane_binding(command_keys_pane_row, &pane);
     s32 n = keymap_count();
     ArenaTemp scratch = scratch_begin(NULL);
@@ -274,16 +274,16 @@ static const Command commands[] = {
     {"tutor",           command_tutor,           "@lesson",                            "[LESSON] learn rextty by doing: lessons beside a shell, in a session of their own"},
     {"action",          command_action,          "@action",                            "NAME [ARGS] perform an action (pane.split direction=down)"},
     {"undo",            command_undo,            NULL,                                 "bring back what you closed or hid last, its programs still running"},
-    {"historyback",     command_historyback,     NULL,                                 "go back to the pane you were in (in any session)"},
+    {"historyback",     command_historyback,     NULL,                                 "go back to the window you were in (in any session)"},
     {"historyforward",  command_historyforward,  NULL,                                 "return to where historyback left"},
-    {"marks",           command_marks,           NULL,                                 "this pane's marks and the global ones (m), to go to one"},
+    {"marks",           command_marks,           NULL,                                 "this buffer's marks and the global ones (m), to go to one"},
     {"markdelete",      command_markdelete,      NULL,                                 "MARKS delete marks: letters and ranges (a b, a-d, A)"},
     {"jumps",           command_jumps,           NULL,                                 "the jump list (<C-o> and <C-i>), to go to a place on it"},
     {"jumpclear",       command_jumpclear,       NULL,                                 "empty the jump list"},
-    {"mode",            command_mode,            "normal terminal",                    "normal|terminal NORMAL: rextty's keys and the pane's text; TERMINAL: keys go to the program"},
+    {"mode",            command_mode,            "normal terminal",                    "normal|terminal NORMAL: rextty's keys and the buffer's text; TERMINAL: keys go to the program"},
     {"set",             command_set,             "@option",                            "[NAME? NAME=VALUE NAME noNAME] show or set options, as Neovim's (none: list them)"},
     {"normal",          command_normal,          NULL,                                 "[KEYS] run keys as typed in NORMAL mode (<leader>ff, 3k), then back; none: one command typed next"},
-    {"search",          command_search,          "backward forward next previous",     "[backward|next|previous] search the pane's text (NORMAL mode); next, previous: the last search's next match, or the one before"},
+    {"search",          command_search,          "backward forward next previous",     "[backward|next|previous] search the buffer's text (NORMAL mode); next, previous: the last search's next match, or the one before"},
     // lists to choose from
     {"keys",            command_keys,            NULL,                                 "the key bindings, and where each comes from"},
     {"commands",        command_commands,        NULL,                                 "the commands, with their keys (enter: type one)"},
@@ -296,10 +296,10 @@ static const Command commands[] = {
     {"activityprevious", command_activityprevious, NULL,                               "go to the previous agent that needs you, in every session"},
     {"resumes",         command_resumes,         NULL,                                 "what Rex would start again here after a restart"},
     {"themes",          command_themes,          NULL,                                 "the themes, each shown as you move to it (enter keeps it)"},
-    {"panes",           command_panes,           NULL,                                 "the session's panes, hidden ones too, to go to one (:ls)"},
-    {"pane",            command_pane,            "@pane",                              "N|NAME|# go to a pane; a hidden one comes here (:ls lists them)"},
+    {"buffers",        command_buffers,         NULL,                                 "the session's buffers, hidden ones too, to show one here (:ls)"},
+    {"buffer",         command_buffer,          "@buffer",                            "N|NAME|# show a buffer in this window (:ls lists them)"},
     {"ports",           command_ports,           NULL,                                 "the ports the tab's programs listen on (enter opens it)"},
-    {"floats",          command_floats,          NULL,                                 "the tab's floating panes, to bring one back (ctrl-x minimizes it)"},
+    {"floats",          command_floats,          NULL,                                 "the tab's floating windows, to bring one back (ctrl-x minimizes it)"},
     // sessions
     {"session",         command_session,         "@session",                           "NAME switch to a session"},
     {"server",          command_server,          "@server",                            "[SERVER] attach to another Rex server: a label of `rex hosts` or an address (none: say which)"},
@@ -321,39 +321,44 @@ static const Command commands[] = {
     {"tabrename",       command_tabrename,       NULL,                                 "[NAME] rename this tab"},
     {"tabmute",         command_tabmute,         NULL,                                 "mute this tab: no bells, marks or notifications (again: unmute)"},
     {"tabunread",       command_tabunread,       NULL,                                 "mark this tab unread: • until it is shown again"},
-    {"panerename",      command_panerename,      NULL,                                 "[NAME] name this pane (empty: give back its own name)"},
     {"tabmove",         command_tabmove,         "backward forward $",                 "[N|+N|-N|$|backward|forward] move the tab after tab N (0: first), N places, or last"},
     {"tabtosession",    command_tabtosession,    "@session next previous",             "[next|previous|NAME] move the tab to another session"},
-    {"tabclose",        command_tabclose,        "@tab $ #",                           "[N|+N|-N|$|#] close this tab, or that one (its panes hidden)"},
+    {"tabclose",        command_tabclose,        "@tab $ #",                           "[N|+N|-N|$|#] close this tab, or that one (its buffers keep running)"},
     {"tabonly",         command_tabonly,         "@tab $ #",                           "[N|+N|-N|$|#] close every other tab (but that one)"},
-    // panes
-    {"panesplit",       command_panesplit,       "right left down up auto",            "[right|left|down|up|auto] [PROGRAM] split the pane: a shell, or the program"},
-    {"panefocus",       command_panefocus,       "left down up right next previous first last", "left|down|up|right|next|previous|first|last focus another pane"},
-    {"panenavigate",    command_panenavigate,    "left down up right",                 "left|down|up|right like panefocus, but Neovim's own windows first"},
-    {"paneresize",      command_paneresize,      "left down up right",                 "left|down|up|right [N] move the pane's border"},
-    {"paneswap",        command_paneswap,        "left down up right",                 "left|down|up|right swap the pane with its neighbour"},
-    {"panetotab",       command_panetotab,       "new",                                "[new] move the pane to another tab, or to a new one"},
-    {"panetosession",   command_panetosession,   "@session next previous",             "[next|previous|NAME] move the pane to another session, in a tab of its own"},
-    {"panezoom",        command_panezoom,        NULL,                                 "zoom the pane (again to undo)"},
-    {"panebalance",     command_panebalance,     NULL,                                 "share the space evenly between the panes"},
-    {"panefloat",       command_panefloat,       NULL,                                 "float the pane, or put a float back in the layout"},
-    {"panesend",        command_panesend,        NULL,                                 "[TEXT] type text into the pane, keys in Neovim's notation (make<CR>, <C-c>, <leader>); none: the next key you press, as it is"},
-    {"panescroll",      command_panescroll,      "pageup pagedown top bottom prompt",  "N|pageup|pagedown|top|bottom|prompt next|prompt previous scroll the pane (prompt: to the shell's prompt, in NORMAL mode)"},
-    {"paneclear",       command_paneclear,       "@pane",                              "[PANE] clear the pane's screen and scrollback, keeping the line typed (not while a full-screen program runs)"},
-    {"panereset",       command_panereset,       "@pane",                              "[PANE] reset the pane's terminal: its modes and colours as at the start, the screen cleared; the program keeps running"},
-    {"paneclose",       command_paneclose,       NULL,                                 "close the pane: hidden, its program running ('pane_hidden')"},
-    {"paneonly",        command_paneonly,        NULL,                                 "close every other pane in the tab (hidden)"},
-    {"panedelete",      command_panedelete,      "@pane",                              "[PANE] end the pane and its program (a hidden one running a program: ! skips the question)"},
-    {"panerestore",     command_panerestore,     "right left down up @hidden",         "[right|left|down|up] [PANE] a hidden pane back, in a split (none: the last one)"},
-    {"panenext",        command_panenext,        NULL,                                 "the next hidden pane, in this one's place"},
-    {"paneprevious",    command_paneprevious,    NULL,                                 "the hidden pane before, in this one's place"},
+    // windows
+    {"split",          command_split,           "down up right left auto",            "[down|up|right|left|auto] [PROGRAM] a second window on this buffer (with a program: a new buffer that runs it)"},
+    {"vsplit",         command_vsplit,          "right left down up auto",            "[right|left|down|up|auto] [PROGRAM] the same, side by side"},
+    {"new",            command_new,             "down up right left auto",            "[down|up|right|left|auto] [PROGRAM] a new window with a new shell, or the program"},
+    {"vnew",           command_vnew,            "right left down up auto",            "[right|left|down|up|auto] [PROGRAM] the same, side by side"},
+    {"close",          command_close,           NULL,                                 "close the window; its buffer keeps running, hidden if no other window shows it ('hidden')"},
+    {"only",           command_only,            NULL,                                 "close every other window in the tab"},
+    {"resize",         command_resize,          "left down up right",                 "left|down|up|right [N] move the window's border"},
+    {"windowfocus",    command_windowfocus,     "left down up right next previous first last","left|down|up|right|next|previous|first|last focus another window"},
+    {"windownavigate", command_windownavigate,  "left down up right",                 "left|down|up|right like windowfocus, but Neovim's own windows first"},
+    {"windowswap",     command_windowswap,      "left down up right",                 "left|down|up|right swap the window with its neighbour"},
+    {"windowtotab",    command_windowtotab,     "new",                                "[new] move the window to another tab, or to a new one"},
+    {"windowzoom",     command_windowzoom,      NULL,                                 "zoom the window (again to undo)"},
+    {"windowbalance",  command_windowbalance,   NULL,                                 "share the space evenly between the windows"},
+    {"windowfloat",    command_windowfloat,     NULL,                                 "float the window, or put a float back in the layout"},
+    {"windowscroll",   command_windowscroll,    "pageup pagedown top bottom prompt",  "N|pageup|pagedown|top|bottom|prompt next|prompt previous scroll the window (prompt: to the shell's prompt, in NORMAL mode)"},
+    // buffers
+    {"terminal",       command_terminal,        NULL,                                 "[PROGRAM] a new shell in this window, or the program (the buffer it showed is hidden)"},
+    {"bnext",          command_bnext,           NULL,                                 "show the next buffer in this window"},
+    {"bprevious",      command_bprevious,       NULL,                                 "show the previous buffer in this window"},
+    {"sbuffer",        command_sbuffer,         "right left down up @buffer",         "[right|left|down|up] [BUFFER] show a buffer in a split (none: the one hidden last)"},
+    {"bdelete",        command_bdelete,         "@buffer",                            "[BUFFER] end the buffer and its program, and close its windows (a hidden one running a program: ! skips the question)"},
+    {"bufferrename",   command_bufferrename,    NULL,                                 "[NAME] name this buffer (empty: give back its own name)"},
+    {"buffertosession",command_buffertosession, "@session next previous",             "[next|previous|NAME] move the buffer to another session, in a tab of its own"},
+    {"buffersend",     command_buffersend,      NULL,                                 "[TEXT] type text into the buffer, keys in Neovim's notation (make<CR>, <C-c>, <leader>); none: the next key you press, as it is"},
+    {"bufferclear",    command_bufferclear,     "@buffer",                            "[BUFFER] clear its screen and scrollback, keeping the line typed (not while a full-screen program runs)"},
+    {"bufferreset",    command_bufferreset,     "@buffer",                            "[BUFFER] reset its terminal: its modes and colours as at the start, the screen cleared; the program keeps running"},
     // floats
     {"floatnew",        command_floatnew,        NULL,                                 "[PROGRAM] open a floating shell, or the program"},
     {"floatmove",       command_floatmove,       "left down up right",                 "left|down|up|right [N] move the float N cells"},
     {"floatresize",     command_floatresize,     "left down up right",                 "left|down|up|right [N] move the float's right or bottom edge N cells"},
     {"floatraise",      command_floatraise,      NULL,                                 "bring the float in front of the others"},
     {"floatlower",      command_floatlower,      NULL,                                 "put the float behind the others"},
-    {"floatclose",      command_floatclose,      NULL,                                 "close the float (its panes hidden)"},
+    {"floatclose",      command_floatclose,      NULL,                                 "close the float (its buffers keep running)"},
     {"floatminimize",   command_floatminimize,   "all",                                "[all] minimize the float (all: every float), or bring the floats back"},
     // the theme
     {"theme",           command_theme,           "@theme",                             "[NAME] show a theme, for dark and light (none: say which is shown)"},
@@ -384,18 +389,10 @@ static const struct
 } command_short[] = {
     {"tabn", "tabnext"},  {"tabp", "tabprevious"}, {"tabfir", "tabfirst"}, {"tabl", "tablast"}, {"tabm", "tabmove"},
     {"tabc", "tabclose"}, {"tabo", "tabonly"},     {"ec", "echo"},         {"se", "set"},       {"norm", "normal"},
-    {"redr", "redraw"},   {"mod", "mode"},         {"h", "help"},          {"u", "undo"},
-};
-
-// Neovim's buffer commands, for the panes: a pane is what a buffer is there, and hidden when no tab shows it. (Names of
-// their own, not beginnings of ours.)
-static const struct
-{
-    const char *shortest, *full, *name;
-} command_buffer[] = {
-    {"b", "buffer", "pane"},          {"ls", "ls", "panes"},         {"buffers", "buffers", "panes"},
-    {"bd", "bdelete", "panedelete"},  {"bn", "bnext", "panenext"},   {"bp", "bprevious", "paneprevious"},
-    {"sb", "sbuffer", "panerestore"}, {"clo", "close", "paneclose"}, {"on", "only", "paneonly"},
+    {"redr", "redraw"},   {"mod", "mode"},         {"h", "help"},          {"u", "undo"},       {"b", "buffer"},
+    {"bn", "bnext"},      {"bp", "bprevious"},     {"bd", "bdelete"},      {"sb", "sbuffer"},   {"sp", "split"},
+    {"vs", "vsplit"},     {"vne", "vnew"},         {"clo", "close"},       {"on", "only"},      {"res", "resize"},
+    {"te", "terminal"},
 };
 
 // a name and the n letters typed: does it begin so?
@@ -406,6 +403,7 @@ static bool command_begins(const char *name, const char *typed, u64 n)
 
 static s32 command_resolve(const char *typed, char *name, u64 size)
 {
+    typed = strcmp(typed, "ls") ? typed : "buffers"; // (Neovim's other name for it)
     copy_text(name, size, typed);
     u64 n = strlen(typed);
     if (!n || command_find(typed))
@@ -424,14 +422,6 @@ static s32 command_resolve(const char *typed, char *name, u64 size)
         if (n >= strlen(command_short[i].shortest) && command_begins(command_short[i].name, typed, n))
         {
             copy_text(name, size, command_short[i].name);
-            return 0;
-        }
-    }
-    for (u64 i = 0; i < array_count(command_buffer); i++)
-    {
-        if (n >= strlen(command_buffer[i].shortest) && command_begins(command_buffer[i].full, typed, n))
-        {
-            copy_text(name, size, command_buffer[i].name);
             return 0;
         }
     }
@@ -610,8 +600,8 @@ static u64 command_complete(void *context, const char *line, u64 cur)
                                     !strcmp(c->sessions[i].id, app.session_id) ? "(this one)" : "session");
             }
         }
-        else if (!strcmp(w, "@pane") || !strcmp(w, "@hidden"))
-        { // a pane's name where it has one, else its number
+        else if (!strcmp(w, "@buffer"))
+        { // a buffer's name where it has one, else its number
             if (!c->panes_loaded)
             {
                 c->panes_loaded = true;
@@ -621,15 +611,11 @@ static u64 command_complete(void *context, const char *line, u64 cur)
             for (s32 i = 0; i < c->pane_count; i++)
             {
                 const PaneInfo *info = &c->panes[i];
-                if (!strcmp(w, "@hidden") && !hidden_has(info->block_id))
-                {
-                    continue;
-                }
                 char number[16], where[400];
                 const char *program = title_get(info->block_id);
                 snprintf(number, sizeof number, "%d", info->number);
                 snprintf(where, sizeof where, "%s  %s%s%s", program ? program : "", info->hidden ? "hidden" : "tab ",
-                         info->tab_name, strcmp(info->block_id, app.focused) ? "" : " (this one)");
+                         info->tab_name, strcmp(info->block_id, app.focused_buffer) ? "" : " (this one)");
                 picker_complete_add(*info->name ? info->name : number, where);
             }
         }

@@ -113,7 +113,8 @@ static s32 command_sessionclose(Args *a)
     char q[320], hidden[64] = "";
     if (!strcmp(id, app.session_id) && app.hidden_count)
     {
-        snprintf(hidden, sizeof hidden, " (%d hidden pane%s too)", app.hidden_count, app.hidden_count == 1 ? "" : "s");
+        snprintf(hidden, sizeof hidden, " (%d hidden buffer%s too)", app.hidden_count,
+                 app.hidden_count == 1 ? "" : "s");
     }
     snprintf(q, sizeof q, "close session %s and its programs%s? (y/n) ", label, hidden);
     prompt_open(q, NULL, true, session_on_confirm_close, id, strlen(id) + 1);
@@ -340,7 +341,7 @@ static s32 command_tabnew(Args *a)
         json_kv(&b, "window_label", a->rest);
     }
     // (Rex adds it at the end: shell_new moves it before the tab after it)
-    shell_new("session.new_window", (char *)b.p, NULL, after + 1 < app.tab_count ? app.tabs[after + 1].id : NULL);
+    shell_new("session.new_window", (char *)b.p, NULL, after + 1 < app.tab_count ? app.tabs[after + 1].id : NULL, NULL);
     buffer_free(&b);
     return 0;
 }
@@ -530,19 +531,24 @@ static s32 command_split_side(const char *word, const char **direction, const ch
     return -1;
 }
 
-static s32 command_panesplit(Args *a)
+// :split, :vsplit, :new and :vnew, Neovim's: a window beside the focused one, on the same buffer (:split, :vsplit), or
+// with a new shell (:new, :vnew). A direction may come first, and a program to run in it after.
+static s32 command_split_window(Args *a, const char *dir, bool same_buffer)
 {
-    const char *dir = command_arg(a, 1) ? command_arg(a, 1) : "right";
+    const char *direction, *side, *word = command_arg(a, 1);
+    bool has_direction = word && (!strcmp(word, "auto") || !command_split_side(word, &direction, &side));
+    dir = has_direction ? word : dir;
     if (!strcmp(dir, "auto"))
     { // the longer side (a cell is about twice as tall as wide)
         Pane *p = pane_focused();
         dir = p && p->w < p->h * 2 ? "down" : "right";
     }
-    const char *direction, *side;
-    if (command_split_side(dir, &direction, &side))
+    command_split_side(dir, &direction, &side);
+    const char *program = has_direction ? command_text_after(a, 1) : a->rest;
+    if (same_buffer && app.focused[0] && (!program || !*program))
     {
-        fail("panesplit: right, left, down, up or auto");
-        return -1;
+        view_show_beside(app.focused_buffer, direction, side);
+        return 0;
     }
     Buffer b = {0};
     buffer_printf(&b, "\"direction\":\"%s\",\"side\":\"%s\",\"focus\":true,", direction, side);
@@ -554,7 +560,42 @@ static s32 command_panesplit(Args *a)
     {
         buffer_append_text(&b, "\"window_id\":"), json_quote_str(&b, app.active_tab);
     }
-    shell_new("session.new_split", (char *)b.p, command_text_after(a, 1), NULL);
+    shell_new("session.new_split", (char *)b.p, program, NULL, NULL);
+    buffer_free(&b);
+    return 0;
+}
+
+static s32 command_split(Args *a)
+{
+    return command_split_window(a, "down", true);
+}
+
+static s32 command_vsplit(Args *a)
+{
+    return command_split_window(a, "right", true);
+}
+
+static s32 command_new(Args *a)
+{
+    return command_split_window(a, "down", false);
+}
+
+static s32 command_vnew(Args *a)
+{
+    return command_split_window(a, "right", false);
+}
+
+// :terminal [PROGRAM], Neovim's: a new shell in this window; the buffer it showed is hidden
+static s32 command_terminal(Args *a)
+{
+    if (!app.focused[0])
+    {
+        return command_run("tabnew");
+    }
+    Buffer b = {0};
+    buffer_append_text(&b, "\"direction\":\"horizontal\",\"side\":\"after\",\"focus\":true");
+    json_kv(&b, "anchor_id", app.focused);
+    shell_new("session.new_split", (char *)b.p, a->rest, NULL, app.focused);
     buffer_free(&b);
     return 0;
 }
@@ -571,7 +612,7 @@ static s32 command_direction_arg(Args *a)
         }
     }
     fail("%s: left, down, up or right%s", a->argv[0],
-         !strcmp(a->argv[0], "panefocus") ? ", next, previous, first or last" : "");
+         !strcmp(a->argv[0], "windowfocus") ? ", next, previous, first or last" : "");
     return -1;
 }
 
@@ -600,7 +641,7 @@ static const char *pane_at_corner(bool last)
     return found ? found->block_id : NULL;
 }
 
-static s32 command_panefocus(Args *a)
+static s32 command_windowfocus(Args *a)
 {
     static const char *const dirs[] = {"left", "down", "up", "right"};
     const char *which = command_arg(a, 1);
@@ -644,7 +685,7 @@ static s32 command_panefocus(Args *a)
 
 // alt+h/j/k/l: Neovim (or vim) gets the key, in either mode, and moves between its own
 // windows; at its edge it asks rextty to move on (rex -C rextty do pane.focus ...)
-static s32 command_panenavigate(Args *a)
+static s32 command_windownavigate(Args *a)
 {
     if (key_focused_runs_vim() && app_pass_key())
     {
@@ -652,20 +693,20 @@ static s32 command_panenavigate(Args *a)
         normal_follow_answer(app.navigate_until); // (NORMAL mode's cursor goes to the window Neovim goes to)
         return 0;
     }
-    return command_panefocus(a);
+    return command_windowfocus(a);
 }
 
-static s32 command_paneresize(Args *a)
+static s32 command_resize(Args *a)
 {
     s32 d = command_direction_arg(a);
     if (d < 0)
     {
         return -1;
     }
-    s64 n = command_arg(a, 2) ? strtol(command_arg(a, 2), NULL, 10) : app.opt.pane_resize_step;
+    s64 n = command_arg(a, 2) ? strtol(command_arg(a, 2), NULL, 10) : app.opt.window_resize_step;
     if (n <= 0)
     {
-        n = app.opt.pane_resize_step;
+        n = app.opt.window_resize_step;
     }
     n = MIN(n, 10000); // (past any screen; a + n can't overflow)
     static const s32 dx[] = {-1, 0, 0, 1}, dy[] = {0, 1, -1, 0};
@@ -673,7 +714,7 @@ static s32 command_paneresize(Args *a)
     return 0;
 }
 
-static s32 command_panezoom(Args *a)
+static s32 command_windowzoom(Args *a)
 {
     if (!app.focused[0])
     {
@@ -701,7 +742,7 @@ static void command_close_block(const char *id)
     buffer_free(&b);
 }
 
-static s32 command_paneclose(Args *a)
+static s32 command_close(Args *a)
 {
     if (app.focused[0])
     {
@@ -710,14 +751,14 @@ static s32 command_paneclose(Args *a)
     return 0;
 }
 
-static s32 command_paneonly(Args *a)
+static s32 command_only(Args *a)
 {
     hidden_close_others();
     return 0;
 }
 
-// :panesend TEXT, its keys in Neovim's notation: ":panesend make<CR>"
-static s32 command_panesend(Args *a)
+// :buffersend TEXT, its keys in Neovim's notation: ":buffersend make<CR>"
+static s32 command_buffersend(Args *a)
 {
     if (!app.focused[0])
     {
@@ -726,10 +767,11 @@ static s32 command_panesend(Args *a)
     if (!a->rest)
     { // the next key goes to the program as it is, as Vim's ctrl-v (a rextty in this one gets its own keys)
         app.send_next_key = true;
-        notify(false, "the next key goes to the pane");
+        notify(false, "the next key goes to the program");
         return 0;
     }
-    return pane_input_send_text(app.session_id, app.focused, a->rest, strlen(a->rest), (PaneSendOptions){.keys = true});
+    return pane_input_send_text(app.session_id, app.focused_buffer, a->rest, strlen(a->rest),
+                                (PaneSendOptions){.keys = true});
 }
 
 // the font's size: the window's own (in a terminal, the font is the terminal's)
@@ -782,7 +824,7 @@ static s32 command_reload(Args *a)
     config_teardown();
     keymap_user_clear();
     normal_binds_free();
-    paneplugin_forget(); // (the panes' own keys went with the rest: their paneplugins run again)
+    bufferplugin_forget(); // (the panes' own keys went with the rest: their bufferplugins run again)
     clue_groups_clear();
     options_default();
     config_setup();
@@ -793,7 +835,7 @@ static s32 command_reload(Args *a)
     }
     rex_call(&app.rex, "server.config_reload", "{}", NULL, NULL); // (Rex's init.lua too; it says when)
     keymap_fetch();
-    paneplugin_update();
+    bufferplugin_update();
     view_relayout();
     app_redraw_all();
     if (!app.message[0] || app.message_level != MESSAGE_ERROR)

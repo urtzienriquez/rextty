@@ -17,7 +17,7 @@ static s32 normal_pending(Key *seq, s32 max, char *mode);
 // the key typed waits for a mark's name (m: setting is true; ' and `: going to it)
 static bool normal_waits_for_mark(bool *setting);
 static void normal_each_binding(char mode, ClueFn fn, void *context);
-// a key of the focused pane's own (|paneplugin|) starts with k; each of them, for :keys
+// a key of the focused pane's own (|bufferplugin|) starts with k; each of them, for :keys
 static bool normal_pane_key_starts(Key k);
 static void normal_each_pane_binding(void (*fn)(void *context, const char *keys, const char *what, const char *modes),
                                      void *context);

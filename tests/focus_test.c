@@ -151,7 +151,7 @@ s32 main(void)
     expect("a view from before, after the answer", "one", "b");
     apply(3, "one", "b", false);
     expect("the view with it", "one", "b");
-    expect_true(!strcmp(app.previous_focused, "a"), "the pane left is the previous one");
+    expect_true(!strcmp(app.previous_buffer, "a"), "the pane left is the previous one");
 
     view_focus(NULL, "c");
     view_focus(NULL, "a");

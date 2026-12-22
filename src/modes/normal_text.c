@@ -76,33 +76,6 @@ static s32 normal_width, normal_rows;
 
 static u64 view_off, view_len;
 
-static bool normal_begin(void)
-{
-    normal_pane = normal_state.on ? app_pane_by_gen(normal_state.gen) : NULL;
-    if (!normal_pane || !normal_pane->term)
-    {
-        return false;
-    }
-    normal_term = normal_pane->term;
-    u16 cols = 0;
-    ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_COLS, &cols);
-    normal_width = MAX(cols, 1);
-    GhosttyTerminalScrollbar sb = {0};
-    ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &sb);
-    normal_rows = (s32)MAX(sb.total, 1);
-    view_off = sb.offset;
-    view_len = MAX(sb.len, 1);
-    return true;
-}
-
-static bool normal_active(void)
-{
-    return normal_state.on;
-}
-
-// ---------------------------------------------------------------------------
-// reading the text
-
 #define MAX_ROW_CELLS 2048
 static struct
 {
@@ -114,6 +87,44 @@ static struct
     bool input[MAX_ROW_CELLS]; // typed at a shell's prompt (OSC 133 marks it)
     bool starts_prompt;        // the row begins with a prompt's own text
 } normal_row_text;
+
+// the text read next is this pane's (it has a terminal)
+static void normal_read_pane(Pane *p)
+{
+    if (normal_pane != p)
+    {
+        normal_row_text.valid = false;
+    }
+    normal_pane = p;
+    normal_term = p->term;
+    u16 cols = 0;
+    ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_COLS, &cols);
+    normal_width = MAX(cols, 1);
+    GhosttyTerminalScrollbar sb = {0};
+    ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &sb);
+    normal_rows = (s32)MAX(sb.total, 1);
+    view_off = sb.offset;
+    view_len = MAX(sb.len, 1);
+}
+
+static bool normal_begin(void)
+{
+    Pane *p = normal_state.on ? app_pane_by_gen(normal_state.gen) : NULL;
+    if (!p || !p->term)
+    {
+        return false;
+    }
+    normal_read_pane(p);
+    return true;
+}
+
+static bool normal_active(void)
+{
+    return normal_state.on;
+}
+
+// ---------------------------------------------------------------------------
+// reading the text
 
 static bool normal_grid_ref(s32 x, s32 y, GhosttyGridRef *ref)
 {
@@ -452,6 +463,7 @@ static void normal_history_grew(Pane *p, s32 rows)
 
 static void normal_resize_begin(Pane *p)
 {
+    normal_place_resize_begin(p);
     if (!normal_state.on || p->gen != normal_state.gen || !normal_begin())
     {
         return;
@@ -476,6 +488,7 @@ static void normal_resize_begin(Pane *p)
 
 static void normal_resize_end(Pane *p)
 {
+    normal_place_resize_end(p);
     Point top = {0, -1};
     normal_track_take(&normal_reflow.cursor, &normal_state.cur);
     normal_track_take(&normal_reflow.anchor, &normal_state.anchor);
@@ -509,85 +522,6 @@ static void normal_resize_end(Pane *p)
     normal_clamp(&normal_state.anchor);
     normal_show_cursor();
     app.bar_dirty = true;
-}
-
-// ---------------------------------------------------------------------------
-// a pane's place, kept while another pane has the focus (Pane.normal_*), as a Neovim window keeps its cursor
-
-static void normal_place_drop(Pane *p)
-{
-    ghostty_tracked_grid_ref_free(p->normal_cursor); // (NULL: nothing)
-    p->normal_cursor = NULL;
-    p->normal_kept = false;
-}
-
-// NORMAL mode leaves its pane for another (normal_begin first): its cursor is kept on its text
-static void normal_place_keep(void)
-{
-    Pane *p = normal_pane;
-    normal_place_drop(p);
-    p->normal_kept = true;
-    p->normal_follow = normal_state.follow;
-    p->normal_bottom = normal_state.follow_bottom;
-    p->normal_want_x = normal_state.want_x;
-    p->normal_rows = normal_rows;
-    if (!normal_state.follow && !normal_state.follow_bottom)
-    {
-        p->normal_cursor = normal_track_point(normal_state.cur); // (NULL: not there, and it goes on the program's)
-    }
-}
-
-// NORMAL mode comes back to a pane it left (normal_begin first): its cursor on the text it was kept on, while that
-// text is in the view or the view is in the scrollback (then the view's nearest row). Else (the view at the bottom
-// has moved past it, or its text went: normal_on_output) on the program's cursor, as when NORMAL mode starts. False:
-// nothing kept.
-static bool normal_place_restore(void)
-{
-    Pane *p = normal_pane;
-    if (!p->normal_kept)
-    {
-        return false;
-    }
-    if (p->normal_bottom)
-    { // (G: still at the bottom, with what came meanwhile)
-        normal_place_drop(p);
-        normal_state.follow = normal_state.follow_output = false;
-        normal_state.follow_bottom = true;
-        normal_cursor_to_bottom();
-        return true;
-    }
-    Point at = {0};
-    bool tracked = !p->normal_follow && normal_track_take(&p->normal_cursor, &at) && normal_rows >= p->normal_rows;
-    s32 want_x = p->normal_want_x;
-    normal_place_drop(p);
-    bool at_bottom = view_off + view_len >= (u64)normal_rows;
-    bool in_view = tracked && (u64)at.y >= view_off && (u64)at.y < view_off + view_len;
-    if (tracked && (in_view || !at_bottom))
-    {
-        normal_state.cur = at;
-        normal_state.want_x = want_x;
-        normal_state.follow = false;
-        normal_cursor_into_view();
-        return true;
-    }
-    normal_cursor_to_program();
-    normal_state.follow = true;
-    normal_state.follow_output = false;
-    normal_cursor_into_view();
-    return true;
-}
-
-// where a pane's kept cursor is in its view (false: nothing kept, it is on the program's, or not in the view)
-static bool normal_place_in_view(const Pane *p, s32 *x, s32 *y)
-{
-    GhosttyPointCoordinate at;
-    if (!p->normal_kept || !p->normal_cursor ||
-        ghostty_tracked_grid_ref_point(p->normal_cursor, GHOSTTY_POINT_TAG_VIEWPORT, &at) != GHOSTTY_SUCCESS)
-    {
-        return false;
-    }
-    *x = at.x, *y = (s32)at.y;
-    return true;
 }
 
 // A pane's text from row top at the top of its view, with NORMAL mode's cursor there when NORMAL mode is on the pane

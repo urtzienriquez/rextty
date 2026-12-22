@@ -113,7 +113,7 @@ static void mode_key(Key k)
     {
         pane_history_finish(pane_focused()); // (gg, a search, a count: all of its text)
     }
-    paneplugin_update(); // (the help's pane is known as the help once its text is there)
+    bufferplugin_update(); // (the help's pane is known as the help once its text is there)
     s32 count = normal_count_alone();
     if ((normal_busy() && !count) || (!keymap_waiting() && normal_pane_key_starts(k)))
     { // y, f or a sequence of the text side's, or a key of the pane's own: its key
@@ -243,11 +243,15 @@ static const struct
     char mode;
     const char *lhs, *name;
 } clue_default_groups[] = {
-    {'n', "<C-w>", "pane"},    {'n', "Z", "quit"},         {'n', "<leader>f", "find"}, {'n', "<leader>s", "session"},
-    {'n', "<leader>t", "tab"}, {'n', "<leader>p", "pane"}, {'n', "g", "go"},           {'n', "z", "view"},
-    {'n', "[", "previous"},    {'n', "]", "next"},         {'v', "g", "go"},           {'v', "z", "view"},
-    {'v', "i", "inside"},      {'v', "a", "around"},       {'o', "i", "inside"},       {'o', "a", "around"},
-    {'o', "g", "go"},
+    {'n', "<C-w>", "window"},     {'n', "Z", "quit"},
+    {'n', "<leader>f", "find"},   {'n', "<leader>s", "session"},
+    {'n', "<leader>t", "tab"},    {'n', "<leader>w", "window"},
+    {'n', "<leader>b", "buffer"}, {'n', "g", "go"},
+    {'n', "z", "view"},           {'n', "[", "previous"},
+    {'n', "]", "next"},           {'v', "g", "go"},
+    {'v', "z", "view"},           {'v', "i", "inside"},
+    {'v', "a", "around"},         {'o', "i", "inside"},
+    {'o', "a", "around"},         {'o', "g", "go"},
 };
 
 static void clue_label_keymap(Key k, char *buf, u64 n)
@@ -510,14 +514,14 @@ static bool clue_marks(void)
     Pane *p = pane_focused();
     ArenaTemp scratch = scratch_begin(NULL);
     MarkInfo *items;
-    s32 count = mark_list(scratch.arena, p ? p->block_id : "", &items);
+    s32 count = mark_list(scratch.arena, p ? p->buffer_id : "", &items);
     for (s32 i = 0; i < count && clue_box.n < (s32)array_count(clue_box.list) - 2; i++)
     {
         const MarkInfo *info = &items[i];
         Clue *c = &clue_box.list[clue_box.n++];
         snprintf(c->key, sizeof c->key, "%c", info->name);
         c->more = 0;
-        bool elsewhere = !p || strcmp(info->block_id, p->block_id);
+        bool elsewhere = !p || strcmp(info->block_id, p->buffer_id);
         const char *title = elsewhere ? title_get(info->block_id) : NULL;
         if (!info->line)
         { // (its pane isn't in the session shown)
@@ -533,9 +537,9 @@ static bool clue_marks(void)
     if (setting)
     {
         snprintf(clue_box.list[clue_box.n].key, sizeof clue_box.list[0].key, "a-z");
-        snprintf(clue_box.list[clue_box.n++].desc, sizeof clue_box.list[0].desc, "a mark of this pane");
+        snprintf(clue_box.list[clue_box.n++].desc, sizeof clue_box.list[0].desc, "a mark of this buffer");
         snprintf(clue_box.list[clue_box.n].key, sizeof clue_box.list[0].key, "A-Z");
-        snprintf(clue_box.list[clue_box.n++].desc, sizeof clue_box.list[0].desc, "a mark of any pane, kept");
+        snprintf(clue_box.list[clue_box.n++].desc, sizeof clue_box.list[0].desc, "a mark of any buffer, kept");
     }
     return true;
 }

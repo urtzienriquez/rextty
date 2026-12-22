@@ -14,7 +14,7 @@ typedef struct
     s32 tab_index;   // counted from tab_base_index
     bool tab_active; // the tab its session shows
     char label[128]; // Rex's label, the made-up ones too ("shell"): what a target can name
-    char name[128];  // its own name (:panerename), "" while Rex's made-up one
+    char name[128];  // its own name (:bufferrename), "" while Rex's made-up one
     bool floating;
     bool hidden; // in no tab (tab_id "", tab_index 0)
 } PaneInfo;

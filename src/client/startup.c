@@ -90,7 +90,7 @@ static s32 app_attach(const char *name, s32 depth)
     {
         Pane *p = pane_by_id(json_get_str(t, "block_id", ""));
         const char *ticket = json_get_str(t, "ticket", NULL);
-        if (!p || !ticket || p->state != PANE_CLOSED || p->ticket_pending || p->in_other_tab)
+        if (!p || pane_is_second(p) || !ticket || p->state != PANE_CLOSED || p->ticket_pending || p->in_other_tab)
         {
             continue; // (the other tabs' streams open after the shown ones have come: pane_open_next)
         }

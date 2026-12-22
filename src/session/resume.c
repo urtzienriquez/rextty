@@ -113,6 +113,6 @@ static s32 command_resumes(Args *a)
     {
         return 0;
     }
-    pane_block_method(app.focused, "program_resume_records", "{}", resume_on_reply, NULL);
+    pane_block_method(app.focused_buffer, "program_resume_records", "{}", resume_on_reply, NULL);
     return 0;
 }

@@ -7,7 +7,7 @@ Follow links: put the cursor on a link (underlined) and press <CR> or <C-]>.
 Go back:      <C-o> (or <C-t>); forward again: <C-i> (or <Tab>).
 Close:        `q`.
 Look up:      `:help {topic}` from anywhere, with <Tab> to complete, or `K` on
-              a word in any pane. Topics are tags: `:tabnew`, `'leader'`,
+              a word in any window. Topics are tags: `:tabnew`, `'leader'`,
               `rextty.keymap.set()`, `pane.split`, `gx`, `v_o`.
 New here?     `:tutor` teaches rextty by doing, in a session of its own.
 
@@ -16,7 +16,7 @@ CONTENTS                                                     *help-contents*
 
 Getting started
 |intro.txt|        what rextty is, starting it, files and the environment
-|rex.txt|          the Rex server: sessions, tabs, panes, actions, the `rex` CLI
+|rex.txt|          the Rex server: sessions, tabs, buffers, actions, the `rex` CLI
 |tutor|            the tutor: rextty in nine short lessons
 
 Using rextty
@@ -26,7 +26,7 @@ Using rextty
 |cmdline.txt|      the `:` command line: completion, history, `!`
 |commands.txt|     every command, by the object it acts on
 |minibuffer.txt|   lists, prompts and questions at the bottom of the screen
-|layout.txt|       tabs, panes and floats: split, focus, resize, zoom, undo
+|layout.txt|       windows, buffers, tabs, floats: split, focus, resize, zoom, undo
 |sessions.txt|     sessions; saving and restoring them; Program Resume
 |remote.txt|       Rex servers on other machines: `-S`, `:servers`, Tailscale
 |terminal.txt|     what the programs inside can do: shell integration, links,
@@ -38,8 +38,8 @@ Configuring rextty
 |lua.txt|          init.lua and the `rextty` Lua module
 |themes.txt|       themes and colours
 
-The window app
-|gui.txt|          the window: fonts, keys, the clipboard, dropping files
+The app window
+|gui.txt|          the app window: fonts, keys, the clipboard, dropping files
 
 Reference
 |index.txt|        every command, option, action, NORMAL command and key
@@ -63,7 +63,7 @@ everything that moves, searches and yanks there works here.
 A block of examples follows a line that ends in ">", indented: >
     :help 'leader'
 <
-The help opens in a floating pane of its own, labelled "rextty-help" (|float|);
+The help opens in a floating window of its own, labelled "rextty-help" (|float|);
 it is never saved with the session (|:sessionsave|). `:help` again reuses it.
 
                                                                *:h* *:help*
@@ -75,8 +75,8 @@ it is never saved with the session (|:sessionsave|). `:help` again reuses it.
                     `g?` does the same (|g?|).
 
                                                                 *help-keys*
-In the help pane, in NORMAL mode (the help's paneplugin, |paneplugin|: a
-`~/.config/rextty/paneplugin/help.lua` of yours can change them):
+In the help window, in NORMAL mode (the help's bufferplugin, |bufferplugin|: a
+`~/.config/rextty/bufferplugin/help.lua` of yours can change them):
   <CR>, <C-]>     follow the link under the cursor, else look up the word
                   (`help-follow`)
   <C-o>, <C-t>    go back to where the last jump came from (`help-back`);
@@ -84,11 +84,11 @@ In the help pane, in NORMAL mode (the help's paneplugin, |paneplugin|: a
   <C-i>, <Tab>    go forward again, to where <C-o> came from (`help-forward`)
   ]]  [[          the next heading, the one before (`next-heading`,
                   `previous-heading`)
-  `q`             close the help (|:paneclose|)
-  `gx`            follow a link (|gx|); a mouse click with ctrl in the window
+  `q`             close the help (|:close|)
+  `gx`            follow a link (|gx|); a mouse click with ctrl in the app window
 
                                                                 *K*
-K                   In NORMAL mode, in any pane: the help for the WORD under
+K                   In NORMAL mode, in any window: the help for the WORD under
                     the cursor. Marks around it are left out, so `K` works on
                     `|:tabnew|`, `'leader'.` and `rextty.keymap.set(),`. On a
                     link, a box with where it goes (|link-preview|).

@@ -1,25 +1,25 @@
 *modes.txt*  NORMAL, TERMINAL, visual and after an operator; the clue box
 
 rextty is modal, like Neovim. The mode decides where a key goes: to rextty,
-or to the program in the focused pane.
+or to the program in the focused window.
 
 ==============================================================================
 NORMAL MODE                                                  *NORMAL* *normal-mode*
 
-Keys move through the focused pane's text and run rextty's keys; nothing you
+Keys move through the focused buffer's text and run rextty's keys; nothing you
 type reaches the program. Space is the leader (|'leader'|). The block cursor
-starts on the program's cursor, and the pane holds still: output that keeps
+starts on the program's cursor, and the window holds still: output that keeps
 coming (an agent writing, a build) doesn't scroll the text away while you
 read or select. TERMINAL mode shows what came meanwhile. When the program
 clears its scrollback to draw itself again (as Claude Code does), the cursor
 goes back on the program's, and the view follows it until you move. After
 |G| the cursor stays on the last line as output comes, like `tail -f`,
-until a key moves it; going to another pane and back doesn't end it.
+until a key moves it; going to another window and back doesn't end it.
 
-Each pane keeps its own place, as Neovim's windows do: go to another pane and
-back, and the cursor and the view are where you left them. Typing in a pane
-(TERMINAL mode) lets go of its place. A pane without the focus shows where its
-cursor is: a hollow box in the window, an underline in a terminal.
+Each window keeps its own place, as Neovim's windows do: go to another window and
+back, and the cursor and the view are where you left them. Typing in a window
+(TERMINAL mode) lets go of its place. A window without the focus shows where its
+cursor is: a hollow box in the app window, an underline in a terminal.
 
 rextty starts in NORMAL mode (|'start_mode'|). |normal.txt| has its keys.
 
@@ -73,7 +73,7 @@ i  a  I  A          From NORMAL mode: TERMINAL mode. On the command typed at
 
                                                            *<C-\><C-v>*
 <C-\><C-v>          In either mode: the next key goes to the program as it
-                    is, whatever rextty binds it to (|:panesend|), as Vim's
+                    is, whatever rextty binds it to (|:buffersend|), as Vim's
                     <C-v>. For a rextty inside this one: <C-\><C-v><C-\>
                     then <C-n> takes the inner one to NORMAL mode, and
                     <C-\><C-v><M-h> gives it <M-h>.
@@ -86,7 +86,7 @@ Going between the two by themselves:
   - Scrolling back with the wheel in TERMINAL mode goes to NORMAL mode, and
     back to TERMINAL at the bottom (|'scroll_enters_normal'|).
   - A yank can go back to TERMINAL mode (|'yank_enters_terminal'|).
-  - The help pane is read in NORMAL mode (|help.txt|).
+  - The help window is read in NORMAL mode (|help.txt|).
 
 ==============================================================================
 VISUAL MODE                                                     *visual-mode*

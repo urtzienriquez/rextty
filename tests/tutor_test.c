@@ -96,23 +96,24 @@ static void check_events(void)
     tutor_note("mode");
     tutor_note("normal-once");
     CHECK("lesson 1 in order", tutor_lesson_is_done(1) && done_count() == 3);
-    tutor_note("panezoom");
+    tutor_note("windowzoom");
     CHECK("zoom waits for split and focus", done_count() == 3);
-    tutor_note("panesplit");
-    tutor_note("panenavigate");
-    tutor_note("panezoom");
-    tutor_note("panezoom");
-    CHECK("zoom, then unzoom: one event each", done_count() == 7);
+    tutor_note("split");
+    tutor_note("windownavigate");
+    tutor_note("terminal");
+    tutor_note("windowzoom");
+    tutor_note("windowzoom");
+    CHECK("zoom, then unzoom: one event each", done_count() == 8);
     tutor_note("lua");
-    CHECK("one event does one exercise of a lesson", done_count() == 8);
+    CHECK("one event does one exercise of a lesson", done_count() == 9);
     copy_text(app.session_label, sizeof app.session_label, "elsewhere");
     tutor_note("sessions");
     tutor_note("sessionnew");
     tutor_note("session_changed");
-    CHECK("back counts only in the tutor's session", done_count() == 10);
+    CHECK("back counts only in the tutor's session", done_count() == 11);
     copy_text(app.session_label, sizeof app.session_label, TUTOR_SESSION);
     tutor_note("session_changed");
-    CHECK("back in the tutor's session", done_count() == 11);
+    CHECK("back in the tutor's session", done_count() == 12);
 
     Buffer b = {0};
     tutor_text(&b, false);
@@ -123,7 +124,7 @@ static void check_events(void)
     buffer_free(&b);
 
     CHECK("next: the first lesson not done", tutor_next_lesson() == 2);
-    CHECK("a lesson by name", tutor_lesson_find("panes") == 3 && tutor_lesson_find("9") == 9);
+    CHECK("a lesson by name", tutor_lesson_find("windows") == 3 && tutor_lesson_find("9") == 9);
     CHECK("no such lesson", tutor_lesson_find("10") == 0 && tutor_lesson_find("nope") == 0);
 }
 

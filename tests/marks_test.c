@@ -34,6 +34,7 @@ static void make_pane(Pane *pane, Pane **list, const char *block_id)
 {
     *pane = (Pane){0};
     copy_text(pane->block_id, sizeof pane->block_id, block_id);
+    copy_text(pane->buffer_id, sizeof pane->buffer_id, block_id);
     ghostty_terminal_new(NULL, &pane->term, 40, 5);
     write_lines(pane->term, 1, 100);
     list[0] = pane;
@@ -77,7 +78,7 @@ s32 main(void)
     expect(!mark_place_point(&missing, &pane, true, &at), "a line that isn't there isn't found");
 
     // a pane's stream drops: its terminal goes and another comes, and its marks keep their lines
-    Pane *streamed = pane_new("block:streamed"), *streamed_list[1] = {streamed};
+    Pane *streamed = pane_new("block:streamed", "block:streamed"), *streamed_list[1] = {streamed};
     app.panes = streamed_list;
     ghostty_terminal_new(NULL, &streamed->term, 40, 5);
     write_lines(streamed->term, 1, 100);

@@ -113,6 +113,7 @@ static void pane_images_update(Pane *p)
                 continue;
             }
             m.layer = (s32)layer, m.z = z, m.col = col, m.row = row;
+            viewport_place(p, &m.col, &m.row);
             *arena_array_push(p->arena, p->imgs, p->image_count, p->image_capacity) = m;
         }
     }

@@ -13,7 +13,7 @@ static const Json *view_layer_of(const char *block_id);
 static const Json *view_tiled_layer(void);
 static void navigation_defer_switch(const char *session_id, const char *block_id);
 static void navigation_run_deferred(void);
-// a Neovim got a key of :panenavigate: at its edge it may hand the focus back (OSC 7701;F=left, doc/layout.txt)
+// a Neovim got a key of :windownavigate: at its edge it may hand the focus back (OSC 7701;F=left, doc/layout.txt)
 static void navigation_may_hand_back(const Pane *p);
 // it did (0 left, 1 down, 2 up, 3 right): app_tick moves the focus
 static void navigation_hand_back(const Pane *p, s32 direction);

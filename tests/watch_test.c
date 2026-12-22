@@ -47,6 +47,7 @@ s32 main(void)
     app.opt.notify_desktop = false;
     copy_text(app.session_id, sizeof app.session_id, "session:here");
     copy_text(app.focused, sizeof app.focused, "block:other");
+    copy_text(app.focused_buffer, sizeof app.focused_buffer, "block:other");
 
     expect_agent("{\"name\":\"opencode\"}", "opencode");
     expect_agent("{\"name\":\"node\",\"script\":\"/usr/lib/node_modules/@openai/codex/bin/run.js\"}", "codex");
@@ -116,7 +117,7 @@ s32 main(void)
     expect(a->state == ACT_DONE, "and ends");
 
     // what is out of sight is told: a pane of another tab is kept too, but isn't seen
-    Pane *hidden = pane_new("block:agent"), *panes[1] = {hidden};
+    Pane *hidden = pane_new("block:agent", "block:agent"), *panes[1] = {hidden};
     app.panes = panes, app.pane_count = 1;
     hidden->in_other_tab = true;
     expect(!view_block_visible("block:agent"), "a pane in another tab is out of sight");

@@ -2,7 +2,7 @@
 // an id or its end (rex block ls shows the last 6 characters), or a name; a pane's also its number, as Neovim's
 // buffers have. A session is what an instance of Neovim is there: a pane's name and number are its session's own, and
 // only its whole id names one of another session. Here too: the list of every pane, which
-// :panes, rextty.pane.list() and the targets read.
+// :panes, rextty.buffer.list() and the targets read.
 
 enum
 {
@@ -58,6 +58,10 @@ static void target_add_view(Arena *arena, PaneInfo **items, s32 *count, s32 *cap
             const Json *blocks = json_get(l, "blocks");
             for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
             {
+                if (view_label_buffer(json_get_str(b, "label", "")))
+                {
+                    continue; // (a second window on one that is listed)
+                }
                 PaneInfo *info = arena_array_push(arena, *items, *count, *capacity);
                 copy_text(info->block_id, sizeof info->block_id, json_get_str(b, "block_id", ""));
                 copy_text(info->session_id, sizeof info->session_id, session_id);
@@ -179,7 +183,7 @@ static s32 target_pane_in(const PaneInfo *items, s32 count, const char *target)
     }
     if (matches > 1)
     {
-        fail("%d panes are named %s: give the number (:ls shows it)", matches, target);
+        fail("%d buffers are named %s: give the number (:ls shows it)", matches, target);
         return -2;
     }
     return found;
@@ -189,12 +193,12 @@ static s32 target_pane(const char *target, PaneInfo *out)
 {
     if (target && !strcmp(target, "#"))
     { // (the pane focused before this one, as Neovim's alternate buffer)
-        if (!app.previous_focused[0])
+        if (!app.previous_buffer[0])
         {
-            fail("no pane was focused before this one");
+            fail("no buffer was shown before this one");
             return -1;
         }
-        target = app.previous_focused;
+        target = app.previous_buffer;
     }
     ArenaTemp scratch = scratch_begin(NULL);
     PaneInfo *items;
@@ -204,11 +208,11 @@ static s32 target_pane(const char *target, PaneInfo *out)
         found = -1;
         for (s32 i = 0; i < count && found < 0; i++)
         {
-            found = !strcmp(items[i].block_id, app.focused) ? i : -1;
+            found = !strcmp(items[i].block_id, app.focused_buffer) ? i : -1;
         }
         if (found < 0)
         {
-            fail("no pane is focused");
+            fail("no window is focused");
         }
     }
     else
@@ -221,7 +225,7 @@ static s32 target_pane(const char *target, PaneInfo *out)
         }
         if (found == -1)
         {
-            fail("no pane %s in this session (:ls lists them)", target);
+            fail("no buffer %s in this session (:ls lists them)", target);
         }
     }
     if (found >= 0)

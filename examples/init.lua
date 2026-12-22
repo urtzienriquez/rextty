@@ -16,25 +16,25 @@ r.opt.leader = "<Space>"            -- NORMAL mode's leader; Neovim key notation
 r.opt.start_mode = "normal"         -- the mode rextty starts in: "normal" or "terminal"
 r.opt.clue_delay_ms = 500           -- before the clue box lists the next keys of a sequence (false: never)
 r.opt.mouse = true                  -- click to focus, wheel to scroll, drag borders
-r.opt.mouse_hide_while_typing = true -- the window hides the pointer while you type
-r.opt.scrollbar = true              -- the window shows a pane's scrollbar while it is scrolled back
+r.opt.mouse_hide_while_typing = true -- the app window hides the pointer while you type
+r.opt.scrollbar = true              -- the app window shows a window's scrollbar while it is scrolled back
 r.opt.paste_protection = true       -- ask before pasting lines into a program that would run each as it comes
-r.opt.resize_overlay = true         -- each pane's size in its middle while resizing
+r.opt.resize_overlay = true         -- each window's size in its middle while resizing
 r.opt.minimum_contrast = 1          -- the least contrast of text (WCAG: 1 any, 4.5 easy to read; needs a theme)
-r.opt.bar = false                   -- false (all space for panes), "top" or "bottom" (in a window: "top")
+r.opt.bar = false                   -- false (all space for windows), "top" or "bottom" (in the app window: "top")
 r.opt.activity_marks = true         -- agents on tabs, sessions and outlines: ✻ working, ? waiting, ✓ done until focused
 r.opt.activity_agents = ""          -- more programs to watch as agents, by name (opencode, codex, gemini... are known)
-r.opt.shell = nil                   -- the shell for new panes, e.g. "/usr/bin/fish" (nil: your login shell)
+r.opt.shell = nil                   -- what new shells run, e.g. "/usr/bin/fish" (nil: your login shell)
 r.opt.shell_integration = true      -- new bash shells get rextty's prompt marks (clean resizes)
 r.opt.minibuffer_lines = 10         -- choices the minibuffer shows at once (1-50)
-r.opt.pane_borders = "thin"         -- split borders: "thin" (the focused pane's corners rounded) or "heavy"
-r.opt.pane_dim_unfocused = 0.18     -- how much the panes without the focus fade, text and background (0 to 1; false: not at all)
-r.opt.pane_resize_step = 5          -- cells per :paneresize without a count
+r.opt.window_borders = "thin"       -- split borders: "thin" (the focused window's corners rounded) or "heavy"
+r.opt.window_dim_unfocused = 0.18   -- how much the windows without the focus fade, text and background (0 to 1; false: not at all)
+r.opt.window_resize_step = 5          -- cells per :resize without a count
 r.opt.tab_base_index = 1            -- the first tab's number
 r.opt.scroll_enters_normal = true   -- scrolling back with the wheel in TERMINAL mode goes to NORMAL (and back at the bottom)
 r.opt.yank_enters_terminal = false  -- y goes back to TERMINAL mode
 r.opt.yank_highlight_ms = 150       -- how long a yank's text stays lit; false: not lit
-r.opt.pane_hidden = true            -- closing a pane hides it, still running (:ls, :b, :bd); false: it ends
+r.opt.hidden = true                 -- a buffer without a window keeps running (:ls, :b, :bd); false: it ends
 r.opt.undo_seconds = 300            -- how long what ended can be undone (<leader>u, :undo), at most 600
 r.opt.title = true                  -- set the terminal's title: "● 2 · session · tab"
 r.opt.notify_desktop = true         -- desktop notifications too, of agents and programs out of sight (false: only rextty's own notes)
@@ -50,7 +50,7 @@ r.opt.theme = false                 -- false: none (--tui: the terminal's colour
 -- r.theme.set("mine", { foreground = "#c0caf5", background = "#1a1b26", cursor = "#c0caf5",
 --   palette = { [0] = "#15161e", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#a9b1d6" } })
 
--- the window's font
+-- the app window's font
 r.opt.font_family = "JetBrainsMono Nerd Font"
 r.opt.font_size = 13                -- points (4-96); + and - in NORMAL mode change it for now
 r.opt.font_features = ""            -- HarfBuzz's, e.g. "-calt" (no contextual ligatures), "ss01"
@@ -81,7 +81,7 @@ r.opt.font_features = ""            -- HarfBuzz's, e.g. "-calt" (no contextual l
 --   mode: "n" (NORMAL), "t" (TERMINAL), "" (every mode), "v" (selecting),
 --         "o" (after y), a Rex mode's name, or a list of them
 --   lhs:  Neovim notation: "<leader>aa", "gx", "<C-w>v", "<M-h>"
---   rhs:  as Neovim's: a command line (":panesplit down", see :commands; one of
+--   rhs:  as Neovim's: a command line (":split", see :commands; one of
 --         Rex's actions is ":action NAME"), a NORMAL-mode text command
 --         ("next-word", see :normalcommands), or a Lua function
 --   opts: { desc = "..." }  (shows in the clue box; else the command line)
@@ -89,15 +89,15 @@ r.opt.font_features = ""            -- HarfBuzz's, e.g. "-calt" (no contextual l
 
 local map = r.keymap.set
 
-map("n", "<leader>g", ":panesplit down", { desc = "split down" })
-map("n", "<leader>ee", ":panebalance", { desc = "balance the panes" })
+map("n", "<leader>g", ":split", { desc = "split down" })
+map("n", "<leader>ee", ":windowbalance", { desc = "balance the windows" })
 r.keymap.group("n", "<leader>e", "layout")
 map("", "<C-M-j>", ":tabnext")
 map("", "<C-M-k>", ":tabprevious")
 
--- alt+h/j/k/l move between panes by default, and go to vim/nvim first (in either
+-- alt+h/j/k/l move between windows by default, and go to vim/nvim first (in either
 -- mode) (nvim hands back at its edges with an escape sequence: `:help nvim-navigate`).
--- To have plain pane moves instead: map("", "<M-h>", ":panefocus left"), and so on.
+-- To have plain window moves instead: map("", "<M-h>", ":windowfocus left"), and so on.
 
 -- A function: pick a project in the minibuffer and open a session for it.
 map("n", "<leader>P", function()
@@ -107,7 +107,11 @@ map("n", "<leader>P", function()
   end)
 end, { desc = "open a project session" })
 
--- r.keymap.del("n", "<leader>po")  -- remove a binding, a default or one from Rex
+-- <C-w>n opens a shell in a window on the right; below, as Neovim's does:
+-- map("n", "<C-w>n", ":new")
+-- map("n", "<C-w><C-n>", ":new")
+
+-- r.keymap.del("n", "<leader>wo")  -- remove a binding, a default or one from Rex
 
 -- NORMAL mode's text keys (hjkl, w, gg, v, y, /, ...) are Neovim's. Change them in
 -- "n", "v" or "o"; :normalcommands lists what they can do.
@@ -116,10 +120,10 @@ end, { desc = "open a project session" })
 -- map("n", "<C-j>", "next-prompt")
 -- map("t", "<C-[>", ":mode normal")  -- another key back to NORMAL (kitty protocol)
 
--- A pane's own keys, as Neovim's ftplugins: when the focused pane's panetype changes (help,
+-- A buffer's own keys, as Neovim's ftplugins: when the focused buffer's buffertype changes (help,
 -- tutor, or the program in it: nvim, lazygit, claude, bash), rextty runs
--- ~/.config/rextty/paneplugin/<panetype>.lua, where { pane = true } binds a key of that pane:
---   rextty.keymap.set("n", "q", ":paneclose", { pane = true })  -- in paneplugin/lazygit.lua
+-- ~/.config/rextty/bufferplugin/<buffertype>.lua, where { buffer = true } binds a key of that buffer:
+--   rextty.keymap.set("n", "q", ":close", { buffer = true })  -- in bufferplugin/lazygit.lua
 
 -- Commands --------------------------------------------------------------------
 -- Your own, like nvim_create_user_command: run them with : or bind them. The function
@@ -130,31 +134,31 @@ r.command.set("scratch", function(c)
 end, { desc = "[NAME] a throwaway session" })
 
 -- Events ----------------------------------------------------------------------
--- attached, session_changed, tab_changed, pane_changed, panetype, theme_changed, mode_changed,
--- pane_opened, pane_closed, pane_hidden, pane_shown, command_finished, pane_exited, bell, client_attached,
+-- attached, session_changed, tab_changed, window_changed, buffertype, theme_changed, mode_changed,
+-- buffer_opened, buffer_closed, buffer_hidden, buffer_shown, command_finished, buffer_exited, bell, client_attached,
 -- client_detached.
--- The callback gets one table, as Neovim's: { event, session, and what it is about: tab, pane,
--- panetype, theme, mode, exit_code, client }.
+-- The callback gets one table, as Neovim's: { event, session, and what it is about: tab, buffer,
+-- buffertype, theme, mode, exit_code, client }.
 
 r.autocmd.set("session_changed", function()
   r.notify("session " .. r.session.current().name)
 end, { desc = "say which session" })
 
--- :test: run the tests in the pane named "tests" (:panerename tests), in any tab or session, and say when
--- they fail (command_finished: a pane on screen, its shell with rextty's shell integration).
+-- :test: run the tests in the buffer named "tests" (:bufferrename tests), in any tab or session, and say when
+-- they fail (command_finished: a buffer on screen, its shell with rextty's shell integration).
 r.command.set("test", function()
-  r.pane.send("make test", { pane = "tests", submit = true })
-end, { desc = "run the tests in the pane named tests" })
+  r.buffer.send("make test", { buffer = "tests", submit = true })
+end, { desc = "run the tests in the buffer named tests" })
 r.autocmd.set("command_finished", function(args)
-  local pane = r.pane.get(args.pane)
-  if pane and pane.name == "tests" and (args.exit_code or 0) ~= 0 then
-    r.notify("tests failed: " .. (r.pane.text(args.pane, { lines = 2 })[1] or ""), "error")
+  local buffer = r.buffer.get(args.buffer)
+  if buffer and buffer.name == "tests" and (args.exit_code or 0) ~= 0 then
+    r.notify("tests failed: " .. (r.buffer.text(args.buffer, { lines = 2 })[1] or ""), "error")
   end
 end, { desc = "say when the tests fail" })
 
 -- The API ---------------------------------------------------------------------
--- r.cmd("panesplit down")                 run any command line (nil, err on failure)
--- r.cmd.panesplit("down")                 the same, as vim.cmd does
+-- r.cmd("split down")                 run any command line (nil, err on failure)
+-- r.cmd.split("down")                 the same, as vim.cmd does
 -- r.feedkeys("<leader>ff")                keys as if typed, in the mode rextty is in (:normal KEYS: in NORMAL mode)
 -- r.keymap.set/del/list/group             key bindings ({ keys, command or callback or action, mode, source, desc, active })
 -- r.command.set/del/list                  your commands ({ name, desc })
@@ -162,13 +166,13 @@ end, { desc = "say when the tests fail" })
 -- r.action.run("dev"), r.action.list()   Rex's actions (:action), from Rex's init.lua
 -- r.session.list() / current()            { id, name, current }
 -- r.tab.list({ session = "work" })        the session's tabs (or another's): { id, name, index, active, session }
--- r.pane.list({ session, tab }) / get(target) / current()
---                                         the session's panes (or another's, one tab's: tab = 0 is this one):
---                                         { id, short_id, number, name, session, tab, program, panetype, cwd, title,
+-- r.buffer.list({ session, tab }) / get(target) / current()
+--                                         the session's buffers (or another's, one tab's: tab = 0 is this one):
+--                                         { id, short_id, number, name, session, tab, program, buffertype, cwd, title,
 --                                           focused, shown, floating, hidden, exited, exit_code, at_prompt, x, y, cols, rows }
---                                         a pane target: 0 (the focused one), its name, its id or the end of it
--- r.pane.send(text, { pane, keys, submit })  type into a pane; keys: "<CR>", "<C-c>"; submit: paste, then Enter
--- r.pane.text(target, { scrollback, lines = N })  its lines, as nvim_buf_get_lines
+--                                         a buffer target: 0 (the focused one), its name, its id or the end of it
+-- r.buffer.send(text, { buffer, keys, submit })  type into a buffer; keys: "<CR>", "<C-c>"; submit: paste, then Enter
+-- r.buffer.text(target, { scrollback, lines = N })  its lines, as nvim_buf_get_lines
 -- r.timer.set(ms, fn, { every = ms }) -> id, r.timer.del(id), r.timer.list()
 -- r.system({ "make" }, { cwd, stdin, timeout_ms }, function(r) end)  r: { code, signal, stdout, stderr }
 -- r.ui.select(items, { prompt, format_item }, function(item, index, query) end)

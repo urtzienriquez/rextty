@@ -274,7 +274,10 @@ static bool normal_motion(s32 cmd, Point p, s32 count, u32 ch, Point *out)
         count = 1;
     }
     Point t = p;
-    s32 half = (s32)MAX(view_len / 2, 1), page = (s32)MAX(view_len, 2) - 1;
+    s32 first, last; // (the rows of the view that the window shows)
+    viewport_visible(normal_pane, &first, &last);
+    last = MIN(last, (s32)view_len - 1);
+    s32 shown = last - first + 1, half = MAX(shown / 2, 1), page = MAX(shown, 2) - 1;
     switch (cmd)
     {
         case M_LEFT:
@@ -347,15 +350,15 @@ static bool normal_motion(s32 cmd, Point p, s32 count, u32 ch, Point *out)
             t.x = normal_first_char(t.y);
             break;
         case M_SCREEN_TOP:
-            t.y = (s32)view_off + (has_count ? count - 1 : 0);
+            t.y = (s32)view_off + first + (has_count ? count - 1 : 0);
             t.x = normal_first_char(t.y);
             break;
         case M_SCREEN_MIDDLE:
-            t.y = (s32)(view_off + view_len / 2);
+            t.y = (s32)view_off + first + shown / 2;
             t.x = normal_first_char(t.y);
             break;
         case M_SCREEN_BOTTOM:
-            t.y = (s32)(view_off + view_len) - (has_count ? count : 1);
+            t.y = (s32)view_off + last + 1 - (has_count ? count : 1);
             t.x = normal_first_char(t.y);
             break;
         case M_HALF_UP:
@@ -497,7 +500,7 @@ static bool normal_motion(s32 cmd, Point p, s32 count, u32 ch, Point *out)
                 case MARK_ELSEWHERE: // (another pane: a jump there, not a motion; y can't reach it, as in Neovim)
                     if (normal_state.op)
                     {
-                        notify(true, "mark %c is in another pane", (char)ch);
+                        notify(true, "mark %c is in another window", (char)ch);
                     }
                     else
                     {

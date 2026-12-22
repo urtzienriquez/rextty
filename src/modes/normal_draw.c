@@ -1,15 +1,25 @@
 // Drawing NORMAL mode over a pane: the cursor, the selection, the search's matches and the status.
 
+// where a cell of the pane's text is on the screen (NULL: not shown)
+static ScreenCell *normal_screen_cell(const Pane *p, s32 x, s32 y)
+{
+    y -= (s32)view_off;
+    bool shown = viewport_to_window(p, &x, &y);
+    x += p->x, y += p->y;
+    return shown && x >= 0 && y >= 0 && x < app.scr.cols && y < app.scr.rows
+               ? &app.scr.cur[(u64)y * (u64)app.scr.cols + (u64)x]
+               : NULL;
+}
+
 // one cell of the pane's text (its row in the text, not on screen) on this background, over the program's (and in
 // the bar's background colour, for text on a bright one)
-static void normal_paint_cell(Pane *p, s32 top, s32 x, s32 y, u32 bg, bool dark_text)
+static void normal_paint_cell(const Pane *p, s32 x, s32 y, u32 bg, bool dark_text)
 {
-    s32 sx = p->x + x, sy = p->y + (y - top);
-    if (x >= p->w || sx < 0 || sy < 0 || sx >= app.scr.cols || sy >= app.scr.rows)
+    ScreenCell *c = normal_screen_cell(p, x, y);
+    if (!c)
     {
         return;
     }
-    ScreenCell *c = &app.scr.cur[(u64)sy * (u64)app.scr.cols + (u64)sx];
     c->bg = bg;
     if (dark_text)
     {
@@ -40,7 +50,7 @@ static void normal_draw_yank(Pane *p, s32 top, s32 bottom)
         }
         for (s32 x = x0; x <= x1; x++)
         {
-            normal_paint_cell(p, top, x, y, app.opt.c_search_current, true);
+            normal_paint_cell(p, x, y, app.opt.c_search_current, true);
         }
     }
 }
@@ -53,12 +63,12 @@ static void normal_draw_block_ends(Pane *p, s32 top, s32 bottom)
     s32 left = a.x; // (the cursor's side is the end of each line)
     for (s32 y = MAX(MIN(a.y, b.y), top); y <= MIN(MAX(a.y, b.y), bottom - 1); y++)
     {
-        for (s32 x = MAX(normal_row_end(y) + 1, left); x < p->w; x++)
+        for (s32 x = MAX(normal_row_end(y) + 1, left); x < normal_width; x++)
         {
-            s32 sx = p->x + x, sy = p->y + (y - top);
-            if (sx >= 0 && sy >= 0 && sx < app.scr.cols && sy < app.scr.rows)
+            ScreenCell *c = normal_screen_cell(p, x, y);
+            if (c)
             {
-                app.scr.cur[(u64)sy * (u64)app.scr.cols + (u64)sx].attrs &= (u16)~SCELL_SELECTED;
+                c->attrs &= (u16)~SCELL_SELECTED;
             }
         }
     }
@@ -94,8 +104,9 @@ static void normal_after_draw(Pane *p)
         return;
     }
     const Options *o = &app.opt;
-    s32 vis = (s32)MIN(view_len, (u64)p->h);
-    s32 top = (s32)view_off, bottom = top + vis; // [top, bottom)
+    s32 top, bottom; // [top, bottom)
+    viewport_visible(p, &top, &bottom);
+    top += (s32)view_off, bottom = (s32)view_off + MIN(bottom + 1, (s32)view_len);
     if (block_ends)
     {
         normal_draw_block_ends(p, top, bottom);
@@ -125,9 +136,9 @@ static void normal_after_draw(Pane *p)
         {
             s32 x0 = y == normal_state.match_start[i].y ? normal_state.match_start[i].x : 0,
                 x1 = y == normal_state.match_end[i].y ? normal_state.match_end[i].x : normal_width - 1;
-            for (s32 x = x0; x <= x1 && x < p->w; x++)
+            for (s32 x = x0; x <= x1; x++)
             {
-                normal_paint_cell(p, top, x, y, current ? o->c_search_current : o->c_search, current);
+                normal_paint_cell(p, x, y, current ? o->c_search_current : o->c_search, current);
             }
         }
     }
@@ -152,14 +163,24 @@ static void normal_compose(void)
     {
         normal_cursor_to_program();
     }
-    s32 vy = normal_state.cur.y - (s32)view_off;
-    if (vy < 0 || vy >= p->h || normal_state.cur.x >= p->w)
+    s32 x = normal_state.cur.x, y = normal_state.cur.y - (s32)view_off;
+    if (y < 0 || !viewport_to_window(p, &x, &y))
     {
         return;
     }
-    app.cursor_x = p->x + normal_state.cur.x;
-    app.cursor_y = p->y + vy;
+    app.cursor_x = p->x + x;
+    app.cursor_y = p->y + y;
     app.cursor_block = true;
+}
+
+static bool normal_point_in_view(const Pane *p, s32 *x, s32 *y)
+{
+    if (!normal_state.on || p->gen != normal_state.gen || !normal_begin())
+    {
+        return normal_place_in_view(p, x, y);
+    }
+    *x = normal_state.cur.x, *y = normal_state.cur.y - (s32)view_off;
+    return *y >= 0;
 }
 
 static bool normal_cursor_in_view(u64 *gen, s32 *x, s32 *y)
@@ -168,13 +189,9 @@ static bool normal_cursor_in_view(u64 *gen, s32 *x, s32 *y)
     {
         return false;
     }
-    s32 vy = normal_state.cur.y - (s32)view_off;
-    if (vy < 0 || vy >= normal_pane->h || normal_state.cur.x >= normal_pane->w)
-    {
-        return false;
-    }
-    *gen = normal_pane->gen, *x = normal_state.cur.x, *y = vy;
-    return true;
+    s32 window_x = normal_state.cur.x, window_y = normal_state.cur.y - (s32)view_off;
+    *gen = normal_pane->gen, *x = window_x, *y = window_y;
+    return window_y >= 0 && viewport_to_window(normal_pane, &window_x, &window_y);
 }
 
 static void normal_key_label(Key k, char *buf, u64 n)

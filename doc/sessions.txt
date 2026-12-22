@@ -34,7 +34,7 @@ back, as does `rextty sessionrestore {name}` from a shell;
 `:sessionrestore! {name}` makes a second copy. `:sessiondelete {name}`, or <C-x> in the list, deletes a save; saving
 with a name that exists replaces it.
 
-A save holds the session's tabs, splits and floats, and each pane's
+A save holds the session's tabs, splits and floats, and each buffer's
 directory, scrollback and program. The help and the tutor are left out.
 These programs start again by themselves:
   - Claude Code, on the conversation it had open (`claude --resume …`);
@@ -56,6 +56,6 @@ When the Rex server restarts, it starts again the programs it trusts. Tell it
 to trust one in Rex's init.lua; for Neovim: >
     rex.set("resume.trust.nvim", { command = { "nvim" }, detect = true })
 <
-`:resumes` (<leader>fr) shows what Rex would start again in this pane: ▶
+`:resumes` (<leader>fr) shows what Rex would start again in this buffer: ▶
 "comes back", or why it won't (no rule, a flag the rule doesn't list). When
 nothing would, the message shows the rule to add.

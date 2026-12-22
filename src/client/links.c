@@ -232,7 +232,12 @@ static bool link_hover_at(s32 x, s32 y, bool ctrl)
 {
     Pane *pane = x >= 0 && y >= 0 ? pane_at(x, y) : NULL;
     links.ctrl = ctrl;
-    link_find_into(&links.pointer, pane, pane ? x - pane->x : 0, pane ? y - pane->y : 0, ctrl);
+    s32 view_x = pane ? x - pane->x : 0, view_y = pane ? y - pane->y : 0;
+    if (pane)
+    {
+        viewport_from_window(pane, &view_x, &view_y);
+    }
+    link_find_into(&links.pointer, pane, view_x, view_y, ctrl);
     return links.pointer.gen != 0;
 }
 
@@ -294,13 +299,17 @@ static void link_check(void)
 // underline a span of pane p's view
 static void link_underline(Pane *p, const PaneLinkSpan *span)
 {
-    for (s32 y = MAX(span->y0, 0); y <= span->y1 && y < p->h; y++)
+    s32 first, last, columns = p->view_row_count ? p->view_columns : p->w;
+    viewport_visible(p, &first, &last);
+    for (s32 y = MAX(span->y0, first); y <= MIN(span->y1, last); y++)
     {
-        s32 from = y == span->y0 ? span->x0 : 0, to = y == span->y1 ? span->x1 : p->w - 1;
-        for (s32 x = MAX(from, 0); x <= to && x < p->w; x++)
+        s32 from = y == span->y0 ? span->x0 : 0, to = y == span->y1 ? span->x1 : columns - 1;
+        for (s32 x = MAX(from, 0); x <= to && x < columns; x++)
         {
-            s32 sx = p->x + x, sy = p->y + y;
-            if (sx >= 0 && sy >= 0 && sx < app.scr.cols && sy < app.scr.rows)
+            s32 sx = x, sy = y;
+            bool shown = viewport_to_window(p, &sx, &sy);
+            sx += p->x, sy += p->y;
+            if (shown && sx >= 0 && sy >= 0 && sx < app.scr.cols && sy < app.scr.rows)
             {
                 ScreenCell *c = &app.scr.cur[(u64)sy * (u64)app.scr.cols + (u64)sx];
                 c->attrs = (u16)((c->attrs & ~GHOSTTY_STYLE_UNDERLINE_MASK) |
@@ -384,11 +393,13 @@ static void link_box_draw(void)
     }
     // a frame around the address with a space on each side, under the link (over it at the bottom of the screen)
     s32 w = text_w + 4, h = count + 2;
-    s32 x = MIN(MAX(p->x + shown->span.x0, 0), MAX(s->cols - w, 0));
-    s32 y = p->y + shown->span.y1 + 1;
+    s32 first_x = shown->span.x0, first_y = shown->span.y0, last_x = shown->span.x1, last_y = shown->span.y1;
+    viewport_place(p, &first_x, &first_y);
+    viewport_place(p, &last_x, &last_y);
+    s32 x = MIN(MAX(p->x + first_x, 0), MAX(s->cols - w, 0)), y = p->y + last_y + 1;
     if (y + h > s->rows)
     {
-        y = MAX(p->y + shown->span.y0 - h, 0);
+        y = MAX(p->y + first_y - h, 0);
     }
     const Options *o = &app.opt;
     u32 bg = o->c_bar_bg, border = o->c_border;

@@ -103,15 +103,15 @@ static void session_forget_view(void)
     app.tab_count = 0;
     json_free(app.view);
     app.view = NULL;
-    if (app.focused[0])
+    if (app.focused_buffer[0])
     {
-        copy_text(app.previous_focused, sizeof app.previous_focused, app.focused);
+        copy_text(app.previous_buffer, sizeof app.previous_buffer, app.focused_buffer);
     }
-    app.active_tab[0] = app.focused[0] = app.previous_tab[0] = 0;
+    app.active_tab[0] = app.focused[0] = app.focused_buffer[0] = app.previous_tab[0] = 0;
     app.had_windows = app.made_window = app.session_ended = false;
     app.view_pending = app.view_again = false;
     app.view_run++, app.view_change_count = 0;
-    app.hidden_count = 0, app.hidden_coming = false;
+    app.hidden_count = 0, app.hidden_coming = false, app.second_view_count = 0;
     view_focus_forget();
     app.drag_pane_gen = 0;
     app.drag_div = -1;
@@ -222,7 +222,7 @@ static bool session_holds_rextty(const char *session_id, const char *label, cons
         return false;
     }
     session_send("session.detach", session_id);
-    fail("session %s holds the pane this rextty runs in: name another", label);
+    fail("session %s holds the buffer this rextty runs in: name another", label);
     return true;
 }
 

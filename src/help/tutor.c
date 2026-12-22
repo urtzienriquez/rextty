@@ -25,12 +25,14 @@ static const TutorExercise tutor_exercises[] = {
     {"next",       2, "n:search-next n:search-previous",          false, "the next match"},
     {"visual",     2, "n:visual n:visual-line n:visual-block",    false, "a selection"},
     {"yank",       2, "yanked",                                   false, "yanked"},
-    {"split",      3, "panesplit",                                false, "a split"},
-    {"focus",      3, "panefocus panenavigate",                   false, "another pane"},
-    {"zoom",       3, "panezoom",                                 false, "zoomed"},
-    {"unzoom",     3, "panezoom",                                 false, "back from the zoom"},
-    {"resize",     3, "paneresize",                               false, "a border moved"},
-    {"close",      3, "paneclose",                                false, "a pane closed"},
+    {"split",      3, "split vsplit new vnew",                    false, "a split"},
+    {"focus",      3, "windowfocus windownavigate",               false, "another window"},
+    {"terminal2",  3, "terminal",                                 false, "a new shell"},
+    {"zoom",       3, "windowzoom",                                 false, "zoomed"},
+    {"unzoom",     3, "windowzoom",                                 false, "back from the zoom"},
+    {"resize",     3, "resize",                               false, "a border moved"},
+    {"close",      3, "close",                                    false, "a window closed"},
+    {"buffers",    3, "buffers buffer",                           false, "the buffers"},
     {"float",      4, "floatnew",                                 false, "a float"},
     {"minimize",   4, "floatminimize",                            false, "minimized"},
     {"floats",     4, "floats",                                   false, "the floats"},
@@ -57,8 +59,8 @@ static const TutorExercise tutor_exercises[] = {
 // clang-format on
 
 // the lessons, by number from 1: what :tutor completes
-static const char *const tutor_lessons[] = {"modes",   "reading",  "panes", "floats", "tabs",
-                                            "cmdline", "sessions", "help",  "config"};
+static const char *const tutor_lessons[] = {"modes",   "reading",  "windows", "floats", "tabs",
+                                            "cmdline", "sessions", "help",    "config"};
 
 static struct
 {
@@ -264,7 +266,7 @@ static s32 command_tutor(Args *a)
     s32 lesson = word && !strcmp(word, "next") ? tutor_next_lesson() : tutor_lesson_find(word);
     if (!lesson)
     {
-        fail("tutor: a lesson from 1 to %d, or its name (modes, reading, panes...)", (s32)array_count(tutor_lessons));
+        fail("tutor: a lesson from 1 to %d, or its name (modes, reading, windows...)", (s32)array_count(tutor_lessons));
         return -1;
     }
     if (servers_refuse_remote())
@@ -295,7 +297,7 @@ static s32 command_tutor(Args *a)
         }
         if (!p)
         {
-            fail("tutor: the session has no tutor pane (:sessionclose tutor, then :tutor, makes a new one)");
+            fail("tutor: the session has no tutor window (:sessionclose tutor, then :tutor, makes a new one)");
             return -1;
         }
         help_focus(p);

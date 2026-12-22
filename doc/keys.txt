@@ -23,11 +23,11 @@ Rex spells the same keys its own way, `ctrl+x`, `alt+shift+h`, `shift+5` for
 THE LEADER                                                    *leader-keys*
 
 In NORMAL mode the leader is <Space> (|'leader'|). It holds what Neovim has no
-key for; panes, splits and tabs use Neovim's keys (|CTRL-W|).
+key for; windows, splits and tabs use Neovim's keys (|CTRL-W|).
 
   <leader><Space>    every command, with its keys (|:commands|) *<leader><Space>*
   <leader>1 … 9      tab 1 to 9 (|'tab_base_index'|)               *<leader>1*
-  <leader>u          bring back the last closed pane, tab or        *<leader>u*
+  <leader>u          bring back the last closed window, tab or        *<leader>u*
                      session, programs and all (|:undo|)
   <leader>< <leader>> where you were, and back again, even in       *<leader><*
                      another session (|:historyback|)              *<leader>>*
@@ -35,7 +35,7 @@ key for; panes, splits and tabs use Neovim's keys (|CTRL-W|).
                      (|:reload|)
   find:
   <leader>ff         the sessions (|:sessions|)                    *<leader>ff*
-  <leader>fb         the session's panes, hidden ones too (|:ls|)  *<leader>fb*
+  <leader>fb         the session's buffers, hidden ones too (|:ls|)  *<leader>fb*
   <leader>fk         the keys in force, and where each comes from  *<leader>fk*
                      (|:keys|)
   <leader>fa         what programs are doing (|:activity|)         *<leader>fa*
@@ -49,11 +49,14 @@ key for; panes, splits and tabs use Neovim's keys (|CTRL-W|).
   tab:
   <leader>tr         rename the tab (|:tabrename|)                 *<leader>tr*
   <leader>ts         move it to another session (|:tabtosession|)  *<leader>ts*
-  pane:
-  <leader>pf         a floating shell (|:floatnew|)                *<leader>pf*
-  <leader>po         float the pane, or put it back (|:panefloat|) *<leader>po*
-  <leader>pt         move the pane to another tab (|:panetotab|)   *<leader>pt*
-  <leader>ps         move it to another session (|:panetosession|) *<leader>ps*
+  window (the rest are <C-w>'s, |CTRL-W|):
+  <leader>wf         a floating shell (|:floatnew|)                  *<leader>wf*
+  <leader>wo         float it, or put it back (|:windowfloat|)       *<leader>wo*
+  <leader>wt         move it to another tab (|:windowtotab|)         *<leader>wt*
+  buffer:
+  <leader>br         rename it (|:bufferrename|)                     *<leader>br*
+  <leader>bs         move it to another session (|:buffertosession|) *<leader>bs*
+  <leader>bd         end it, and its program (|:bdelete|)            *<leader>bd*
 
 ==============================================================================
 REXTTY'S KEYS                                                  *rextty-keys*
@@ -67,16 +70,16 @@ In NORMAL mode:
   +  -  =            zoom                                       (|+|)
   gt  gT  g<Tab>     the next tab, the one before, the last one (|gt|)
   g?                 this help                                  (|:help|)   *g?*
-  <C-w>…             panes, splits and tabs                     (|CTRL-W|)
+  <C-w>…             windows, splits and tabs                     (|CTRL-W|)
   ZD  ZZ  ZQ         detach, close the session, quit everything (|ZQ|)
 In TERMINAL mode:
   <C-\><C-n>         NORMAL mode                                (|<C-\><C-n>|)
   <M-Space>          one NORMAL command, then TERMINAL again    (|<M-Space>|)
 In both:                                                        *alt-keys*
-  <M-h> <M-j> <M-k> <M-l>       focus the pane left, down, up, right; in a
-                                Neovim pane, Neovim's windows first
-                                (|:panenavigate|)
-  <M-S-h> <M-S-j> <M-S-k> <M-S-l>  resize the pane (|:paneresize|)
+  <M-h> <M-j> <M-k> <M-l>       focus the window left, down, up, right; in a
+                                Neovim buffer, Neovim's windows first
+                                (|:windownavigate|)
+  <M-S-h> <M-S-j> <M-S-k> <M-S-l>  resize the window (|:resize|)
   <C-M-h>  <C-M-l>              the tab before, the next tab
 
 In TERMINAL mode these keys don't reach the program (zsh's <M-h>, say): map
@@ -86,11 +89,11 @@ them away if you need them there (|rextty.keymap.del()|).
 MAPPING KEYS                                                       *mapping*
 
 In init.lua (|lua.txt|): >
-    rextty.keymap.set("n", "<leader>g", ":panesplit down", { desc = "split down" })
-    rextty.keymap.set("", "<M-n>", function() rextty.cmd.panefocus("left") end)
+    rextty.keymap.set("n", "<leader>g", ":split down", { desc = "split down" })
+    rextty.keymap.set("", "<M-n>", function() rextty.cmd.windowfocus("left") end)
     rextty.keymap.set("n", "Q", "next-word")
     rextty.keymap.group("n", "<leader>a", "apps")
-    rextty.keymap.del("n", "<leader>po")
+    rextty.keymap.del("n", "<leader>wo")
 <
 The mode (|keymap-modes|), the keys, then what they do, as in Neovim: a
 command line, a NORMAL command or a Lua function (|rextty.keymap.set()|). A
@@ -112,20 +115,20 @@ A key that starts a longer sequence waits for the next (|clue-box|).
 `:normalcommands` lists NORMAL's commands.
 
 ==============================================================================
-A PANE'S OWN KEYS                                               *paneplugin*
+A BUFFER'S OWN KEYS                                               *bufferplugin*
 
-As Neovim's filetypes and ftplugins. Each pane has a panetype: `help` and
+As Neovim's filetypes and ftplugins. Each buffer has a buffertype: `help` and
 `tutor` for rextty's own, else the program running in it (`nvim`, `lazygit`,
-`claude`, `bash`); |rextty.pane.current()| gives it. When the focused pane's
-panetype changes (you focus it, or its program changes), its own keys go, and
+`claude`, `bash`); |rextty.buffer.current()| gives it. When the focused
+buffer's buffertype changes (you focus it, or its program changes), its own keys go, and
 rextty runs, in this order:
-  1. its own paneplugin: the help's keys (|help-keys|) and the tutor's;
-  2. `~/.config/rextty/paneplugin/{panetype}.lua` (not with `--clean`);
-  3. the |panetype| autocmds.
-There, `{ pane = true }` makes a key of that pane only: >
-    -- ~/.config/rextty/paneplugin/lazygit.lua
-    rextty.keymap.set("n", "q", ":paneclose", { pane = true })
+  1. its own bufferplugin: the help's keys (|help-keys|) and the tutor's;
+  2. `~/.config/rextty/bufferplugin/{buffertype}.lua` (not with `--clean`);
+  3. the |buffertype| autocmds.
+There, `{ buffer = true }` makes a key of that buffer only: >
+    -- ~/.config/rextty/bufferplugin/lazygit.lua
+    rextty.keymap.set("n", "q", ":close", { buffer = true })
 <
-A pane's own keys are NORMAL mode's (`n`, `v`, `o`), and come before every
+A buffer's own keys are NORMAL mode's (`n`, `v`, `o`), and come before every
 other key of NORMAL mode, Rex's keymap's too. `:keys` and the clue box show
 them first.

@@ -30,6 +30,7 @@ static void test_targets(void)
     copy_text(app.session_id, sizeof app.session_id, "session:s1");
     copy_text(app.session_label, sizeof app.session_label, "work");
     copy_text(app.focused, sizeof app.focused, "block:0000-bbbb22");
+    copy_text(app.focused_buffer, sizeof app.focused_buffer, "block:0000-bbbb22");
     PaneInfo info;
     clear_error();
     CHECK("0 is the focused pane", !target_pane("0", &info) && !strcmp(info.block_id, "block:0000-bbbb22"));
@@ -41,8 +42,8 @@ static void test_targets(void)
     CHECK("the end of an id", !target_pane("cc33", &info) && !strcmp(info.block_id, "block:0000-cccc33"));
     CHECK("the whole id", !target_pane("block:0000-dddd44", &info) && !strcmp(info.block_id, "block:0000-dddd44"));
     CHECK("not of this session", target_pane("elsewhere", &info) && strstr(error_message(), "in this session"));
-    Pane first = {.block_id = "block:0000-cccc33"}, second = {.block_id = "block:0000-aaaa11"},
-         *panes[] = {&first, &second};
+    Pane first = {.block_id = "block:0000-cccc33", .buffer_id = "block:0000-cccc33"},
+         second = {.block_id = "block:0000-aaaa11", .buffer_id = "block:0000-aaaa11"}, *panes[] = {&first, &second};
     app.panes = panes, app.pane_count = 2;
     pane_number_new();
     CHECK("numbers, in the order made", second.number == 1 && first.number == 2);
@@ -52,7 +53,7 @@ static void test_targets(void)
     CHECK("a number isn't given twice", first.number == 8);
     app.panes = NULL, app.pane_count = 0;
     clear_error();
-    CHECK("a name two panes have", target_pane("dup", &info) && strstr(error_message(), "2 panes are named dup"));
+    CHECK("a name two buffers have", target_pane("dup", &info) && strstr(error_message(), "2 buffers are named dup"));
     clear_error();
     CHECK("too short an end names nothing", !target_matches("44", "block:0000-dddd44", ""));
     CHECK("the start of an id names nothing", !target_matches("block:0000", "block:0000-dddd44", ""));
@@ -160,6 +161,7 @@ static void expect_finished(const char *what, const char *stream, s32 events, bo
         Pane pane = {0};
         pane.nonce = 1234;
         copy_text(pane.block_id, sizeof pane.block_id, "block:0000-aaaa11");
+        copy_text(pane.buffer_id, sizeof pane.buffer_id, "block:0000-aaaa11");
         if (ghostty_terminal_new(NULL, &pane.term, 80, 24) != GHOSTTY_SUCCESS)
         {
             printf("FAIL %s: no terminal\n", what);

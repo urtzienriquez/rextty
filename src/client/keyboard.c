@@ -42,7 +42,7 @@ static bool app_pass_key(void)
 static bool key_focused_runs_vim(void)
 {
     Pane *p = pane_focused();
-    const char *t = p ? title_get(p->block_id) : NULL;
+    const char *t = p ? title_get(p->buffer_id) : NULL;
     if (!t || !*t)
     {
         return false;
@@ -64,7 +64,7 @@ static void app_key(Key k, const u8 *raw, u64 len)
         return;
     }
     if (app.send_next_key)
-    { // (:panesend: this key is the program's, in either mode, whatever rextty binds it to)
+    { // (:buffersend: this key is the program's, in either mode, whatever rextty binds it to)
         app.send_next_key = false;
         app.message[0] = 0, app.bar_dirty = true; // ("the next key goes to the pane": it went)
         if (len)
@@ -76,7 +76,7 @@ static void app_key(Key k, const u8 *raw, u64 len)
             key_flush_forward();
             char notation[32];
             key_name(k, notation, sizeof notation);
-            pane_input_send_text(app.session_id, app.focused, notation, strlen(notation),
+            pane_input_send_text(app.session_id, app.focused_buffer, notation, strlen(notation),
                                  (PaneSendOptions){.keys = true});
         }
         return;
@@ -126,7 +126,8 @@ static void app_key(Key k, const u8 *raw, u64 len)
         key_flush_forward();
         char notation[32];
         key_name(k, notation, sizeof notation);
-        pane_input_send_text(app.session_id, app.focused, notation, strlen(notation), (PaneSendOptions){.keys = true});
+        pane_input_send_text(app.session_id, app.focused_buffer, notation, strlen(notation),
+                             (PaneSendOptions){.keys = true});
         return;
     }
     buffer_append(&key_forward_input, raw, len);

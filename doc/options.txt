@@ -9,7 +9,7 @@ Options are read and set through `rextty.opt`, as Neovim's `vim.opt`: >
 <
 Set them in init.lua, or now with |:set|. A wrong value is an error that
 names what is allowed. `false` turns off what can be off (|'bar'|,
-|'clue_delay_ms'|, |'pane_dim_unfocused'|, |'undo_seconds'|,
+|'clue_delay_ms'|, |'window_dim_unfocused'|, |'undo_seconds'|,
 |'yank_highlight_ms'|, |'theme'|, |'remote_control'|).
 
 :se[t]                  Every option and its value; enter types `:set` *:se* *:set*
@@ -25,7 +25,7 @@ names what is allowed. `false` turns off what can be off (|'bar'|,
 defaults given here.
 
 Names are the object first, then what they set, with the unit where there
-is one: `pane_resize_step`, `clue_delay_ms`.
+is one: `window_resize_step`, `clue_delay_ms`.
 
 ==============================================================================
 KEYS AND MODES
@@ -57,7 +57,7 @@ KEYS AND MODES
         Click to focus, the wheel to scroll, drag borders (|mouse.txt|).
 
 'mouse_hide_while_typing' boolean (default true)    *'mouse_hide_while_typing'*
-        The window hides the pointer while you type; it shows when it moves.
+        The app window hides the pointer while you type; it shows when it moves.
 
 'paste_protection'      boolean (default true)                 *'paste_protection'*
         Ask before pasting lines into a program that didn't ask for
@@ -72,11 +72,11 @@ THE SCREEN
                         (default false; in a window "top")
         The bar: mode, session and tabs at the left, keys so far and
         NORMAL's line at the right (|mode-bar|). false gives every cell to
-        the panes.
+        the windows.
 
 'activity_marks'        boolean (default true)                   *'activity_marks'*
         What agents do, on the tabs, beside the session's name and on the
-        panes' outlines (|activity-marks|). false: only the ● of a tab
+        windows' outlines (|activity-marks|). false: only the ● of a tab
         that needs you.
 
 'activity_agents'       text (default "")                      *'activity_agents'*
@@ -97,12 +97,12 @@ THE SCREEN
 'tab_base_index'        0 to 9 (default 1)                       *'tab_base_index'*
         The first tab's number, in the bar, `:tabnext {N}` and <leader>1.
 
-'pane_borders'          "thin" or "heavy" (default "thin")         *'pane_borders'*
-        The lines between panes: thin (│, the focused pane's corners
+'window_borders'          "thin" or "heavy" (default "thin")         *'window_borders'*
+        The lines between windows: thin (│, the focused window's corners
         rounded) or heavy (┃).
 
-'pane_dim_unfocused'    0 to 1, or false (default 0.18)      *'pane_dim_unfocused'*
-        How much the panes without the focus fade, text and background.
+'window_dim_unfocused'    0 to 1, or false (default 0.18)      *'window_dim_unfocused'*
+        How much the windows without the focus fade, text and background.
         0 or false: not at all.
 
 'minimum_contrast'      1 to 21, or false (default 1)          *'minimum_contrast'*
@@ -112,11 +112,11 @@ THE SCREEN
         it. Needs a |'theme'|: rextty must know the colours shown.
 
 'resize_overlay'        boolean (default true)                   *'resize_overlay'*
-        Each pane's size, in columns and rows, in its middle for a second
-        while the window or a border is resized.
+        Each window's size, in columns and rows, in its middle for a second
+        while the app window or a border is resized.
 
 'scrollbar'             boolean (default true)                        *'scrollbar'*
-        The window shows a pane's scrollbar while it is scrolled back, and a
+        The app window shows a window's scrollbar while it is scrolled back, and a
         second after it scrolled. Drag it to scroll.
 
 'minibuffer_lines'      1 to 50 (default 10)                   *'minibuffer_lines'*
@@ -124,25 +124,25 @@ THE SCREEN
 
 'title'                 boolean (default true)                            *'title'*
         Set the terminal's (or window's) title: `● 2 · session · tab`, the
-        number of panes that need you first (|activity|).
+        number of buffers that need you first (|activity|).
 
 'theme'                 name, { dark = name, light = name }, or false     *'theme'*
                         (default false)
         The theme, one for both or one for a dark desktop and one for a
         light one (|themes.txt|). false: in a terminal, the terminal's own
-        colours; the window uses `nvim_dark` and `nvim_light`. Assigned
+        colours; the app window uses `nvim_dark` and `nvim_light`. Assigned
         whole.
 
 ==============================================================================
-PANES AND SESSIONS
+WINDOWS AND SESSIONS
 
-'pane_resize_step'      1 to 1000 (default 5)                  *'pane_resize_step'*
-        Cells a border moves for `:paneresize` without a count and
+'window_resize_step'      1 to 1000 (default 5)                  *'window_resize_step'*
+        Cells a border moves for `:resize` without a count and
         <M-S-h/j/k/l>.
 
-'pane_hidden'           boolean (default true)                      *'pane_hidden'*
-        Closing a pane or a tab hides its panes, their programs running
-        (|hidden-panes|), as Neovim's 'hidden'. false: they end.
+'hidden'           boolean (default true)                      *'hidden'*
+        A buffer no window shows any more is hidden, its program running
+        (|hidden-buffers|), as Neovim's 'hidden'. false: it ends.
 
 'undo_seconds'          0 to 600, or false (default 300)           *'undo_seconds'*
         How long what ended can be brought back (|undo|). false or 0: not at
@@ -152,7 +152,7 @@ PANES AND SESSIONS
         Ask before `:sessionclose` and `:serverstop`.
 
 'shell'                 text (default "": your login shell)               *'shell'*
-        The shell for new panes, as a path: `"/usr/bin/fish"`.
+        What new shells run, as a path: `"/usr/bin/fish"`.
 
 'shell_integration'     boolean (default true)              *'shell_integration'*
         New bash and zsh shells get rextty's prompt marks and directory
@@ -162,7 +162,7 @@ PANES AND SESSIONS
 OTHER PROGRAMS
 
 'notify_desktop'        boolean (default true)                   *'notify_desktop'*
-        What happens in a pane out of sight goes to the desktop's
+        What happens in a buffer out of sight goes to the desktop's
         notifications too: agents, programs' own notifications and the
         commands of |'notify_command_seconds'|. false: nothing does, and
         rextty's notes and marks tell it (|activity|).
@@ -170,14 +170,14 @@ OTHER PROGRAMS
 'notify_command_seconds' seconds, or false (default false)
                                                     *'notify_command_seconds'*
         A desktop notification when a command that took longer ends in a
-        pane out of sight (or the window is not in use). Needs
+        buffer out of sight (or the app window is not in use). Needs
         |shell-integration|.
 
 'remote_control'        "view", "all" or false (default "view") *'remote_control'*
         What other clients may ask of rextty with `rex -C rextty do`
         (|remote-control|):
           "view"   what changes the view: moving between sessions, tabs and
-                   panes, zoom, opening a link;
+                   windows, zoom, opening a link;
           "all"    any of Rex's actions rextty performs (|index-actions|);
                    never a command line or Lua, which stay rextty's own;
           false    nothing.
@@ -186,11 +186,11 @@ OTHER PROGRAMS
 REXTTY-GUI'S FONT                                              *gui-font*
 
 'font_family'           text (default "JetBrainsMono Nerd Font")    *'font_family'*
-        The window's font, by its fontconfig name. In a terminal, the font
+        The app window's font, by its fontconfig name. In a terminal, the font
         is the terminal's.
 
 'font_size'             4 to 96 points (default 13)                   *'font_size'*
-        The window's font size. `+` and `-` change it for now
+        The app window's font size. `+` and `-` change it for now
         (|:fontincrease|).
 
 'font_features'         text (default "")                         *'font_features'*

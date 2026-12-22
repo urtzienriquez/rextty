@@ -21,10 +21,54 @@ typedef struct
     s32 x0, y0, x1, y1; // its first and last cell (y as the tag counts)
 } PaneLinkSpan;
 
+// where zt, zz and zb put the cursor's row in a window (viewport_update)
+typedef enum
+{
+    VIEWPORT_KEEP, // where it is, as long as it is shown
+    VIEWPORT_TOP,
+    VIEWPORT_MIDDLE,
+    VIEWPORT_BOTTOM
+} ViewportPut;
+
+// a row of a window: the first of the cells it shows (row * columns + column of the terminal's view), and how many
+typedef struct
+{
+    s32 start, count;
+} ViewportRow;
+
+typedef struct
+{
+    s32 w, h, columns, rows;
+    u64 offset;
+    s64 cursor; // (-1: not in the view)
+} ViewportKey;
+
+enum
+{
+    PLACE_BEFORE = 32,
+    PLACE_AFTER = 32
+};
+
+// the text a window's NORMAL cursor was on before a resize (modes/normal_place.c)
+typedef struct
+{
+    f64 until;                // looked for in the pane's output until then (0: nothing to look for)
+    u32 text[PLACE_AFTER];    // from the cursor on, blanks left out
+    u32 before[PLACE_BEFORE]; // and before it, the nearest first
+    s32 count, before_count;
+    s32 from_end;          // how many characters there were from the cursor to the end
+    s32 x, y;              // where it is
+    s32 view_row;          // rows below the top of the view (negative: above it)
+    s32 rows_below, width; // rows from it to the end, and the columns there were
+    bool at_bottom, found;
+    bool due; // output came: look before the next frame
+} PlaceText;
+
 typedef struct Pane
 {
-    Arena *arena; // the pane's own: the Pane itself and its image list
-    char block_id[96];
+    Arena *arena;        // the pane's own: the Pane itself and its image list
+    char block_id[96];   // the block that holds its place in the layout
+    char buffer_id[96];  // the block it shows: another one for a second view (session/views.c), which has no stream
     s32 number;          // what :ls shows and :b takes, its session's own (pane_number_new)
     u64 gen;             // unique: identifies the pane in async replies
     bool ticket_pending; // a data.connect is in flight
@@ -54,6 +98,15 @@ typedef struct Pane
     // w: pane_columns_wanted)
     s32 x, y, w, h;
     s32 asked_w, asked_h;
+    // A buffer in several windows has the largest one's size. How much of it doesn't fit in this one, and what this one
+    // shows (viewport.c; no rows: the window has the terminal's size): the cells of each row, the rows above the first
+    // shown, those with text, the terminal's columns, and what it was made from.
+    s32 rows_cut, columns_cut;
+    ViewportRow *view_rows;
+    s32 view_row_count, view_row_capacity;
+    s32 rows_above, view_rows_used, view_columns, columns_left;
+    ViewportKey view_key;
+    ViewportPut view_put;           // where the cursor's row goes in the next frame
     s32 asked_cell_w, asked_cell_h; // (pixels: the cell size sent with it)
     f64 resized_at;                 // when its width last changed (a border moved): see pane_columns_wanted
     bool owned;
@@ -86,7 +139,7 @@ typedef struct Pane
     bool redraw;         // draw all of it next frame (NORMAL mode's highlights moved)
     bool dimmed;         // drawn dimmed (not the focused pane) last time
     bool seen;           // still in the view (cleared while re-reading it)
-    // NORMAL mode's place in it while another pane has the focus (modes/normal_text.c), as a Neovim window keeps its
+    // NORMAL mode's place in it while another pane has the focus (modes/normal_place.c), as a Neovim window keeps its
     // cursor: its cursor on its text (NULL: none, or it was on the program's: normal_follow), and the column j and k
     // keep. Its view stays where it was: libghostty keeps a view in the scrollback on its text.
     bool normal_kept;
@@ -94,6 +147,7 @@ typedef struct Pane
     bool normal_follow;
     bool normal_bottom; // on the last line after G, as output comes (normal_cursor_to_bottom)
     s32 normal_want_x;
+    PlaceText normal_text; // the text its cursor was on, for a while after a resize
     s32 normal_rows;   // the rows there were (fewer now: the program cleared the scrollback, and the screen with it)
     s32 z;             // 0 in the layout, 1+ in a floating layer (front: higher)
     bool in_other_tab; // in a tab not shown: kept, at no size, so going back to it needs no new stream
@@ -105,7 +159,12 @@ typedef struct Pane
     bool imgs_read;
 } Pane;
 
-static Pane *pane_new(const char *block_id);
+// a window on a buffer (the same id twice, or a second view's)
+static Pane *pane_new(const char *block_id, const char *buffer_id);
+static bool pane_is_second(const Pane *p);
+// a second window on a buffer shows what the buffer's own window has, and goes on with it
+static void pane_follow(Pane *p, const Pane *own);
+static void pane_live(Pane *p, const u8 *d, u64 n);
 static void pane_free(Pane *p);
 // open the data stream with a ticket (base64url). 0, or -1 with err.
 static s32 pane_open(Pane *p, RexAddress *address, const char *ticket);
