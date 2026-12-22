@@ -57,8 +57,9 @@ Escape is slow, or alt+key arrives as escape and a key           *faq-escape*
         and kitty have the protocol.
 
 Images don't show                                                *faq-images*
-        The terminal rextty runs in needs the Kitty graphics protocol
-        (|images|).
+        With `--tui`, the terminal rextty runs in needs the Kitty graphics
+        protocol (|images|). The program has to use that protocol too:
+        `chafa -f kitty`, not `-f sixels` or `-f iterm`.
 
 Links don't open                                                  *faq-links*
         `rex open` is refused from another machine, and after 5 in 30

@@ -99,10 +99,11 @@ mode (as Neovim's hover; the box goes when the cursor leaves the link).
 5. Images                                                           *images*
 
 Programs can show images with the Kitty graphics protocol: Neovim's
-`vim.ui.img`, `kitten icat`, image previews. The window draws them itself. In
-a terminal, rextty sends them on to that terminal, which needs the protocol
-too (Ghostty and kitty have it). Either way they're cut to their pane and
-stay out of the minibuffer.
+`vim.ui.img`, `kitten icat`, `chafa -f kitty`, image previews. The window draws
+them itself. In a terminal, rextty sends them on to that terminal, which needs
+the protocol too (Ghostty and kitty have it). Either way they're cut to their
+pane and stay out of the minibuffer. A pane keeps up to 320 MB of images (their
+pixels, uncompressed), as Ghostty does; past that the oldest go.
 
 ==============================================================================
 6. Activity                                                       *activity*

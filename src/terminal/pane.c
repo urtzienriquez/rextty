@@ -8,6 +8,10 @@
 #define SNAP_TAG_FINISH 6
 #define MAX_SNAP (256u << 20) // give up on a snapshot larger than this
 
+// The pixels of images a screen keeps, the oldest going first: as Ghostty's image-storage-limit. (libghostty-vt's own
+// 10 MB is less than one picture that fills a large window, and an image over the limit is dropped.)
+#define PANE_IMAGE_BYTES 320000000u
+
 #define APC_PREFIX "\x1b_rex1;"
 #define APC_PREFIX_LEN 7
 #define MAX_APC (1u << 20)
@@ -680,6 +684,9 @@ static s32 pane_make_mirror(Pane *p)
     }
     bool compress = true; // (history pages stay compressed until read)
     ghostty_snapshot_decoder_set(p->snapshot_decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_COMPRESS_HISTORY, &compress);
+    u64 image_bytes = PANE_IMAGE_BYTES; // (here, so that the snapshot's own images have it too)
+    ghostty_snapshot_decoder_set(p->snapshot_decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_KITTY_IMAGE_STORAGE_LIMIT,
+                                 &image_bytes);
     GhosttyTerminal t = NULL;
     GhosttyResult r = ghostty_snapshot_decoder_ready(p->snapshot_decoder, &t);
     if (r != GHOSTTY_SUCCESS || !t)

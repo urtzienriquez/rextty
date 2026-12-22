@@ -356,6 +356,54 @@ static void expect_link(const char *what, const char *text, s32 x, s32 y, const 
     ghostty_terminal_free(term);
 }
 
+// A picture as chafa sends it (a first chunk without data, raw RGBA, an empty last chunk), larger than libghostty's own
+// limit: the pane keeps it.
+static void expect_large_image(void)
+{
+    const s32 width = 2000, height = 1500;
+    GhosttyTerminal source = NULL;
+    u8 *bytes = NULL;
+    u64 size = 0;
+    ghostty_terminal_new(NULL, &source, 200, 75);
+    if (ghostty_snapshot_encode_alloc(source, NULL, &bytes, &size) != GHOSTTY_SUCCESS)
+    {
+        printf("FAIL large image: snapshot not encoded\n");
+        failures++;
+        ghostty_terminal_free(source);
+        return;
+    }
+    Pane *pane = pane_new("block:image");
+    pane->w = 200, pane->h = 75;
+    pane->state = PANE_SNAPSHOT;
+    pane_on_stream_bytes(pane, bytes, size);
+
+    static const u8 pixels[3072]; // (4096 bytes of base64)
+    Buffer stream = {0};
+    buffer_printf(&stream, "\x1b_Ga=T,f=32,s=%d,v=%d,c=200,r=75,i=7,m=1\x1b\\", width, height);
+    for (u64 left = (u64)width * (u64)height * 4; left;)
+    {
+        u64 count = MIN(left, sizeof pixels);
+        buffer_append_text(&stream, "\x1b_Gm=1;");
+        buffer_append_base64(&stream, pixels, count);
+        buffer_append_text(&stream, "\x1b\\");
+        left -= count;
+    }
+    buffer_append_text(&stream, "\x1b_Gm=0\x1b\\");
+    pane_on_stream_bytes(pane, stream.p, stream.len);
+
+    ImagePixels image = {0};
+    if (pane->state != PANE_LIVE || !pane_image_pixels(pane, 7, &image) || image.w != (u32)width ||
+        image.h != (u32)height)
+    {
+        printf("FAIL large image: state %d, %ux%u (want %dx%d)\n", pane->state, image.w, image.h, width, height);
+        failures++;
+    }
+    pane_free(pane);
+    buffer_free(&stream);
+    ghostty_free(NULL, bytes, size);
+    ghostty_terminal_free(source);
+}
+
 int main(void)
 {
     static const u64 chunks[] = {1, 7, 100, 4096, 65536, 1 << 24};
@@ -363,6 +411,7 @@ int main(void)
     {
         expect_snapshot(chunks[i]);
     }
+    expect_large_image();
     expect_cursor_follows_answer();
     expect_cut_snapshot_backs_off();
     expect_hand_back("neovim's edge", "\x1b]7701;F=left\a", true, 1000, 1);

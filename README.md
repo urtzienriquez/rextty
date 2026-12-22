@@ -141,10 +141,11 @@ corner (red for errors), and go away on their own: after 3 seconds, 6 for an err
 ## Images and resizing
 
 Programs can show images with the Kitty graphics protocol: Neovim's built-in
-`vim.ui.img`, `kitten icat`, image previews. The window draws them itself. In a
-terminal, rextty sends them on to the terminal it runs in, so that one needs the
-protocol too (Ghostty and kitty have it). Either way they're cut to their pane
-and stay out of the minibuffer.
+`vim.ui.img`, `kitten icat`, `chafa -f kitty`, image previews. The window draws them
+itself. In a terminal, rextty sends them on to the terminal it runs in, so that one
+needs the protocol too (Ghostty and kitty have it). Either way they're cut to their pane
+and stay out of the minibuffer. A pane keeps up to 320 MB of images (their pixels,
+uncompressed), as Ghostty does; past that the oldest go.
 
 A pane can be squeezed down to one column, but its terminal never gets narrower
 than 12 columns (the pane shows the left part), as with a narrow Ghostty window.
