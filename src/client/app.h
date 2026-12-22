@@ -159,7 +159,9 @@ typedef struct
     ClipboardCopy clipboard; // a program's copy being read (clipboard.c)
     bool reload_pending;     // reload-config, asked for from inside Lua
     s32 reconnect_tries;
-    pid_t reconnect_probe; // the rextty that asks whether a server on another machine answers again (0: none)
+    ServerProbe reconnect_probe; // whether the server on another machine answers again
+    ServerProbe switch_probe;    // whether the one asked for with :server does (servers_tick goes there)
+    char switch_server[512];
 } App;
 
 static App app;

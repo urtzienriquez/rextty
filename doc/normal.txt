@@ -180,7 +180,8 @@ c                change: delete, then TERMINAL mode to      `change`         *c*
                  type in its place (`cw`, `ciw`, `ci"`)
 cc  S            change the line; on a command run before:  `lines` *cc* *S*
                  put it at the prompt, to change and run    `substitute-line`
-                 again
+                 again (one of several lines, over ssh:
+                 after a question)
 g~  gu  gU       swap the case, make it lowercase,          `swap-case` *g~*
                  uppercase: `g~w`, `gUiw`                   `lowercase` *gu*
                                                             `uppercase` *gU*

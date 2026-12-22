@@ -110,6 +110,8 @@ static s32 app_tick(void)
     {
         app_try_reconnect();
     }
+    f64 switch_wake = began + PING_MS;
+    servers_tick(began, &switch_wake);
     if (!app.reconnecting)
     {
         rex_drain(&app.rex);
@@ -128,7 +130,7 @@ static s32 app_tick(void)
             notify_failure(NULL);
         }
     }
-    f64 now = time_now_ms(), wake = now + PING_MS;
+    f64 now = time_now_ms(), wake = MIN(now + PING_MS, switch_wake);
     f64 rex_ms = now - began; // (Rex's messages, Lua's events)
     if (edit_due)
     {

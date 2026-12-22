@@ -124,7 +124,7 @@ static s32 servers_connect(Rex *rex, const char *server, bool start_local)
     return rex_connect(rex, &address);
 }
 
-static s32 servers_switch(const char *server)
+static s32 servers_switch_now(const char *server)
 {
     Rex next = {0}; // (a name that is no server's leaves it so)
     if (servers_connect(&next, server, true))
@@ -140,7 +140,7 @@ static s32 servers_switch(const char *server)
     session_drop_state();
     app.session_id[0] = app.session_label[0] = 0;
     app.reconnecting = false;
-    app_end_probe();
+    servers_probe_end(&app.reconnect_probe);
     if (app_attach(NULL, 0))
     { // (connected, but no session came: keep trying, as after a lost connection)
         LOG("rex: attaching to %s: %s", address_name(&app.rex.address), error_message());
@@ -152,6 +152,114 @@ static s32 servers_switch(const char *server)
     notify(false, "server %s", address_is_local(&app.rex.address) ? "on this machine" : address_name(&app.rex.address));
     config_emit("attached");
     return 0;
+}
+
+static bool servers_probe_start(ServerProbe *probe, const char *server)
+{
+    s32 fds[2];
+    if (pipe2(fds, O_CLOEXEC))
+    {
+        fail("can't make a pipe: %s", strerror(errno));
+        return false;
+    }
+    pid_t pid = fork();
+    if (pid == 0)
+    { // (only what is safe after fork in a program with threads: GTK's)
+        setsid();
+        s32 null = open("/dev/null", O_RDWR);
+        dup2(null, 0), dup2(null, 1), dup2(fds[1], 2);
+        close_range(3, ~0u, 0);
+        execl("/proc/self/exe", "rextty", "-S", server, "sessions", (char *)NULL);
+        _exit(127);
+    }
+    close(fds[1]);
+    if (pid < 0)
+    {
+        close(fds[0]);
+        fail("can't start rextty: %s", strerror(errno));
+        return false;
+    }
+    *probe = (ServerProbe){pid, fds[0]};
+    return true;
+}
+
+static s32 servers_probe_result(ServerProbe *probe)
+{
+    s32 status = 0;
+    pid_t ended = waitpid(probe->pid, &status, WNOHANG);
+    if (ended == 0)
+    {
+        return 0;
+    }
+    bool answered = ended > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    if (!answered)
+    {
+        char said[512];
+        struct pollfd pfd = {probe->error_fd, POLLIN, 0}; // (a program it left could hold the pipe: no waiting)
+        s64 size = poll(&pfd, 1, 0) > 0 ? read(probe->error_fd, said, sizeof said - 1) : 0;
+        said[MAX(size, 0)] = 0;
+        said[strcspn(said, "\n")] = 0;
+        text_drop_controls(said);
+        const char *reason = !strncmp(said, "rextty: ", 8) ? said + 8 : said;
+        fail("%s", *reason ? reason : "no answer");
+    }
+    close(probe->error_fd);
+    *probe = (ServerProbe){0};
+    return answered ? 1 : -1;
+}
+
+static void servers_probe_end(ServerProbe *probe)
+{
+    if (probe->pid > 0)
+    {
+        kill(probe->pid, SIGTERM);
+        waitpid(probe->pid, NULL, 0);
+        close(probe->error_fd);
+    }
+    *probe = (ServerProbe){0};
+}
+
+static s32 servers_switch(const char *server)
+{
+    servers_probe_end(&app.switch_probe); // (the last one asked for counts)
+    RexAddress address;
+    bool local = !server || !server[0] || (!address_parse(server, &address) && address_is_local(&address));
+    clear_error(); // (a label of the host list)
+    if (local)
+    {
+        return servers_switch_now(server);
+    }
+    if (strlen(server) >= sizeof app.switch_server)
+    {
+        fail("no server of that name");
+        return -1;
+    }
+    copy_text(app.switch_server, sizeof app.switch_server, server);
+    if (!servers_probe_start(&app.switch_probe, server))
+    {
+        return -1;
+    }
+    notify(false, "connecting to %s…", server);
+    return 0;
+}
+
+static void servers_tick(f64 now, f64 *wake)
+{
+    if (!app.switch_probe.pid)
+    {
+        return;
+    }
+    // (not while something is typed in the minibuffer: it is about this server)
+    s32 result = app.pick.on ? 0 : servers_probe_result(&app.switch_probe);
+    if (!result)
+    {
+        *wake = MIN(*wake, now + SERVER_PROBE_POLL_MS);
+        return;
+    }
+    if (result < 0 || servers_switch_now(app.switch_server))
+    {
+        notify_failure("server");
+    }
 }
 
 // how often server_stop lists the sessions again: another client can make one while they are closed

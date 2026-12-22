@@ -612,11 +612,11 @@ static void normal_edit_apply(EditLine *line, s32 op, s32 from, s32 to, bool lin
 }
 
 // cc on a command run before: it takes the place of the one at the prompt, to be changed and run again
-static void normal_edit_recall(const EditLine *old)
+static char normal_edit_recalled[EDIT_MAX_CHARS * 4 + 1];
+
+static void normal_edit_recall_put(void)
 {
-    static char text[EDIT_MAX_CHARS * 4 + 1];
-    u64 size = normal_edit_text(old, 0, old->count, text, sizeof text);
-    EditLine *line = &normal_edit_line; // (old may be it: what it held is in text now)
+    EditLine *line = &normal_edit_line;
     if (!normal_edit_find_live(line))
     {
         notify(true, "the shell isn't at its prompt: nothing to put the command in");
@@ -624,7 +624,7 @@ static void normal_edit_recall(const EditLine *old)
     }
     normal_edit_record(line);
     normal_edit_delete(line, 0, line->count);
-    normal_edit_type(line, text, size);
+    normal_edit_type(line, normal_edit_recalled, strlen(normal_edit_recalled));
     if (normal_edit.repeating)
     {
         normal_edit_done(line);
@@ -632,6 +632,29 @@ static void normal_edit_recall(const EditLine *old)
     }
     normal_edit.typing = false; // (. puts the same command again)
     normal_edit_done_then_terminal(line);
+}
+
+static void normal_edit_recall_on_confirm(void *context, s32 index, const char *text, const char *key)
+{
+    const u64 *gen = context;
+    if (text && (text[0] == 'y' || text[0] == 'Y') && normal_begin() && normal_pane->gen == *gen)
+    {
+        normal_edit_recall_put();
+    }
+}
+
+static void normal_edit_recall(const EditLine *old)
+{
+    normal_edit_text(old, 0, old->count, normal_edit_recalled, sizeof normal_edit_recalled);
+    static const char *const elsewhere[] = {"ssh", "mosh-client"};
+    if (strchr(normal_edit_recalled, '\n') && pane_takes_paste(normal_pane) &&
+        normal_walk_program_is(normal_pane, elsewhere, array_count(elsewhere)))
+    { // (the text is the screen's, and which shell is there isn't known: one without bracketed paste runs each line)
+        prompt_open("put these lines at the other machine's prompt? an old shell runs them at once (y/n) ", NULL, true,
+                    normal_edit_recall_on_confirm, &normal_pane->gen, sizeof normal_pane->gen);
+        return;
+    }
+    normal_edit_recall_put();
 }
 
 // u and <C-r>: the command line as it was count changes before (or after), its cursor where it was

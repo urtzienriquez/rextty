@@ -11,14 +11,35 @@ typedef struct
     s32 endpoint_count;
 } ServerHost;
 
+// Another rextty that tries a server on another machine (`rextty -S SERVER sessions`): one that doesn't answer holds a
+// connection for many seconds, and this one goes on meanwhile.
+typedef struct
+{
+    pid_t pid;    // 0: none
+    s32 error_fd; // what it says when it can't connect
+} ServerProbe;
+
+enum
+{
+    SERVER_PROBE_POLL_MS = 100 // (how often a probe is looked at)
+};
+
+// false (and fail) if it can't be started
+static bool servers_probe_start(ServerProbe *probe, const char *server);
+// 1: the server answered; 0: not yet; -1 (and fail): it didn't
+static s32 servers_probe_result(ServerProbe *probe);
+static void servers_probe_end(ServerProbe *probe);
+
 // the hosts of this machine's server's host list (hosts.list), in *hosts (in arena): their count, 0 when there are
 // none or the server doesn't answer
 static s32 servers_list(Arena *arena, ServerHost **hosts);
 // Connect rex to server: a label of the host list, an address, or (NULL or "") this machine's server, started if
 // it isn't running and start_local says so. 0, or -1 (and fail).
 static s32 servers_connect(Rex *rex, const char *server, bool start_local);
-// leave this server for another (as servers_connect names it), attached to its current session
+// Leave this server for another (as servers_connect names it), attached to its current session: one on another machine
+// once it has answered (servers_tick), this machine's at once.
 static s32 servers_switch(const char *server);
+static void servers_tick(f64 now, f64 *wake);
 // rextty is attached to the server of that label of the host list (NULL: this machine's)
 static bool servers_is_current(const char *label);
 // Close every session for good and stop the server: it saves the sessions it has when it stops, and would bring them

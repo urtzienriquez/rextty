@@ -43,7 +43,8 @@ have runs nothing and says which they are (`:tab`). Your own commands
                         `rextty` attaches again. `ZD` in NORMAL mode.               *ZD*
 :server [server]        Leave this Rex server for another: a label of            *:server*
                         `rex hosts`, or an address (|remote|). None: say
-                        which this is.
+                        which this is. One on another machine shows once it
+                        answers; what you do meanwhile goes on here.
 :serverstop[!]          Close every session and its programs, and stop the   *:serverstop*
                         Rex server, after a question (|'confirm_kill'|). `ZQ`.      *ZQ*
                         The next `rextty` starts with a clean session. Saved

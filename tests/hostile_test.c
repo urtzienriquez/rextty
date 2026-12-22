@@ -245,6 +245,30 @@ static void expect_no_paste_for_dash(void)
     CHECK("its lines are joined", strstr(sent_to(pane), "one two") != NULL);
 }
 
+// over ssh the shell isn't known: a command of several lines, which is what the screen says, goes there after a
+// question
+static void expect_a_question_over_ssh(void)
+{
+    Pane *pane = make_pane("block:ssh", 60, 12);
+    title_set(pane->block_id, "ssh");
+    sent_to(pane);
+    print(pane, "\x1b]133;A\x07$ \x1b]133;B\x07true\r\ntouch x\x1b]133;C\x07\r\nout\r\n"
+                "\x1b[?2004h\x1b]133;A\x07$ \x1b]133;B\x07");
+    focus(pane);
+    for (s32 i = 0; i < 2; i++)
+    {
+        app.mode = MODE_NORMAL;
+        normal_sync();
+        press("ggcc");
+        CHECK("cc asks", app.pick.on && !*sent_to(pane));
+        press(i ? "y" : "n");
+        CHECK("and does as answered", !app.pick.on && (strstr(sent_to(pane), "true\\ntouch x") != NULL) == (i == 1));
+    }
+    normal_edit_is_waiting();
+    app.mode = MODE_TERMINAL;
+    normal_sync();
+}
+
 // the shell counts an accent of its own as a character: a change goes where the screen shows it
 static void expect_changes_after_an_accent(void)
 {
@@ -514,6 +538,7 @@ s32 main(void)
                                    expect_the_host_in_the_box,
                                    expect_directories_of_this_machine,
                                    expect_no_paste_for_dash,
+                                   expect_a_question_over_ssh,
                                    expect_changes_after_an_accent,
                                    expect_views_end,
                                    expect_followers_end,
