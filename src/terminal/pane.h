@@ -190,5 +190,7 @@ static bool pane_url_at(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32 y,
 // the same, and (span not NULL) where the link is
 static bool pane_link_find(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32 y, char *buf, u64 size,
                            PaneLinkSpan *span);
+// a cell has this OSC 8 link (a link on several rows can have other text beside it, inside its span)
+static bool pane_cell_has_uri(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32 y, const char *uri);
 
 #endif

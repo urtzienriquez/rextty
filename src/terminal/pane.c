@@ -1042,54 +1042,53 @@ static u64 pane_cell_uri(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32 y
     return written;
 }
 
-// an OSC 8 link's cells: from the cell at span's start, back and on while the cells have the same link (across
-// wrapped rows, at most 4 away)
+static bool pane_cell_has_uri(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32 y, const char *uri)
+{
+    ArenaTemp scratch = scratch_begin(NULL);
+    u64 length = strlen(uri);
+    char *other = arena_push(scratch.arena, length + 2);
+    bool same = pane_cell_uri(term, tag, x, y, other, length + 2) == length && !strcmp(other, uri);
+    scratch_end(scratch);
+    return same;
+}
+
+#define PANE_OSC8_ROWS 32 // (the rows of a link looked at, above the cell and below it)
+
+// An OSC 8 link's cells: from the cell at span's start, back and on while they have the same link. It goes on in the
+// next row wherever that row has it: a program that wraps its own text (neomutt) writes each row apart, indented or
+// beside a sidebar, so the cells between span's start and its end aren't all the link's (pane_cell_has_uri says).
 static void pane_osc8_span(GhosttyTerminal term, GhosttyPointTag tag, const char *uri, PaneLinkSpan *span)
 {
     u16 columns = 0;
     ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_COLS, &columns);
-    u64 size = strlen(uri) + 2;
-    ArenaTemp scratch = scratch_begin(NULL);
-    char *other = arena_push(scratch.arena, size);
-    s32 x = span->x0, y = span->y0, steps = 0;
-    for (; steps < 4 * columns; steps++)
-    { // back
-        s32 px = x - 1, py = y;
-        if (px < 0)
+    for (s32 rows = 0, x = span->x0; x >= 0; rows++)
+    {
+        while (pane_cell_has_uri(term, tag, x - 1, span->y0, uri))
         {
-            if (!pane_row_wraps(term, tag, y - 1))
-            {
-                break;
-            }
-            px = columns - 1, py = y - 1;
+            x--;
         }
-        if (pane_cell_uri(term, tag, px, py, other, size) != strlen(uri) || strcmp(other, uri))
+        span->x0 = x;
+        x = rows < PANE_OSC8_ROWS ? columns - 1 : -1;
+        while (x >= 0 && !pane_cell_has_uri(term, tag, x, span->y0 - 1, uri))
         {
-            break;
+            x--;
         }
-        x = px, y = py;
+        span->y0 -= x >= 0;
     }
-    span->x0 = x, span->y0 = y;
-    x = span->x1, y = span->y1;
-    for (steps = 0; steps < 4 * columns; steps++)
-    { // on
-        s32 nx = x + 1, ny = y;
-        if (nx >= columns)
+    for (s32 rows = 0, x = span->x1; x < columns; rows++)
+    {
+        while (x + 1 < columns && pane_cell_has_uri(term, tag, x + 1, span->y1, uri))
         {
-            if (!pane_row_wraps(term, tag, y))
-            {
-                break;
-            }
-            nx = 0, ny = y + 1;
+            x++;
         }
-        if (pane_cell_uri(term, tag, nx, ny, other, size) != strlen(uri) || strcmp(other, uri))
+        span->x1 = x;
+        x = rows < PANE_OSC8_ROWS ? 0 : columns;
+        while (x < columns && !pane_cell_has_uri(term, tag, x, span->y1 + 1, uri))
         {
-            break;
+            x++;
         }
-        x = nx, y = ny;
+        span->y1 += x < columns;
     }
-    span->x1 = x, span->y1 = y;
-    scratch_end(scratch);
 }
 
 static bool pane_link_find(GhosttyTerminal term, GhosttyPointTag tag, s32 x, s32 y, char *buf, u64 size,

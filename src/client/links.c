@@ -324,9 +324,11 @@ static void link_check(void)
     }
 }
 
-// underline a span of pane p's view
-static void link_underline(Pane *p, const PaneLinkSpan *span)
+// underline a link in pane p's view
+static void link_underline(Pane *p, const LinkShown *link)
 {
+    const PaneLinkSpan *span = &link->span;
+    bool has_gaps = span->is_osc8 && span->y1 > span->y0;
     s32 first, last, columns = p->view_row_count ? p->view_columns : p->w;
     viewport_visible(p, &first, &last);
     for (s32 y = MAX(span->y0, first); y <= MIN(span->y1, last); y++)
@@ -335,7 +337,8 @@ static void link_underline(Pane *p, const PaneLinkSpan *span)
         for (s32 x = MAX(from, 0); x <= to && x < columns; x++)
         {
             s32 sx = x, sy = y;
-            bool shown = viewport_to_window(p, &sx, &sy);
+            bool shown = viewport_to_window(p, &sx, &sy) &&
+                         (!has_gaps || pane_cell_has_uri(p->term, GHOSTTY_POINT_TAG_VIEWPORT, x, y, link->url));
             sx += p->x, sy += p->y;
             if (shown && sx >= 0 && sy >= 0 && sx < app.scr.cols && sy < app.scr.rows)
             {
@@ -351,11 +354,11 @@ static void link_after_draw(Pane *p)
 {
     if (links.pointer.gen == p->gen)
     {
-        link_underline(p, &links.pointer.span);
+        link_underline(p, &links.pointer);
     }
     if (links.cursor.gen == p->gen)
     {
-        link_underline(p, &links.cursor.span);
+        link_underline(p, &links.cursor);
     }
 }
 

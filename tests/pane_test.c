@@ -541,6 +541,15 @@ int main(void)
                 (PaneLinkSpan){.is_osc8 = true, .x0 = 4, .y0 = 0, .x1 = 11, .y1 = 0});
     expect_link("osc 8 wrapped", "0123456789012345\x1b]8;;https://e.org/w\x1b\\abcdefgh\x1b]8;;\x1b\\", 2, 1,
                 "https://e.org/w", (PaneLinkSpan){.is_osc8 = true, .x0 = 16, .y0 = 0, .x1 = 3, .y1 = 1});
+    static const char apart[] = "|ab \x1b]8;;https://e.org/n\x1b\\https://e.\x1b]8;;\x1b\\\x1b[2;1H|side "
+                                "\x1b]8;;https://e.org/n\x1b\\org\x1b]8;;\x1b\\\x1b[3;1H|"
+                                "\x1b]8;;https://e.org/n\x1b\\/n\x1b]8;;\x1b\\ \x1b]8;;https://e.org/o\x1b\\o";
+    for (s32 row = 0; row < 3; row++)
+    { // (written by a program that wraps its text itself: the same link from any of its rows)
+        static const s32 columns[] = {4, 7, 1};
+        expect_link("osc 8 rows apart", apart, columns[row], row, "https://e.org/n",
+                    (PaneLinkSpan){.is_osc8 = true, .x0 = 4, .y0 = 0, .x1 = 2, .y1 = 2});
+    }
     expect_link("url", "go https://a.io/p. ok", 8, 0, "https://a.io/p", (PaneLinkSpan){.x0 = 3, .y0 = 0, .x1 = 16});
     expect_link("url wrapped", "x https://a.io/long/path", 2, 1, "https://a.io/long/path",
                 (PaneLinkSpan){.x0 = 2, .y0 = 0, .x1 = 3, .y1 = 1});
