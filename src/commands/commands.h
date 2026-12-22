@@ -51,6 +51,8 @@ static s32 command_windownavigate(Args *a);
 // the direction the first argument names: 0 left, 1 down, 2 up, 3 right; -1 (and fail) if none
 static s32 command_direction_arg(Args *a);
 static s32 command_resize(Args *a);
+static s32 command_vertical(Args *a);
+static s32 command_tab(Args *a);
 static s32 command_windowzoom(Args *a);
 static s32 command_close(Args *a);
 // end a pane, or a tab with its panes, held for :undo

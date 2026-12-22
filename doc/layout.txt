@@ -55,20 +55,30 @@ held too (<C-w><C-v>):
                     (|:vnew|). For one below, as Neovim's, in init.lua:
                     `rextty.keymap.set("n", "<C-w>n", ":new")` (and the
                     same for `<C-w><C-n>`)
-<C-w>q              close the window; its buffer stays (|:close|)     *<C-w>q*
+<C-w>q  <C-w>c      close the window; its buffer      *<C-w>q* *<C-w>c*
+                    stays (|:close|)
 <C-w>o              close the other windows (|:only|)                 *<C-w>o*
 <C-w>T              move the window to a new tab (|:windowtotab| `new`)
                                                                       *<C-w>T*
 <C-w>h <C-w>j <C-w>k <C-w>l   focus the window left, down, up,        *<C-w>h*
 <C-w><Left> … <C-w><Right>    right (|:windowfocus|)          *<C-w>j* *<C-w>k*
                                                                       *<C-w>l*
-<C-w>w  <C-w>p      the next window, the one before (around the ends) *<C-w>w*
-                                                                      *<C-w>p*
+<C-w>w  <C-w>W      the next window, the one before (around the ends) *<C-w>w*
+                                                                      *<C-w>W*
+<C-w>p              the window you were in before (|:windowfocus| `#`)  *<C-w>p*
 <C-w>t  <C-w>b      the first window (top left), the last             *<C-w>t*
                     (bottom right)                                    *<C-w>b*
-<C-w>H <C-w>J <C-w>K <C-w>L   move the window: swap it with the       *<C-w>H*
-                              neighbour (|:windowswap|)       *<C-w>J* *<C-w>K*
-                                                                      *<C-w>L*
+<C-w>H <C-w>J <C-w>K <C-w>L   move the window to the left, bottom,    *<C-w>H*
+                              top or right edge of the tab,   *<C-w>J* *<C-w>K*
+                              at its full height or width             *<C-w>L*
+                              (|:windowmove|)
+<C-w>x              swap the window with the next of its row or       *<C-w>x*
+                    column (the last: with the one before);
+                    |:windowswap| `left` swaps it that way
+<C-w>+  <C-w>-      a row taller, shorter; `5<C-w>+` five     *<C-w>+* *<C-w>-*
+<C-w>>  <C-w><      a column wider, narrower (|:resize|)      *<C-w>>* *<C-w><*
+<C-w>^              a split with the buffer before this one           *<C-w>^*
+                    (`:sbuffer #`); <C-w><C-6> too
 <C-w>gt  <C-w>gT    as `gt`, `gT` and `g<Tab>`                       *<C-w>gt*
 <C-w>g<Tab>                                          *<C-w>gT* *<C-w>g<Tab>*
 <C-w>z              zoom the window; again: back (|:windowzoom|)      *<C-w>z*
@@ -146,8 +156,10 @@ that no window shows is hidden: its program keeps running. <C-w>q, <C-w>o,
 
   `:ls`             lists them (<leader>fb, |:buffers|); <CR> alone: the last one
   `:b` {buffer}     shows one in this window; the one here goes to the back
-  `:b #`            the buffer used before, of this session
-  `:bn` `:bp`         the next, the previous, here
+  `:b #`  <C-^>     the buffer used before, of this session   *<C-^>* *<C-6>*
+                    (<C-6> is the same key); `3<C-^>`: buffer 3
+  `:bn` `:bp`         the next, the previous, here; ]b [b           *]b* *[b*
+  `:tab split`      this buffer in a new tab too (|:tab|)
   `:sb` {buffer}    shows one in a split
   `:te`             a new shell in this window (|:terminal|)
   `:bd` [{buffer}]  ends one, and closes its windows

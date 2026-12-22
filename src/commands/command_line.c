@@ -246,7 +246,8 @@ typedef struct
 } Command;
 
 // the commands that take a count before the name (:3tabnext, and a key's: 3gt), as Neovim's that take a range
-static const char *const command_counted[] = {"tabnew", "tabnext", "tabprevious", "tabmove", "tabclose", "tabonly"};
+static const char *const command_counted[] = {"tabnew", "tabnext",  "tabprevious", "tabmove", "tabclose", "tabonly",
+                                              "resize", "vertical", "buffer",      "bnext",   "bprevious"};
 
 static bool command_takes_count(const char *name)
 {
@@ -314,6 +315,7 @@ static const Command commands[] = {
     // tabs
     {"tabs",            command_tabs,            NULL,                                 "the tabs, to go to one (as Neovim's :tabs)"},
     {"tabnew",          command_tabnew,          NULL,                                 "[LABEL] open a tab after this one (:0tabnew first, :$tabnew last, :Ntabnew after tab N)"},
+    {"tab",             command_tab,             "split",                              "split a new tab with a window on this buffer"},
     {"tabnext",         command_tabnext,         "@tab $ #",                           "[N|+N|-N|$|#] go to the next tab (after the last: the first), or to that tab (:Ntabnext)"},
     {"tabprevious",     command_tabprevious,     NULL,                                 "[N] go N tabs back (before the first: the last)"},
     {"tabfirst",        command_tabfirst,        NULL,                                 "go to the first tab"},
@@ -331,11 +333,14 @@ static const Command commands[] = {
     {"new",            command_new,             "down up right left auto",            "[down|up|right|left|auto] [PROGRAM] a new window with a new shell, or the program"},
     {"vnew",           command_vnew,            "right left down up auto",            "[right|left|down|up|auto] [PROGRAM] the same, side by side"},
     {"close",          command_close,           NULL,                                 "close the window; its buffer keeps running, hidden if no other window shows it ('hidden')"},
+    {"quit",           command_close,           NULL,                                 "the same as :close (:detach leaves rextty)"},
     {"only",           command_only,            NULL,                                 "close every other window in the tab"},
-    {"resize",         command_resize,          "left down up right",                 "left|down|up|right [N] move the window's border"},
-    {"windowfocus",    command_windowfocus,     "left down up right next previous first last","left|down|up|right|next|previous|first|last focus another window"},
+    {"vertical",       command_vertical,        "resize split new",                   "resize [+|-]N|split|new the command for the width: columns, or side by side"},
+    {"resize",         command_resize,          "left down up right",                 "left|down|up|right [N], or [+|-]N move the window's border; or make it N rows, or N taller or shorter"},
+    {"windowfocus",    command_windowfocus,     "left down up right next previous # first last","left|down|up|right|next|previous|#|first|last focus another window (#: the one focused before)"},
     {"windownavigate", command_windownavigate,  "left down up right",                 "left|down|up|right like windowfocus, but Neovim's own windows first"},
-    {"windowswap",     command_windowswap,      "left down up right",                 "left|down|up|right swap the window with its neighbour"},
+    {"windowswap",     command_windowswap,      "left down up right",                 "[left|down|up|right] swap the window with its neighbour (none: the next in its row or column)"},
+    {"windowmove",     command_windowmove,      "left down up right",                 "left|down|up|right move the window to that edge of the tab, at its full height or width"},
     {"windowtotab",    command_windowtotab,     "new",                                "[new] move the window to another tab, or to a new one"},
     {"windowzoom",     command_windowzoom,      NULL,                                 "zoom the window (again to undo)"},
     {"windowbalance",  command_windowbalance,   NULL,                                 "share the space evenly between the windows"},
@@ -392,7 +397,7 @@ static const struct
     {"redr", "redraw"},   {"mod", "mode"},         {"h", "help"},          {"u", "undo"},       {"b", "buffer"},
     {"bn", "bnext"},      {"bp", "bprevious"},     {"bd", "bdelete"},      {"sb", "sbuffer"},   {"sp", "split"},
     {"vs", "vsplit"},     {"vne", "vnew"},         {"clo", "close"},       {"on", "only"},      {"res", "resize"},
-    {"te", "terminal"},
+    {"te", "terminal"},   {"q", "quit"},           {"vert", "vertical"},
 };
 
 // a name and the n letters typed: does it begin so?

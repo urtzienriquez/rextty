@@ -52,6 +52,22 @@ static Pane *pane_neighbour(Pane *p, s32 dir)
     return best;
 }
 
+static Pane *pane_focused_before(void)
+{
+    Pane *before = NULL;
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        Pane *p = app.panes[i];
+        bool shown = !p->in_other_tab && (p->w > 0 || (app.zoomed && !p->z)); // (one behind a zoom has no size)
+        if (shown && p->focus_order && strcmp(p->block_id, app.focused) != 0 &&
+            (!before || p->focus_order > before->focus_order))
+        {
+            before = p;
+        }
+    }
+    return before;
+}
+
 static Pane *pane_to_focus(Pane *p, s32 dir)
 {
     Pane *best = NULL;
@@ -68,8 +84,54 @@ static Pane *pane_to_focus(Pane *p, s32 dir)
     return count > 1 && !best->focus_order ? NULL : best; // (none focused since rextty attached: Rex knows)
 }
 
+// the direction of the split a window is one side of (NULL: none)
+static const char *pane_split_direction(const Json *node, const char *block_id)
+{
+    const Json *split = json_get(node, "split");
+    if (!split)
+    {
+        return NULL;
+    }
+    const Json *sides[] = {json_get(split, "before"), json_get(split, "after")};
+    const char *found = NULL;
+    for (s32 i = 0; i < 2 && !found; i++)
+    {
+        found = !strcmp(json_get_str(sides[i], "block_id", ""), block_id) ? json_get_str(split, "direction", NULL)
+                                                                          : pane_split_direction(sides[i], block_id);
+    }
+    return found;
+}
+
+// Neovim's <C-w>x: the window and the next of its row or column (the last: the one before) change places; the focus
+// stays where it is on the screen
+static void pane_swap_next(void)
+{
+    Pane *p = pane_focused();
+    const Json *tiled = view_tiled_layer();
+    const char *direction = p && tiled ? pane_split_direction(json_get(tiled, "layout"), p->block_id) : NULL;
+    if (!direction)
+    {
+        return;
+    }
+    bool row = !strcmp(direction, "horizontal");
+    Pane *q = pane_neighbour(p, row ? 3 : 1);
+    q = q ? q : pane_neighbour(p, row ? 0 : 2);
+    if (q)
+    {
+        view_change_begin();
+        session_call_ids("session.swap_blocks", "block_id", p->block_id, "other_block_id", q->block_id);
+        session_call_ids("session.focus_block", "block_id", q->block_id, NULL, NULL);
+        view_change_end();
+    }
+}
+
 static s32 command_windowswap(Args *a)
 {
+    if (a->argc < 2)
+    {
+        pane_swap_next();
+        return 0;
+    }
     s32 d = pane_direction(a->argc > 1 ? a->argv[1] : NULL);
     if (d < 0)
     {
@@ -966,13 +1028,20 @@ static s32 command_buffers(Args *a)
 // :pane TARGET, Neovim's :buffer: go to the pane; a hidden one comes in this one's place
 static s32 command_buffer(Args *a)
 {
-    if (!a->rest || !*a->rest)
+    char number[16];
+    const char *target = a->rest;
+    if (a->has_count)
+    { // (:3b, and 3<C-^>, whose command names the one before)
+        snprintf(number, sizeof number, "%d", a->count);
+        target = number;
+    }
+    if (!target || !*target)
     {
         fail("buffer: a buffer's number or name (:ls lists them)");
         return -1;
     }
     PaneInfo info;
-    if (target_pane(a->rest, &info))
+    if (target_pane(target, &info))
     {
         return -1;
     }
@@ -1141,6 +1210,104 @@ static s32 pane_leaves(const Json *node, const char *dir)
         return 1;
     }
     return pane_leaves(json_get(sp, "before"), dir) + pane_leaves(json_get(sp, "after"), dir);
+}
+
+// how many windows a layout has side by side (or one above the other: the most in any row or column), but this one
+static s32 pane_count_along(const Json *node, const char *block_id, const char *direction)
+{
+    const Json *split = json_get(node, "split");
+    if (!split)
+    {
+        return strcmp(json_get_str(node, "block_id", ""), block_id) != 0;
+    }
+    s32 before = pane_count_along(json_get(split, "before"), block_id, direction);
+    s32 after = pane_count_along(json_get(split, "after"), block_id, direction);
+    return !strcmp(json_get_str(split, "direction", ""), direction) ? before + after : MAX(before, after);
+}
+
+// is a window in a layout, and (at_edge) already on that side of it, at its full height or width?
+static bool pane_is_in_layout(const Json *node, const char *block_id, const char *direction, bool after, bool *at_edge)
+{
+    const Json *split = json_get(node, "split");
+    if (!split)
+    {
+        *at_edge = true;
+        return !strcmp(json_get_str(node, "block_id", ""), block_id);
+    }
+    bool in_after = pane_is_in_layout(json_get(split, "after"), block_id, direction, after, at_edge);
+    if (!in_after && !pane_is_in_layout(json_get(split, "before"), block_id, direction, after, at_edge))
+    {
+        return false;
+    }
+    *at_edge = *at_edge && in_after == after && !strcmp(json_get_str(split, "direction", ""), direction);
+    return true;
+}
+
+typedef struct
+{
+    char block_id[96];
+    u32 run; // app.view_run
+} PaneToEdge;
+
+static void pane_on_edge_split(void *context, const Json *payload, const Json *error)
+{
+    PaneToEdge *move = context;
+    if (move->run != app.view_run)
+    {
+        return; // (another session is shown: a second window on the buffer stays there)
+    }
+    const Json *blocks = error ? NULL : json_get(payload, "block_ids");
+    const char *waiting = blocks && blocks->child && blocks->child->type == J_STR ? blocks->child->s : NULL;
+    view_change_begin();
+    view_on_changed(&move->run, payload, error);
+    if (waiting)
+    {
+        session_call_ids("session.swap_blocks", "block_id", move->block_id, "other_block_id", waiting);
+        session_call_ids("session.focus_block", "block_id", move->block_id, NULL, NULL);
+        session_call_ids("block.close", "block_id", waiting, NULL, NULL);
+    }
+    view_change_end();
+}
+
+// Neovim's <C-w>H: the window to an edge of the tab, at its full height or width. Rex moves a window only beside
+// another one, but splits the whole layout for a new one: a second window on the buffer is made there, they change
+// places, and that one closes. No view is asked for until all of it is done.
+static s32 command_windowmove(Args *a)
+{
+    s32 d = pane_direction(command_arg(a, 1));
+    if (d < 0)
+    {
+        fail("windowmove: left, down, up or right");
+        return -1;
+    }
+    const char *direction = d == 0 || d == 3 ? "horizontal" : "vertical";
+    bool after = d == 1 || d == 3;
+    const Pane *p = pane_focused();
+    const Json *layout = json_get(view_tiled_layer(), "layout"), *split = json_get(layout, "split");
+    bool at_edge;
+    if (!p || !split || !pane_is_in_layout(layout, p->block_id, direction, after, &at_edge) || at_edge)
+    {
+        return 0; // (alone, a float, or there already)
+    }
+    f64 share =
+        1.0 / (pane_count_along(layout, p->block_id, direction) + 1); // (as wide as the others, were they equal)
+    Buffer b = {0};
+    buffer_printf(&b, "\"direction\":\"%s\",\"side\":\"%s\",\"focus\":false,\"ratio\":%.4f", direction,
+                  after ? "after" : "before", after ? 1 - share : share);
+    json_kv(&b, "anchor_id", json_get_str(split, "split_id", ""));
+    buffer_append_text(&b, ",\"layout\":{\"block\":");
+    view_block(&b, p->buffer_id);
+    buffer_append_byte(&b, '}');
+    view_change_begin();
+    PaneToEdge move = {.run = app.view_run};
+    copy_text(move.block_id, sizeof move.block_id, p->block_id);
+    if (!session_call_with("session.new_split", (char *)b.p, pane_on_edge_split, &move, sizeof move))
+    {
+        app.view_change_count++;
+    }
+    view_change_end();
+    buffer_free(&b);
+    return 0;
 }
 
 static void pane_balance_node(const Json *node, s32 depth)

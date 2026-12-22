@@ -797,9 +797,14 @@ static const char *hidden_step(const char *from, s32 step)
     return next ? next->block_id : NULL;
 }
 
-static s32 hidden_go(s32 step)
+static s32 hidden_go(const Args *a, s32 step)
 {
-    const char *next = hidden_step(app.focused_buffer, step);
+    s32 times = a->has_count ? MIN(MAX(a->count, 1), 1000) : 1;
+    const char *next = app.focused_buffer;
+    for (s32 i = 0; i < times && next; i++)
+    {
+        next = hidden_step(next, step);
+    }
     if (!next)
     {
         notify(false, "no other buffer");
@@ -811,10 +816,10 @@ static s32 hidden_go(s32 step)
 
 static s32 command_bnext(Args *a)
 {
-    return hidden_go(1);
+    return hidden_go(a, 1);
 }
 
 static s32 command_bprevious(Args *a)
 {
-    return hidden_go(-1);
+    return hidden_go(a, -1);
 }

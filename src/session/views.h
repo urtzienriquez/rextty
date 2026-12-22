@@ -17,6 +17,8 @@ static void views_set(const Json *view);
 // the buffer the window of a block shows: another's for a second view, else its own
 static const char *view_buffer_of(const char *block_id);
 static bool view_is_second(const char *block_id);
+// a block that shows a buffer in a second window, for a layout sent to Rex
+static void view_block(Buffer *b, const char *buffer_id);
 // a tab of the session shown has a window on a buffer, its own or a second view
 static bool view_tab_shows(const Json *tab, const char *buffer_id);
 // second views of a buffer that ended close; one whose buffer is in no window (another client took it out) gets it

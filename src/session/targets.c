@@ -189,6 +189,43 @@ static s32 target_pane_in(const PaneInfo *items, s32 count, const char *target)
     return found;
 }
 
+// the one pane whose name, title or program has the text in it, as Neovim's :b finds a buffer by part of its name;
+// those that begin so first. Its index, -1 for none, -2 (with an error) for more than one.
+static s32 target_pane_like(const PaneInfo *items, s32 count, const char *text)
+{
+    if (!text[strspn(text, "0123456789")])
+    {
+        return -1; // (a number is a buffer's, not part of a title)
+    }
+    for (s32 pass = 0; pass < 2; pass++)
+    {
+        s32 found = -1, matches = 0;
+        for (s32 i = 0; i < count; i++)
+        {
+            const Activity *activity = activity_get(items[i].block_id);
+            const char *names[] = {items[i].name, title_own(items[i].block_id), title_get(items[i].block_id),
+                                   activity ? activity->program : NULL};
+            bool like = false;
+            for (s32 k = 0; k < (s32)array_count(names) && !like; k++)
+            {
+                const char *at = names[k] ? strcasestr(names[k], text) : NULL;
+                like = at && (pass || at == names[k]);
+            }
+            found = like ? i : found, matches += like;
+        }
+        if (matches > 1)
+        {
+            fail("%d buffers match %s: more of the name, or the number (:ls shows it)", matches, text);
+            return -2;
+        }
+        if (matches)
+        {
+            return found;
+        }
+    }
+    return -1;
+}
+
 static UsedBuffer *target_used(const char *block_id)
 {
     for (s32 i = 0; i < app.used_buffer_count; i++)
@@ -270,6 +307,10 @@ static s32 target_pane(const char *target, PaneInfo *out)
         {
             count = target_pane_list(scratch.arena, NULL, &items);
             found = count < 0 ? -2 : target_pane_in(items, count, target);
+        }
+        else if (found == -1)
+        {
+            found = target_pane_like(items, count, target);
         }
         if (found == -1)
         {

@@ -69,6 +69,7 @@ In NORMAL mode:
   <C-l>              redraw                                     (|<C-l>|)
   +  -  =            zoom                                       (|+|)
   gt  gT  g<Tab>     the next tab, the one before, the last one (|gt|)
+  <C-^>  ]b  [b      the last buffer, the next, the one before  (|<C-^>|)
   g?                 this help                                  (|:help|)   *g?*
   <C-w>…             windows, splits and tabs                     (|CTRL-W|)
   ZD  ZZ  ZQ         detach, close the session, quit everything (|ZQ|)

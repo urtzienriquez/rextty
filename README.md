@@ -261,14 +261,19 @@ and what they do, like mini.clue. `+name` marks a group of more keys.
 | `ZD` | detach: leave, the session keeps running |
 | `ZZ` | close the session and its programs (asks first) |
 | `ZQ` | close every session and stop the Rex server: the next `rextty` starts clean (asks first; `rex server stop` keeps the sessions) |
-| `ctrl+w h/j/k/l`, arrows, `w p` | focus a window; the next, the previous |
-| `ctrl+w H/J/K/L` | move the window (swap with the neighbour) |
+| `ctrl+w h/j/k/l`, arrows, `w W` | focus a window; the next, the previous |
+| `ctrl+w p` | the window you were in before |
+| `ctrl+w H/J/K/L` | move the window to that edge of the tab, at its full height or width |
+| `ctrl+w x` | swap the window with the next |
+| `ctrl+w + - < >` | taller, shorter, narrower, wider; `10 ctrl+w >` ten columns |
+| `ctrl+^` (`ctrl+6`), `ctrl+w ^` | the buffer before this one, here / in a split |
+| `]b [b` | the next and previous buffer, here |
 | `ctrl+w v / s` | split, on the same buffer: right / below |
 | `ctrl+w n` | a new window on the right with a new shell (below: `rextty.keymap.set("n", "<C-w>n", ":new")`) |
 | `ctrl+w t / b` | the first window (top left) / the last |
 | `ctrl+w T` | move the window to a new tab |
 | `ctrl+w gt / gT / g tab` | as `gt`, `gT`, `g tab` |
-| `ctrl+w q / o` | close the window / the others (their buffers keep running) |
+| `ctrl+w q` (`c`) `/ o` | close the window / the others (their buffers keep running) |
 | `ctrl+w z / =` | zoom the window (again: back) / balance the windows |
 
 As in Neovim, the `ctrl+w` keys also work with ctrl held on the second key
@@ -583,7 +588,7 @@ Neovim has take Neovim's short forms (`:tabn`, `:se`, `:h`, `:u`); an ambiguous 
 | lists | `:keys`, `:commands`, `:sessions`, `:servers`, `:clients`, `:normalcommands`, `:activity`, `:resumes`, `:themes`, `:floats`, `:buffers`, `:ports` |
 | sessions | `:session NAME`, `:sessionnew`, `:sessionnext`, `:sessionprevious`, `:sessionrename`, `:sessionclose[!]`, `:sessionsave`, `:sessionrestore`, `:sessiondelete[!]` |
 | tabs | `:tabs`, `:tabnew`, `:tabnext [N\|+N\|-N\|$\|#]`, `:tabprevious [N]`, `:tabfirst`, `:tablast`, `:tabrename`, `:tabmove [N\|+N\|-N\|$]`, `:tabtosession [next\|previous\|NAME]`, `:tabclose [N]`, `:tabonly [N]`, `:tabmute`, `:tabunread`; a count before the name as in Neovim (`:3tabnext`, `:0tabnew`) |
-| windows | `:split`, `:vsplit`, `:new`, `:vnew` (each `[right\|left\|down\|up\|auto] [PROGRAM]`), `:close`, `:only`, `:resize DIR [N]`, `:windowfocus DIR\|next\|previous`, `:windownavigate DIR`, `:windowswap DIR`, `:windowtotab [new]`, `:windowzoom`, `:windowbalance`, `:windowfloat`, `:windowscroll N\|pageup\|pagedown\|top\|bottom\|prompt next\|prompt previous` |
+| windows | `:split`, `:vsplit`, `:new`, `:vnew` (each `[right\|left\|down\|up\|auto] [PROGRAM]`), `:close` (`:quit`), `:only`, `:resize DIR [N]`, `:resize [+\|-]N`, `:vertical resize [+\|-]N`, `:windowfocus DIR\|next\|previous\|#`, `:windownavigate DIR`, `:windowmove DIR`, `:windowswap [DIR]`, `:tab split`, `:windowtotab [new]`, `:windowzoom`, `:windowbalance`, `:windowfloat`, `:windowscroll N\|pageup\|pagedown\|top\|bottom\|prompt next\|prompt previous` |
 | buffers | `:buffer N\|NAME\|#`, `:terminal [PROGRAM]`, `:bnext`, `:bprevious`, `:sbuffer [DIR] [BUFFER]`, `:bdelete[!] [BUFFER]`, `:bufferrename [NAME]`, `:buffertosession [next\|previous\|NAME]`, `:buffersend [TEXT]` (`make<CR>`, `<C-c>`, `<leader>`; none: the next key as it is), `:bufferclear [BUFFER]`, `:bufferreset [BUFFER]` |
 | floats | `:floatnew [PROGRAM]`, `:floatmove DIR [N]`, `:floatresize DIR [N]`, `:floatraise`, `:floatlower`, `:floatclose`, `:floatminimize [all]`, `:floats` |
 | the theme | `:theme [NAME]` (none: which is shown) |

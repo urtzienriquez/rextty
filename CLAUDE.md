@@ -234,7 +234,7 @@ servers, none is remembered), so that enter alone goes back to it; `#` names it 
 `:commands` and completion. `:` runs commands only, as Neovim's runs Ex commands: an action
 runs with `:action NAME`, Lua with `:lua`. What Neovim has a command for has Neovim's name and
 its short forms (`:split :vsplit :new :vnew :close :only :resize :terminal :buffer :bnext :bprevious :bdelete :sbuffer`,
-`:ls`); the rest of a window's or buffer's are fused as the others (`:windowzoom`, `:buffersend`). The full list is the table `commands` in
+`:ls`), its modifiers too where they help (`:tab split`, `:vertical resize`); the rest of a window's or buffer's are fused as the others (`:windowzoom`, `:buffersend`). The full list is the table `commands` in
 `commands/command_line.c`; adding one is a line there, its function, (if it takes words)
 its completions in the same table, and its help.
 

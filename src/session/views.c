@@ -185,7 +185,6 @@ static bool view_leave(const char *block_id)
     return true;
 }
 
-// a block that shows a buffer in a second window
 static void view_block(Buffer *b, const char *buffer_id)
 {
     char label[128];

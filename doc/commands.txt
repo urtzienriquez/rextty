@@ -168,6 +168,8 @@ shown before.
 :tabnew [name]          Open a tab after this one, with a shell in the focused    *:tabnew*
                         buffer's directory. `:0tabnew` first, `:$tabnew` last,
                         `:Ntabnew` after tab N. <leader>tn.
+:tab split              A new tab with a window on this buffer, which stays      *:tab*
+                        here too.
 :tabn[ext] [N]          The next tab (after the last: the first), or that  *:tabn* *:tabnext*
                         (`:tabnext 3`, `:3tabnext`, `:tabnext #`). `gt`, `{N}gt`,
                         <C-M-l>, <leader>1 … 9, `g<Tab>`.
@@ -207,17 +209,28 @@ See |window|.
                         directory.
 :vne[w] [{dir}|auto] [{program}]                                *:vne* *:vnew*
                         The same, to the right. <C-w>n.
+:q[uit]                 As `:close`. (`:detach` leaves rextty.)            *:q* *:quit*
 :clo[se]                Close the window. Its buffer keeps running, hidden   *:clo* *:close*
-                        if no other window shows it (|hidden-buffers|). <C-w>q.
+                        if no other window shows it (|hidden-buffers|).
+                        <C-w>q, <C-w>c.
 :on[ly]                 Close every other window in the tab. <C-w>o.     *:on* *:only*
 :res[ize] {dir} [N]     Move the window's border N cells                  *:res* *:resize*
                         (|'window_resize_step'|). <M-S-h/j/k/l>.
-:windowfocus {dir}|next|previous                                *:windowfocus*
-                        Focus another window. <C-w>h/j/k/l. `first`: the top
+:res[ize] [+|-]N        Make the window N rows high, or N taller or shorter.
+                        <C-w>+, <C-w>-.
+:vert[ical] res[ize] [+|-]N                              *:vert* *:vertical*
+                        The same with its width, in columns. <C-w>>, <C-w><.
+                        `:vertical split` is `:vsplit`, `:vertical new` `:vnew`.
+:windowfocus {dir}|next|previous|#                              *:windowfocus*
+                        Focus another window. <C-w>h/j/k/l, <C-w>w, <C-w>W.
+                        `#`: the one you were in before (<C-w>p). `first`: the top
                         left one, `last`: the bottom right one (<C-w>t, <C-w>b).
 :windownavigate {dir}   As `:windowfocus`, but in a Neovim buffer Neovim's  *:windownavigate*
                         own windows first. <M-h/j/k/l>.
-:windowswap {dir}       Swap the window with its neighbour. <C-w>H/J/K/L.      *:windowswap*
+:windowmove {dir}       Move the window to that edge of the tab, at its full   *:windowmove*
+                        height or width. <C-w>H/J/K/L.
+:windowswap [{dir}]     Swap the window with its neighbour; with no {dir},     *:windowswap*
+                        the next of its row or column. <C-w>x.
 :windowtotab [new]      Move the window to another tab: choose one. `new`: to *:windowtotab*
                         a new tab after this one, as Neovim's <C-w>T.
                         <leader>wt.
@@ -243,6 +256,8 @@ A session's buffers have numbers and names, as Neovim's:
                   other buffer gets it
   `#`             the one focused before this one
   `tests`         its name (|:bufferrename|)
+  `cla`           part of its name, title or program, when no name is that
+                  and one buffer only has it (`claude`)
   `c7c819`        its Rex id, or the end of it (4 characters or more)
 A name two of them have is an error that asks for the number. A script names a
 buffer by its name or its Rex id (`rex focus`, `rex send -b`), which a shell in
@@ -254,10 +269,10 @@ it has in `$REX_BLOCK`; the whole id works from any session. >
 <
 :b[uffer] {buffer}      Show the buffer in this window; the one it showed is   *:b* *:buffer*
                         hidden, if no other window shows it. `:b #`: the
-                        one before.
+                        one before (<C-^>). `:3b`: buffer 3.
 :te[rminal] [{program}] A new shell in this window, in the same directory,  *:te* *:terminal*
                         or the {program}. The buffer it showed is hidden.
-:bn[ext]                Show the next buffer in this window, by number;       *:bn* *:bnext*
+:bn[ext]                Show the next buffer in this window, by number (]b);       *:bn* *:bnext*
                         after the last, the first.
 :bp[revious]            The one before.                                   *:bp* *:bprevious*
 :sb[uffer] [{dir}] [{buffer}]                                  *:sb* *:sbuffer*

@@ -81,8 +81,11 @@ int main(void)
     resolves("norm", "normal");
     resolves("redr", "redraw");
     resolves("mod", "mode");
+    resolves("q", "quit");
+    resolves("vert", "vertical");
+    resolves("res", "resize");
     // more than one: nothing
-    ambiguous("tab", "tabnew");
+    resolves("tab", "tab");       // (Neovim's :tab split)
     resolves("tabf", "tabfirst"); // (the only one: Neovim needs "tabfir" for its :tabfind)
     ambiguous("window", "windowfocus");
     ambiguous("float", "floatnew");
@@ -93,8 +96,12 @@ int main(void)
     resolves("zzz", "zzz");
     run_fails("zzz", "unknown command: zzz");
     // command_run: an ambiguous name runs nothing
-    run_fails("tab", "tab: ambiguous");
-    run_fails("3tab", "tab: ambiguous");
+    run_fails("window", "window: ambiguous");
+    run_fails("3window", "window: ambiguous");
+    run_fails("tab", "tab: split");
+    run_fails("vert zoom", "vertical: resize, split or new");
+    run_fails("vert res x", "vertical resize: N");
+    run_fails("resize 5x", "resize: left");
     // a short name with a count and with !
     run_fails("3tabn", "tabnext: no tab 3"); // (:3tabnext, and this test has no tabs)
     run_fails("3tabr", "tabrename: takes no count");

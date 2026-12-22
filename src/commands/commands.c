@@ -661,6 +661,17 @@ static s32 command_windowfocus(Args *a)
         next ? pane_focus_block(next) : session_call("session.focus_next_pane", "\"wrap\":true");
         return 0;
     }
+    if (which && !strcmp(which, "#"))
+    {
+        const Pane *before = pane_focused_before();
+        if (!before)
+        {
+            fail("windowfocus: no other window had the focus in this tab");
+            return -1;
+        }
+        pane_focus_block(before->block_id);
+        return 0;
+    }
     if (which && (!strcmp(which, "previous") || !strcmp(which, "-")))
     {
         const char *before = view_block_after(-1);
@@ -697,14 +708,55 @@ static s32 command_windownavigate(Args *a)
     return command_windowfocus(a);
 }
 
+// the focused window n cells taller (or wider), n < 0: shorter, by the border of its split
+static void pane_grow_focused(bool width, s32 n)
+{
+    Pane *p = pane_focused();
+    s32 i = p ? mouse_divider_at(p, width) : -1;
+    if (i < 0)
+    {
+        return;
+    }
+    const Divider *d = &app.divs[i];
+    bool border_after = width ? p->x + p->w <= d->x : p->y + p->h <= d->y;
+    n = border_after ? n : -n;
+    pane_resize_focused(width ? n : 0, width ? 0 : n);
+}
+
+// Neovim's :resize [+-]N: the window N cells high (or wide), or N more or less (N: also the count before; else 1)
+static s32 command_resize_to(Args *a, bool width)
+{
+    const char *word = command_arg(a, 1);
+    char sign = word && (*word == '+' || *word == '-') ? *word++ : 0, *end;
+    s64 n = word && *word ? strtol(word, &end, 10) : sign ? (a->has_count ? a->count : 1) : 0;
+    const Pane *p = pane_focused();
+    if ((word && *word && *end) || n <= 0)
+    {
+        fail(width ? "vertical resize: N, +N or -N" : "resize: left, down, up or right, or N, +N or -N");
+        return -1;
+    }
+    n = MIN(n, 10000); // (past any screen)
+    if (p)
+    {
+        pane_grow_focused(width, sign ? (sign == '+' ? (s32)n : -(s32)n) : (s32)n - (width ? p->w : p->h));
+    }
+    return 0;
+}
+
 static s32 command_resize(Args *a)
 {
+    if (command_arg(a, 1) && strchr("+-0123456789", command_arg(a, 1)[0]))
+    {
+        return command_resize_to(a, false);
+    }
     s32 d = command_direction_arg(a);
     if (d < 0)
     {
         return -1;
     }
-    s64 n = command_arg(a, 2) ? strtol(command_arg(a, 2), NULL, 10) : app.opt.window_resize_step;
+    s64 n = command_arg(a, 2) ? strtol(command_arg(a, 2), NULL, 10)
+            : a->has_count    ? a->count
+                              : app.opt.window_resize_step;
     if (n <= 0)
     {
         n = app.opt.window_resize_step;
@@ -712,6 +764,57 @@ static s32 command_resize(Args *a)
     n = MIN(n, 10000); // (past any screen; a + n can't overflow)
     static const s32 dx[] = {-1, 0, 0, 1}, dy[] = {0, 1, -1, 0};
     pane_resize_focused(dx[d] * (s32)n, dy[d] * (s32)n);
+    return 0;
+}
+
+// the command after a modifier (:vertical resize +5): its whole name, and its own arguments
+static s32 command_modified(const Args *a, char *name, u64 size, Args *next)
+{
+    *next = *a;
+    next->argc = MAX(a->argc - 1, 0);
+    memmove(next->argv, a->argv + 1, (u64)next->argc * sizeof *next->argv);
+    next->rest = command_text_after(next, 1);
+    name[0] = 0;
+    return next->argc ? command_resolve(next->argv[0], name, size) : 0;
+}
+
+static s32 command_vertical(Args *a)
+{
+    char name[64];
+    Args next;
+    if (command_modified(a, name, sizeof name, &next))
+    {
+        return -1;
+    }
+    if (!strcmp(name, "resize"))
+    {
+        return command_resize_to(&next, true);
+    }
+    if (!strcmp(name, "split") || !strcmp(name, "new"))
+    {
+        return name[0] == 's' ? command_vsplit(&next) : command_vnew(&next);
+    }
+    fail("vertical: resize, split or new");
+    return -1;
+}
+
+static s32 command_tab(Args *a)
+{
+    char name[64];
+    Args next;
+    if (command_modified(a, name, sizeof name, &next))
+    {
+        return -1;
+    }
+    if (strcmp(name, "split") != 0 || next.argc > 1)
+    {
+        fail("tab: split (:tabnew opens a tab with a new shell)");
+        return -1;
+    }
+    if (app.focused[0])
+    {
+        view_show_in_tab(app.focused_buffer);
+    }
     return 0;
 }
 

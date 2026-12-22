@@ -101,6 +101,22 @@ int main(void)
     expect_text("previous past the first", hidden_step("a", -1), "c");
     expect_text("a second window has its buffer's number", panes[2]->number == panes[1]->number ? "same" : "not",
                 "same");
+    // part of a name finds the one buffer that has it; one that begins so before the others
+    PaneInfo named[4] = {{.block_id = "a", .name = "claude"},
+                         {.block_id = "b", .name = "my claude"},
+                         {.block_id = "c", .name = "logs"},
+                         {.block_id = "d", .name = "Logins"}};
+    s32 like[] = {target_pane_like(named, 4, "cla"), target_pane_like(named, 4, "my"),
+                  target_pane_like(named, 4, "gin"), target_pane_like(named, 4, "nothing"),
+                  target_pane_like(named, 4, "log"), target_pane_like(named, 4, "7")};
+    s32 wanted[] = {0, 1, 3, -1, -2, -1};
+    for (s32 i = 0; i < (s32)array_count(like); i++)
+    {
+        char text[16], want[16];
+        snprintf(text, sizeof text, "%d", like[i]), snprintf(want, sizeof want, "%d", wanted[i]);
+        expect_text("part of a name", text, want);
+    }
+    clear_error();
     app.pane_count = 1;
     expect_text("none", hidden_step("a", 1) ? "one" : "none", "none");
     app.panes = NULL, app.pane_count = 0;
