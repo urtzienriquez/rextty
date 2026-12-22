@@ -36,6 +36,21 @@ another session of the server, or says so. `rextty --tui -S {server} {name}`
 picks one.
 
 ==============================================================================
+SECURITY                                                      *remote-security*
+
+A server on another machine isn't trusted, as in Neovim: it shows its programs,
+but opens no file or link here and runs no command here (|remote-limits|). A
+program in the focused window can still copy to your clipboard, as here.
+
+rextty takes any Unix socket for this machine's server, which may do those
+things. Don't attach to a socket you forwarded from another machine yourself
+(`ssh -L my.sock:...`): with `rextty -S ssh://host`, rextty forwards it and
+knows that the server is elsewhere.
+
+The keys you map to commands in init.lua are sent to the server, which resolves
+them, with the text of the commands: keep passwords out of them.
+
+==============================================================================
 TAILSCALE                                                     *remote-tailscale*
 
 Rex serves itself on your tailnet with a Tailscale node of its own: on the

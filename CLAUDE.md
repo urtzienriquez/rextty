@@ -164,6 +164,16 @@ here. When a rule and the code disagree, fix the code or, if the rule is wrong, 
 - Asserts check the code's own invariants; they are cheap (no search, no allocation).
 - Out of memory ends the program (`die`), after the host terminal is restored.
 
+## Security
+
+- A server on another machine is untrusted (Neovim's `dev-ui-security`): nothing it sends (a reply, an event, a key's
+  binding, a cell of a snapshot) chooses a file, a program, a link or a command of this machine, or reaches the host
+  terminal, sh, Lua or a path as it is. What works only with files of this machine asks `servers_refuse_remote` first;
+  `address_is_local` says which server it is (any Unix socket counts as local).
+- What a program prints, and names given by others (sessions, tabs, buffers, folders), are data: quoted for what reads
+  them (`shell_quote`, `json_quote_str`), without control characters when shown (`text_drop_controls`).
+- A new way in gets a case in `tests/hostile_test.c`.
+
 ## Memory
 
 - All memory comes from arenas (`base/arena.h`), one per lifetime: blocks from `malloc`, given
