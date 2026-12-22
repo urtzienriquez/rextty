@@ -35,7 +35,8 @@ typedef struct
     u64 max_message;
     char client_id[96];
     s64 next_id;
-    Arena *arena; // the connection's: the pending requests and the queued events
+    u64 connection; // which connection of this process it is, from 1 (0: none)
+    Arena *arena;   // the connection's: the pending requests and the queued events
     RexPending *pending;
     s32 pending_count, pending_capacity;
     RexEvent on_event;

@@ -1,9 +1,13 @@
 // A small JSON parser (a tree of nodes in an arena) and helpers to write JSON.
 
+// A value of two bytes ("0,") takes a node of 80: a message of 64 MiB, the biggest taken, could ask for gigabytes.
+// What Rex sends has thousands of values, its big texts being one each.
+#define MAX_JSON_VALUES (2 << 20)
+
 typedef struct
 {
     const char *p, *end;
-    s32 depth;
+    s32 depth, value_count;
     Arena *arena;     // the tree's
     Buffer unescaped; // a string's bytes while it is read (one buffer for all of them)
 } Parser;
@@ -225,7 +229,7 @@ fail: // (what was made stays in the arena, given back with it)
 static Json *json_parse_value(Parser *ps)
 {
     json_skip_space(ps);
-    if (ps->p >= ps->end)
+    if (ps->p >= ps->end || ++ps->value_count > MAX_JSON_VALUES)
     {
         return NULL;
     }
@@ -293,7 +297,7 @@ static Json *json_parse_value(Parser *ps)
 static Json *json_parse(const char *text, u64 len)
 {
     // (a tree takes about twice its text; one block holds most messages)
-    Parser ps = {text, text + len, 0, arena_create(MAX(4096, 2 * (u64)len)), {0}};
+    Parser ps = {.p = text, .end = text + len, .arena = arena_create(MAX(4096, 2 * (u64)len))};
     Json *j = json_parse_value(&ps);
     json_skip_space(&ps);
     buffer_free(&ps.unescaped);

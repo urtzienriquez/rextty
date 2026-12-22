@@ -35,8 +35,26 @@ static void expect_number_text(const char *text, bool want)
     }
 }
 
+// a big message of tiny values doesn't take gigabytes
+static void expect_bounded(void)
+{
+    u64 size = 2 * (u64)MAX_JSON_VALUES + 3;
+    char *text = malloc(size + 1);
+    memset(text, '0', size);
+    text[0] = '[', text[size - 1] = ']', text[size] = 0;
+    for (u64 i = 2; i < size - 1; i += 2)
+    {
+        text[i] = ',';
+    }
+    Json *j = json_parse(text, size);
+    CHECK("millions of values are refused", !j);
+    json_free(j);
+    free(text);
+}
+
 s32 main(void)
 {
+    expect_bounded();
     // action arguments: a JSON number goes in as one, anything else is quoted
     const char *numbers[] = {"0", "-0", "42", "-1.5e3", "1E+9", "0.25"};
     const char *not_numbers[] = {"", "-", "inf", "nan", "Infinity", "0x10", "+5", ".5", "1.", "01", "1e", "1e+", "1 "};

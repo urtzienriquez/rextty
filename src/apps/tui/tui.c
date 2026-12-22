@@ -240,19 +240,7 @@ static bool tui_draw(bool *held_out)
     if (new_title)
     {
         buffer_append_text(&tui_output, "\x1b]2;");
-        for (const char *c = title; *c;)
-        {
-            s32 n = utf8_len((u8)*c);
-            if ((s32)strnlen(c, (u64)n) < n)
-            {
-                break;
-            }
-            if (!text_is_control(c))
-            {
-                buffer_append(&tui_output, c, (u64)n);
-            }
-            c += n;
-        }
+        buffer_append_text(&tui_output, title);
         buffer_append_text(&tui_output, "\x1b\\");
     }
     app.scr.no_scroll = host_images_shown();

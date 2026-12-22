@@ -128,7 +128,8 @@ static Json *rex_receive(Rex *rex, s32 timeout_ms)
 
 static s32 rex_connect_to(Rex *rex, const RexAddress *address)
 {
-    *rex = (Rex){0};
+    static u64 connection_count;
+    *rex = (Rex){.connection = ++connection_count};
     rex->address = *address; // (kept when it fails too: an ssh forward made meanwhile is in it)
     if (websocket_connect(&rex->ws, &rex->address, "/api/control", "rex.control.v1"))
     {
@@ -223,6 +224,7 @@ static void rex_disconnect(Rex *rex)
     }
     arena_release(rex->arena);
     rex->arena = NULL;
+    rex->connection = 0;
     rex->pending = NULL;
     rex->queued = NULL;
     rex->pending_count = rex->pending_capacity = 0;
@@ -458,9 +460,18 @@ static void rex_dispatch_queued(Rex *rex)
         Json **q = arena_push_array(scratch.arena, Json *, n);
         memcpy(q, rex->queued, sizeof *q * (u64)n);
         rex->queued_count = 0;
+        u64 connection = rex->connection;
         for (s32 i = 0; i < n; i++)
         {
-            rex_handle(rex, q[i]);
+            if (rex->connection == connection)
+            {
+                rex_handle(rex, q[i]);
+            }
+            else
+            { // (a handler went to another server: what the one before said isn't the new one's, which may be trusted
+                // with more, and whose requests have the same ids)
+                json_free(q[i]);
+            }
         }
         scratch_end(scratch);
     }

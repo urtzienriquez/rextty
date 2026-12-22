@@ -82,17 +82,18 @@ static const char shell_bash_script[] =
     "\n"
     "  # PS0 is shown when a command starts (not for an empty line): its output starts here. The arithmetic in an empty\n"
     "  # substring sets __rextty_executing in this shell, and shows nothing.\n"
-    "  if [[ \"$PS0\" != *__rextty_executing* ]]; then\n"
+    "  if [[ \"${PS0-}\" != *__rextty_executing* ]]; then\n"
     "    PS0+='\\e]133;C;\\a${PS0:0:$((__rextty_executing=1,0))}'\n"
     "  fi\n"
     "\n"
     "  if [[ \"$(builtin declare -p PROMPT_COMMAND 2>/dev/null)\" == \"declare -a\"* ]]; then\n"
     "    PROMPT_COMMAND=(__rextty_status \"${PROMPT_COMMAND[@]}\" __rextty_prompt)\n"
     "  elif [[ -n \"${PROMPT_COMMAND-}\" ]]; then\n"
-    "    PROMPT_COMMAND=\"__rextty_status; ${PROMPT_COMMAND%;}; __rextty_prompt\"\n"
+    "    PROMPT_COMMAND=$'__rextty_status\\n'\"$PROMPT_COMMAND\"$'\\n__rextty_prompt' # (lines: yours may end in ;)\n"
     "  else\n"
     "    PROMPT_COMMAND=\"__rextty_status; __rextty_prompt\"\n"
     "  fi\n"
+    "  builtin export -n PROMPT_COMMAND # (a bash started from this one may not have these functions)\n"
     "fi\n";
 // clang-format on
 

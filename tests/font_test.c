@@ -78,6 +78,13 @@ s32 main(void)
     font_set_features("-calt");
     expect(font_state.run_bytes == 0, "other features forget the runs");
     expect(font_shape(face, cps, clusters, count, again, 128) > 0, "and they are shaped again");
+    // characters no font has (a plane without any): looked up without a search for each, which took half a minute
+    f64 start = time_now_ms();
+    for (u32 cp = 0x50000; cp < 0x50000 + 10000; cp++)
+    {
+        font_face_for(cp, 0, false);
+    }
+    expect(time_now_ms() - start < 5000, "10000 characters without a font take no search each");
     font_free();
     FcFini(); // (its own cache, else a leak)
 

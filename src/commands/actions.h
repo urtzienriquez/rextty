@@ -8,6 +8,8 @@ typedef struct ClientAction ClientAction;
 static bool action_next(s32 *i, const char **name, const char **title);
 // not offered in the lists (what needs a binding's arguments, and Rex's own)
 static bool action_hidden(const char *name);
+// false: it opens a link here, and the server is another machine's
+static bool action_server_may_open(const char *name);
 static const ClientAction *action_find(const char *name);
 // the actions rextty performs, for client.keymap
 static void action_declarations_json(Buffer *b);

@@ -50,20 +50,34 @@ static u32 screen_style_color(GhosttyStyleColor c)
     return COLOR_DEFAULT;
 }
 
-// a cell's grapheme cluster as UTF-8 (one too long for the cell keeps its first codepoint)
+// A cell's one codepoint as UTF-8; none for a control character. No program can print one into a cell, but a pane's
+// snapshot comes from the server as it is: one on another machine could send the host terminal an escape sequence.
+static void screen_put_codepoint(ScreenCell *c, u32 cp)
+{
+    bool shown = cp >= 0x20 && !(cp >= 0x7F && cp < 0xA0);
+    c->len = shown ? (u8)utf8_encode(cp, c->text) : 0;
+}
+
+// a cell's grapheme cluster as UTF-8 (one too long for the cell, or with a control character in it, keeps its first
+// codepoint)
 static void screen_read_graphemes(GhosttyRenderStateRowCells cells, GhosttyCell raw, ScreenCell *c)
 {
     GhosttyBuffer b = {(u8 *)c->text, sizeof c->text, 0};
     GhosttyResult r = ghostty_render_state_row_cells_get(cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_UTF8, &b);
-    if (r == GHOSTTY_SUCCESS)
+    bool whole = r == GHOSTTY_SUCCESS;
+    for (u64 i = 0; whole && i < b.len; i += (u64)utf8_len((u8)c->text[i]))
+    {
+        whole = !text_is_control(c->text + i);
+    }
+    if (whole)
     {
         c->len = (u8)b.len;
     }
     else
-    { // too long: just the first codepoint
+    {
         u32 cp = 0;
         ghostty_cell_get(raw, GHOSTTY_CELL_DATA_CODEPOINT, &cp);
-        c->len = (u8)utf8_encode(cp ? cp : ' ', c->text);
+        screen_put_codepoint(c, cp);
     }
     memset(c->text + c->len, 0, sizeof c->text - c->len); // (rows are compared and hashed whole)
 }
@@ -124,7 +138,7 @@ static void screen_read_cell(GhosttyRenderStateRowCells cells, ScreenCell *c)
     { // (most cells: one codepoint, encoded here; asking for the cell's graphemes costs a lookup each)
         u32 cp = 0;
         ghostty_cell_get(raw, GHOSTTY_CELL_DATA_CODEPOINT, &cp);
-        c->len = cp && cp != 0x7f ? (u8)utf8_encode(cp, c->text) : 0; // (DEL: hosts draw none, or one)
+        screen_put_codepoint(c, cp);
     }
     else
     {

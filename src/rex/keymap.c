@@ -452,7 +452,8 @@ static void keymap_load_bindings(const Json *bindings)
     for (const Json *e = bindings ? bindings->child : NULL; e; e = e->next)
     {
         const char *action = json_get_str(e, "action", "");
-        if (!is_local && action_hidden(action) && !keymap_is_ours(action, json_get(e, "args")))
+        if (!is_local && (!action_server_may_open(action) ||
+                          (action_hidden(action) && !keymap_is_ours(action, json_get(e, "args")))))
         {
             LOG("keymap: the server binds %s itself: left out", action);
             continue;

@@ -25,7 +25,7 @@ typedef struct Json
     Arena *arena;       // the tree's: every node and string of a tree is in it
 } Json;
 
-// A tree in an arena of its own. NULL on malformed input (or nesting deeper than 128).
+// A tree in an arena of its own. NULL on malformed input (or nesting deeper than 128, or millions of values).
 static Json *json_parse(const char *text, u64 len);
 // give back the whole tree j is in (any of its nodes will do)
 static void json_free(Json *j);

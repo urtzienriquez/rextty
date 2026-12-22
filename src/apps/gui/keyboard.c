@@ -150,15 +150,7 @@ static void gui_on_paste_texture(GObject *src, GAsyncResult *res, gpointer user_
         return;
     }
     char dir[600], path[700];
-    const char *cache = getenv("XDG_CACHE_HOME");
-    if (cache && *cache)
-    {
-        snprintf(dir, sizeof dir, "%s/rextty/pasted", cache);
-    }
-    else
-    {
-        snprintf(dir, sizeof dir, "%s/.cache/rextty/pasted", getenv("HOME") ? getenv("HOME") : "/tmp");
-    }
+    snprintf(dir, sizeof dir, "%s/rextty/pasted", g_get_user_cache_dir()); // (never /tmp, where others could read it)
     struct timespec now;
     clock_gettime(CLOCK_REALTIME, &now);
     struct tm tm;

@@ -274,13 +274,20 @@ static bool action_command_line(const char *name, const char *args, Buffer *out)
 
 static s32 action_execute(const char *name, const Json *args, const char *origin);
 
+// A link opens on this machine's desktop: a server on another machine opens none, by a key it binds or by its answer
+// to one.
+static bool action_server_may_open(const char *name)
+{
+    return strcmp(name, "client.url.open") != 0 || address_is_local(&app.rex.address);
+}
+
 static void action_run_client_actions(const Json *list)
 {
     for (const Json *a = list ? list->child : NULL; a; a = a->next)
     {
         clear_error();
         const char *name = json_get_str(a, "action", "");
-        if (action_hidden(name))
+        if (action_hidden(name) || !action_server_may_open(name))
         { // (command lines and Lua: only the user's keys run them)
             LOG("the server asked for %s: refused", name);
             continue;

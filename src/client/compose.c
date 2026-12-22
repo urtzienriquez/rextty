@@ -32,6 +32,7 @@ static bool app_title(char *out, u64 n)
     {
         snprintf(t, sizeof t, "%s%s · %s", before, app.session_label, name);
     }
+    text_drop_controls(t); // (names and programs' titles, and a character cut in half: the host and GTK get text)
     if (!strcmp(t, app.host_title))
     {
         return false;

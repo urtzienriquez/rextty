@@ -1,7 +1,7 @@
 // Fonts for the window: fontconfig finds them, FreeType draws the glyphs into atlases, HarfBuzz shapes runs, and
 // box drawing is drawn by hand.
 
-#define MAX_FACES 32
+#define MAX_FACES 127 // (FallbackSlot.face is an s8. Text in every script needs more than 32)
 #define ATLAS_START 1024
 #define MAX_ATLAS 8192
 
@@ -55,6 +55,7 @@ static struct
     u64 cache_count, cache_capacity;
     FallbackSlot *fallback; // codepoint and style -> face, open addressing (a screen of CJK asks for hundreds a frame)
     u64 fallback_count, fallback_capacity;
+    FcCharSet *installed; // what any installed font has (font_is_installed), from the first codepoint asked for
     hb_buffer_t *buf;
     hb_feature_t features[16]; // the configured ones, given to every shaping (font_set_features)
     s32 feature_count;
@@ -466,6 +467,10 @@ static void font_free(void)
         hb_buffer_destroy(font_state.buf);
     }
     font_runs_forget();
+    if (font_state.installed)
+    {
+        FcCharSetDestroy(font_state.installed);
+    }
     arena_release(font_state.arena);
     if (font_state.lib)
     {
@@ -619,6 +624,30 @@ static s32 font_fallback_loaded(u32 cp, bool emoji)
     return -1;
 }
 
+// Some installed font has cp. A search takes fontconfig some milliseconds: for characters that no font has, a small
+// file of them held one frame for half a minute.
+static bool font_is_installed(u32 cp)
+{
+    if (!font_state.installed)
+    {
+        font_state.installed = FcCharSetCreate();
+        static const FcSetName names[] = {FcSetSystem, FcSetApplication};
+        for (u64 i = 0; i < array_count(names); i++)
+        {
+            FcFontSet *set = FcConfigGetFonts(NULL, names[i]);
+            for (s32 j = 0; set && j < set->nfont; j++)
+            {
+                FcCharSet *have = NULL;
+                if (FcPatternGetCharSet(set->fonts[j], FC_CHARSET, 0, &have) == FcResultMatch)
+                {
+                    FcCharSetMerge(font_state.installed, have, NULL);
+                }
+            }
+        }
+    }
+    return FcCharSetHasChar(font_state.installed, cp);
+}
+
 static void font_fallback_put(u32 key, s32 face)
 {
     if ((font_state.fallback_count + 1) * 4 > font_state.fallback_capacity * 3)
@@ -679,7 +708,8 @@ static s32 font_face_for(u32 cp, s32 style, bool emoji)
         }
     }
     s32 f = font_fallback_loaded(cp, emoji);
-    if (f < 0)
+    s32 room = MAX_FACES - font_state.face_count - (emoji ? 0 : 1); // (the last place is for the emoji font)
+    if (f < 0 && room > 0 && font_is_installed(cp))
     {
         f = font_fallback_search(cp, style, emoji);
     }

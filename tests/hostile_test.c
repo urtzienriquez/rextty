@@ -51,14 +51,14 @@ static void press(const char *keys)
     key_feed(keys, strlen(keys));
 }
 
-static bool server_binds_command(AddressKind kind, const char *command)
+static bool server_binds(AddressKind kind, const char *action, const char *argument, const char *value)
 {
     app.rex.address.kind = kind;
     char text[400];
-    snprintf(text, sizeof text,
-             "{\"actions\":[],\"modes\":[],\"bindings\":[{\"keys\":[\"j\"],\"action\":\"rextty.cmd\",\"args\":"
-             "{\"command\":\"%s\"}}]}",
-             command);
+    snprintf(
+        text, sizeof text,
+        "{\"actions\":[],\"modes\":[],\"bindings\":[{\"keys\":[\"j\"],\"action\":\"%s\",\"args\":{\"%s\":\"%s\"}}]}",
+        action, argument, value);
     Json *reply = json_parse(text, strlen(text));
     keymap_on_reply(NULL, reply, NULL);
     json_free(reply);
@@ -66,8 +66,16 @@ static bool server_binds_command(AddressKind kind, const char *command)
     return keymap_state.binding_count > 0;
 }
 
+static bool server_binds_command(AddressKind kind, const char *command)
+{
+    return server_binds(kind, "rextty.cmd", "command", command);
+}
+
 static void expect_keys_of_servers(void)
 {
+    CHECK("this machine's server binds a link",
+          server_binds(ADDRESS_UNIX, "client.url.open", "url", "http://a.example"));
+    CHECK("another's can't", !server_binds(ADDRESS_HTTPS, "client.url.open", "url", "http://a.example"));
     CHECK("this machine's server binds a command", server_binds_command(ADDRESS_UNIX, "lua os.exit(1)"));
     CHECK("another machine's can't", !server_binds_command(ADDRESS_HTTPS, "lua os.exit(1)"));
     CHECK("but gives back rextty's defaults", server_binds_command(ADDRESS_HTTPS, "vnew"));
@@ -222,6 +230,138 @@ static void expect_keys_stay(void)
     normal_sync();
 }
 
+// a session's name is in the path Neovim starts from: it is a file's name there, not a command
+static void expect_neovim_reads_a_file(void)
+{
+    Buffer command = {0};
+    save_nvim_command(&command, "/s/a`touch x`%#|b/nvim-0.vim");
+    buffer_append_byte(&command, 0);
+    CHECK("Neovim's command",
+          !strcmp((char *)command.p, "nvim -c 'exe '\\''source'\\'' fnameescape('\\''/s/a`touch x`%#|b/"
+                                     "nvim-0.vim'\\'')'"));
+    buffer_free(&command);
+}
+
+static u32 crc32c(u32 crc, const u8 *bytes, u64 count)
+{
+    for (u64 i = 0; i < count; i++)
+    {
+        crc ^= bytes[i];
+        for (s32 bit = 0; bit < 8; bit++)
+        {
+            crc = crc >> 1 ^ (crc & 1 ? 0x82F63B78u : 0);
+        }
+    }
+    return crc;
+}
+
+// a snapshot with one codepoint of its cells changed for another, as only a server can: how many places had it
+static s32 snapshot_replace(u8 *bytes, u64 size, u32 from, u32 to)
+{
+    s32 count = 0;
+    for (u64 i = 0; i + 8 <= size; i++)
+    {
+        for (s32 shift = 0; shift < 8; shift++) // (a cell is a packed u64)
+        {
+            u64 word;
+            memcpy(&word, bytes + i, 8);
+            if ((word >> shift & 0x1FFFFF) == from)
+            {
+                word = (word & ~((u64)0x1FFFFF << shift)) | (u64)to << shift;
+                memcpy(bytes + i, &word, 8);
+                count++;
+            }
+        }
+    }
+    // (the records after the 10 bytes of the header: a kind, the length, a checksum of them and the payload)
+    for (u64 at = 10; at + 10 <= size;)
+    {
+        u32 length;
+        memcpy(&length, bytes + at + 2, 4);
+        if (at + 10 + length > size)
+        {
+            break;
+        }
+        u32 crc = ~crc32c(crc32c(~0u, bytes + at, 6), bytes + at + 10, length);
+        memcpy(bytes + at + 6, &crc, 4);
+        at += 10 + length;
+    }
+    return count;
+}
+
+// a control character in a cell of a server's snapshot, alone or after another character: the host terminal gets none
+static void expect_no_escape_from_a_snapshot(void)
+{
+    static const char *const texts[] = {"\xF0\x9D\x84\x9E[31mhi", "a\xF0\x9D\x85\xA7[31mhi"}; // (U+1D11E, U+1D167)
+    static const u32 marks[] = {0x1D11E, 0x1D167}, controls[] = {0x1B, 0x9B, 0x07, 0x7F};
+    for (u64 i = 0; i < array_count(texts) * array_count(controls); i++)
+    {
+        u64 text = i / array_count(controls);
+        u32 control = controls[i % array_count(controls)];
+        GhosttyTerminal term;
+        ghostty_terminal_new(NULL, &term, 20, 2);
+        ghostty_terminal_vt_write(term, (const u8 *)texts[text], strlen(texts[text]));
+        u8 *bytes = NULL;
+        u64 size = 0;
+        ghostty_snapshot_encode_alloc(term, NULL, &bytes, &size);
+        CHECK("the snapshot has the character", snapshot_replace(bytes, size, marks[text], control) > 0);
+        Pane *pane = pane_new("block:snapshot", "block:snapshot");
+        pane->state = PANE_SNAPSHOT, pane->nonce = 1234;
+        pane_on_stream_bytes(pane, bytes, size);
+        pane_history_finish(pane);
+        ghostty_free(NULL, bytes, size);
+        ghostty_terminal_free(term);
+        CHECK("it is taken", pane->term != NULL);
+        pane->w = 20, pane->h = 2, pane->gen = 5000 + i;
+        panes[app.pane_count++] = pane;
+        app.panes = panes;
+        focus(pane);
+        bool held;
+        app_redraw_all();
+        app_compose(&held);
+        bool clean = true, shown = false;
+        for (s32 x = 0; x < app.scr.cols * app.scr.rows; x++)
+        {
+            const ScreenCell *cell = &app.scr.cur[x];
+            clean &= !cell->len || !text_is_control(cell->text);
+            clean &= cell->len < 2 ||
+                     (!memchr(cell->text, 0x1B, cell->len) && !memchr(cell->text, 0x07, cell->len) &&
+                      !memchr(cell->text, 0x7F, cell->len) && !memmem(cell->text, cell->len, "\xC2\x9B", 2));
+            shown |= cell->len == 1 && cell->text[0] == 'h';
+        }
+        CHECK("no control character in a cell", clean);
+        CHECK("the text around it shows", shown);
+        app.pane_count--;
+        pane_free(pane);
+    }
+}
+
+static s32 events_seen;
+
+// the first event's handler goes to another server (a key that runs :server does)
+static void switch_server_on_event(void *context, const Json *event)
+{
+    (void)context, (void)event;
+    events_seen++;
+    rex_disconnect(&app.rex);
+    app.rex = (Rex){.ws.fd = -1, .connection = 1000, .on_event = switch_server_on_event};
+}
+
+// what a server sent before rextty went to another one isn't taken for the other's
+static void expect_no_message_of_the_old_server(void)
+{
+    app.rex.connection = 999;
+    app.rex.on_event = switch_server_on_event;
+    static const char message[] = "{\"type\":\"event\",\"payload\":{}}";
+    for (s32 i = 0; i < 3; i++)
+    {
+        rex_queue_message(&app.rex, json_parse(message, sizeof message - 1));
+    }
+    rex_dispatch_queued(&app.rex);
+    CHECK("only the first is handled", events_seen == 1);
+    app.rex = (Rex){.ws.fd = -1};
+}
+
 s32 main(void)
 {
     char dir[] = "/tmp/rextty-hostile-test-XXXXXX", real[PATH_MAX];
@@ -237,9 +377,17 @@ s32 main(void)
     app.drag_div = -1;
     app_resize(80, 24, 0, 0);
     copy_text(app.session_id, sizeof app.session_id, "session:test");
-    void (*const tests[])(void) = {expect_keys_of_servers, expect_link_box,      expect_jump_back,
-                                   expect_views_end,       expect_followers_end, expect_resize_in_order,
-                                   expect_no_line_run,     expect_keys_stay};
+    void (*const tests[])(void) = {expect_keys_of_servers,
+                                   expect_link_box,
+                                   expect_jump_back,
+                                   expect_views_end,
+                                   expect_followers_end,
+                                   expect_resize_in_order,
+                                   expect_no_line_run,
+                                   expect_keys_stay,
+                                   expect_no_message_of_the_old_server,
+                                   expect_neovim_reads_a_file,
+                                   expect_no_escape_from_a_snapshot};
     for (u64 i = 0; i < array_count(tests); i++)
     {
         tests[i]();

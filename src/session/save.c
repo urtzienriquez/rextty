@@ -92,6 +92,17 @@ static const Json *save_view_block(const Json *layer, const char *bid)
     return NULL;
 }
 
+// The command that starts Neovim on the session in file (its path has no '). Not nvim -S FILE: Neovim runs that as
+// :source FILE, where % and # stand for other files and `...` is a command to run, and the path has the session's
+// name, which any client of the server can give.
+static void save_nvim_command(Buffer *command, const char *file)
+{
+    char source[1500];
+    snprintf(source, sizeof source, "exe 'source' fnameescape('%s')", file);
+    buffer_append_text(command, "nvim -c ");
+    shell_quote(command, source);
+}
+
 static void save_block(SaveContext *c, const char *sid, const Json *layer, const char *bid, const char *tmp,
                        const char *final, Buffer *j)
 {
@@ -138,9 +149,8 @@ static void save_block(SaveContext *c, const char *sid, const Json *layer, const
         {
             snprintf(program, sizeof program, "nvim");
             start = true;
-            buffer_append_text(&run, "nvim -S ");
             snprintf(file, sizeof file, "%s/nvim-%d.vim", final, n);
-            shell_quote(&run, file);
+            save_nvim_command(&run, file);
         }
         else if (!proc_cmdline(fpid, fname, json_get_str(fg, "path", ""), &run))
         {
