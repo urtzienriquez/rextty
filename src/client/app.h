@@ -43,6 +43,12 @@ typedef struct
     u64 navigate_gen;
     f64 navigate_until;
     s32 hand_back;
+    // A program that had a window's place ended (OSC 7701;Q, shell_send_new): its pane, and the end of the id of the
+    // buffer it gives the place back to, until app_tick shows that one.
+    u64 ended_gen;
+    char ended_for[SHELL_PLACE_ID + 1];
+    s32 ended_code;          // (its exit code)
+    f64 type_at_focus_until; // an editor is opening (:edit): TERMINAL mode when it gets the focus, if by then
     char previous_tab[96];   // the tab shown before it, in this session (:tabnext #, g<Tab>)
     char focused[96];        // the block that holds the focused window's place
     char focused_buffer[96]; // the one the window shows: another for a second view (session/views.c)

@@ -265,6 +265,17 @@ static bool normal_any_prompts(void)
     return false;
 }
 
+// a move or an object that goes by the prompts found none: true, and a message, if the shell marks none at all
+static bool normal_say_no_prompts(void)
+{
+    if (normal_any_prompts())
+    {
+        return false;
+    }
+    notify(true, "no prompt marks: the shell needs shell integration (OSC 133)");
+    return true;
+}
+
 // a motion from p; false if it can't move (then nothing happens)
 static bool normal_motion(s32 cmd, Point p, s32 count, u32 ch, Point *out)
 {
@@ -428,10 +439,7 @@ static bool normal_motion(s32 cmd, Point p, s32 count, u32 ch, Point *out)
             }
             if (r == p.y)
             {
-                if (!normal_any_prompts())
-                {
-                    notify(true, "no prompt marks: the shell needs shell integration (OSC 133)");
-                }
+                normal_say_no_prompts();
                 return false;
             }
             t = (Point){0, r};
@@ -530,6 +538,57 @@ static bool normal_motion(s32 cmd, Point p, s32 count, u32 ch, Point *out)
 // ---------------------------------------------------------------------------
 // text objects: a range around the cursor
 
+#define NORMAL_NO_COMMAND "no command above in the scrollback" // (long output pushes its command out)
+
+// a row of the shell's prompt or of the command typed at it
+static bool normal_row_is_command(s32 y)
+{
+    if (!normal_load_row(y))
+    {
+        return false;
+    }
+    bool is_command = normal_row_text.sem != GHOSTTY_ROW_SEMANTIC_NONE || normal_row_text.starts_prompt;
+    for (s32 x = 0; x < MIN(normal_width, MAX_ROW_CELLS) && !is_command; x++)
+    {
+        is_command = normal_row_text.input[x]; // (a line after a typed newline: only its cells say so)
+    }
+    return is_command;
+}
+
+// The command that row y is of: the row its prompt starts on, and its output's rows (first > last: it printed nothing).
+// On the prompt that waits for a command, the command before it. False: no prompt above, which a message says.
+static bool normal_command_at(s32 y, s32 *prompt, s32 *first, s32 *last)
+{
+    bool on_prompt = normal_load_row(y) && normal_row_text.sem == GHOSTTY_ROW_SEMANTIC_PROMPT;
+    *prompt = on_prompt ? y : normal_prompt_row(y, -1);
+    for (s32 pass = 0; pass < 2 && *prompt >= 0; pass++)
+    {
+        s32 next = normal_prompt_row(*prompt, 1);
+        *last = next < 0 ? normal_last_line() : next - 1;
+        *first = *prompt + 1;
+        while (*first <= *last && (normal_row_is_command(*first) ||
+                                   (normal_empty_row(*first) && *first < *last && normal_row_is_command(*first + 1))))
+        { // (an empty line in a command of several is part of it)
+            (*first)++;
+        }
+        while (*last >= *first && normal_empty_row(*last))
+        {
+            (*last)--;
+        }
+        s32 before = next < 0 && *first > *last ? normal_prompt_row(*prompt, -1) : -1;
+        if (before < 0)
+        {
+            return true;
+        }
+        *prompt = before;
+    }
+    if (!normal_say_no_prompts())
+    {
+        notify(false, NORMAL_NO_COMMAND);
+    }
+    return false;
+}
+
 static bool normal_object(s32 cmd, Point p, Point *a, Point *b, bool *linewise)
 {
     *linewise = normal_commands[cmd].flags & LINEWISE;
@@ -593,6 +652,23 @@ static bool normal_object(s32 cmd, Point p, Point *a, Point *b, bool *linewise)
                 }
             }
             *a = (Point){0, s}, *b = (Point){normal_width - 1, e};
+            return true;
+        }
+        case O_INNER_OUTPUT:
+        case O_AN_OUTPUT: {
+            s32 prompt, first, last;
+            if (!normal_command_at(p.y, &prompt, &first, &last))
+            {
+                return false;
+            }
+            if (cmd == O_INNER_OUTPUT && first > last)
+            {
+                bool waits = normal_prompt_row(prompt, 1) < 0; // (the only prompt: no command was run before it)
+                notify(false, waits ? NORMAL_NO_COMMAND : "the command printed nothing");
+                return false;
+            }
+            *a = (Point){0, cmd == O_INNER_OUTPUT ? first : prompt};
+            *b = (Point){normal_width - 1, MAX(last, first - 1)};
             return true;
         }
         case O_INNER_DQUOTE:
@@ -688,6 +764,8 @@ static void normal_visual_marks(void)
     bool before = normal_point_compare(normal_state.anchor, normal_state.cur) <= 0;
     mark_set_at('<', normal_pane, before ? normal_state.anchor : normal_state.cur);
     mark_set_at('>', normal_pane, before ? normal_state.cur : normal_state.anchor);
+    normal_pane->visual_mode = normal_state.vmode;
+    normal_pane->visual_to_end = normal_block_to_end();
 }
 
 static void normal_yank_range(Point a, Point b, s32 mode)

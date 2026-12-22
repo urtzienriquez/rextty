@@ -54,6 +54,9 @@ have runs nothing and says which they are (`:tab`). Your own commands
 :lua {code}             Run Lua, as in init.lua: `:lua rextty.opt.bar = "top"`.     *:lua*
                         `print()` shows a message.
 :ec[ho] [text]          Show a message; none: clear the one shown.          *:ec* *:echo*
+:mes[sages]             The messages so far with their times, the last    *:mes* *:messages*
+                        first; <Enter> copies one. `:messages clear` forgets
+                        them.
 :open {url}             Open a link or a file in the desktop's app for it:         *:open*
                         http, https, mailto, file, or a file's path. A program
                         or a `.desktop` file is never opened (|links|).
@@ -129,6 +132,10 @@ Each opens a list in the minibuffer (|minibuffer.txt|): type to filter,
                           `a`  a window shows it  `h`  hidden
                           `R`  its program runs   `F`  it finished
                           `>`  its shell is at its prompt
+:allbuffers             The buffers of every session, each with its      *:allbuffers*
+                        session, name, program, tab and state, to go to one:
+                        type `work logs` or `claude`. The one used last is
+                        chosen; <C-x> ends one. <leader>fB.
 :ports                  The ports the tab's programs listen on; <Enter>            *:ports*
                         opens `http://localhost:PORT`.
 :floats                 The tab's floating windows: <Enter> brings one back and     *:floats*
@@ -271,7 +278,17 @@ it has in `$REX_BLOCK`; the whole id works from any session. >
                         hidden, if no other window shows it. `:b #`: the
                         one before (<C-^>). `:3b`: buffer 3.
 :te[rminal] [{program}] A new shell in this window, in the same directory,  *:te* *:terminal*
-                        or the {program}. The buffer it showed is hidden.
+                        or the {program}. The buffer it showed is hidden, and
+                        comes back when the {program} ends: `:te lazygit`.
+:e[dit] [{file}[:{line}[:{column}]]]                               *:e* *:edit*
+                        Open a file in your editor, in this window: $VISUAL or
+                        $EDITOR as your shell sets it, else nvim, vim or vi.
+                        None: the file under the cursor (|gf|, |file-names|).
+                        When the editor ends, what was here comes back, where
+                        you were in it. On another machine's server
+                        (|remote|) it is that machine's file and editor.
+:sf[ind] [{file}[:{line}[:{column}]]]                            *:sf* *:sfind*
+                        The same in a split on the right (<C-w>f).
 :bn[ext]                Show the next buffer in this window, by number (]b);       *:bn* *:bnext*
                         after the last, the first.
 :bp[revious]            The one before.                                   *:bp* *:bprevious*

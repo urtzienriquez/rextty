@@ -99,6 +99,7 @@
 #include "client/clients.h"
 #include "client/links.h"
 #include "client/clipboard.h"
+#include "commands/edit.h"
 #include "commands/command_line.h"
 #include "commands/actions.h"
 #include "commands/lua.h"

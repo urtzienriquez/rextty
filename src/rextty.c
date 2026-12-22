@@ -52,6 +52,7 @@
 #include "modes/normal_draw.c"
 #include "commands/options.c"
 #include "commands/commands.c"
+#include "commands/edit.c"
 #include "commands/command_line.c"
 #include "commands/actions.c"
 #include "commands/lua.c"

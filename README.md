@@ -242,19 +242,22 @@ and what they do, like mini.clue. `+name` marks a group of more keys.
 | `%` | the matching bracket |
 | `{ }` | empty lines |
 | `[[ ]]` | the shell prompt before or after (needs shell integration, OSC 133) |
-| `/ ?`, `n N`, `* #` | search forward or back (incremental, every match highlighted) |
+| `/ ?`, `n N`, `* #` | search forward or back (incremental, every match highlighted; a capital typed makes the case count) |
 | `zz zt zb` | the cursor's line in the middle, top or bottom |
 | `m{a-z}`, `m{A-Z}`, `'{mark}` `` `{mark} `` | set a mark of the buffer, or a global one (any buffer, any session, kept for the next start); go to its line or its place (`''` back where the last jump came from; `:marks`, `:markdelete`) |
 | `ctrl+o`, `ctrl+i` (`tab`) | back and forward along the jump list (`gg G`, searches, marks, and going to another window, tab or session, as Neovim's); `:jumps` |
 | `v V ctrl+v`, `o` | select characters, lines or a block; jump to the other end |
-| `iw aw iW aW ip ap i" a" i' i( a( i[ i{ i< …` | text objects, after `v` or `y` |
+| `iw aw iW aW ip ap io ao i" a" i' i( a( i[ i{ i< …` | text objects, after `v` or `y` |
 | `y` | yank the selection, or `y` + a motion or object (`yw`, `y$`, `yi(`, `2yy`) |
+| `yio`, `yao` | yank the output of a command run at the shell (at the prompt: the last one's); with the command |
 | `yy Y` | yank lines |
+| `gv` | select what was selected last again |
 | `d c`, `dd cc`, `x X s S C D r ~`, `g~ gu gU`, `p P`, `u ctrl+r`, `.` | change the command typed at the shell's prompt, as text in Neovim (`ciw`, `dt)`, `xp`); `cc` on a command run before puts it at the prompt again; deletes don't touch the clipboard |
 | `i a`, `I A` | TERMINAL mode: on the command, before or after the cursor; at its start or end (from anywhere) |
 | `esc` | leave the selection, then the search's highlights |
 | `:`, `ctrl+l` | the command line; redraw |
-| `K`, `gx` | the help for the word under the cursor; open the link under it |
+| `K`, `gx` | the help for the word under the cursor; open the link under it, or the file (a PDF, a `.docx`) in the desktop's app for it |
+| `gf`, `ctrl+w f` | open the file under the cursor (`src/main.c:42:7`) in your editor, here or in a split; `:q` brings back what was here |
 | `gt gT`, `ctrl+pagedown ctrl+pageup` | next and previous tab (round from the last to the first); `3gt` tab 3, `2gT` two back |
 | `g tab` | the tab you were on before |
 | `+ - =` | zoom in, out, back to 100% (the app window: its font, a point at a time; in a terminal the zoom is the terminal's own) |
@@ -294,7 +297,7 @@ the bar shows the mark of an agent there that needs you). `rextty.opt.hidden = f
 | `:b NAME`, `:b 3`, `:b #` | show a buffer in this window (`#`: the one before) |
 | `:bn`, `:bp` | the next, the previous |
 | `:sb NAME` | show one in a split |
-| `:te [PROGRAM]` | a new shell in this window; the buffer it showed goes to the back |
+| `:te [PROGRAM]` | a new shell in this window; the buffer it showed goes to the back, and returns when a PROGRAM ends |
 | `ctrl+w n` (`:vnew`; `:new` below) | a split and a new shell in one step |
 | `:bd [NAME]` | end a buffer, and close its windows |
 | `:undo` | put back what was hidden last, a tab with its layout |
@@ -338,6 +341,7 @@ tabs use Neovim's keys (above). Keys are written in Rex's spelling: `shift+5` is
 | **`f`** | **find** | |
 | `ff` | `:sessions` | enter switches (or creates), ctrl-x closes, ctrl-r renames; the session before is chosen, so `ff` enter goes back to it |
 | `fb` | `:buffers` | the session's buffers: enter shows one here |
+| `fB` | `:allbuffers` | the buffers of every session: enter goes to one |
 | `fk` | `:keys` | the keys in force and the file that set each one |
 | `fa` | `:activity` | buffers that need you, are working, or finished |
 | `fr` | `:resumes` | what Program Resume will bring back after a restart |
@@ -447,7 +451,7 @@ to your clipboard when it comes from the focused window; a buffer out of sight c
 it. Rex sets `BROWSER=rex-open` in its terminals, so a link a program opens (a pull request,
 a sign-in page) opens in your browser through rextty, from the `rex` command on this machine
 only, at most 5 in 30 seconds. `:open URL` opens one yourself, `gx` in NORMAL mode opens the
-link under the cursor, and in the app window ctrl+click opens a link (the pointer becomes a hand
+link or the file under the cursor, and in the app window ctrl+click opens a link (the pointer becomes a hand
 while ctrl is held). In the app window, files dropped on a window are typed into it as paths, and
 an image pasted with ctrl+shift+v (a screenshot) is kept in `~/.cache/rextty/pasted` and its
 path typed: how a screenshot reaches Claude Code.
@@ -584,12 +588,12 @@ Neovim has take Neovim's short forms (`:tabn`, `:se`, `:h`, `:u`); an ambiguous 
 
 | | |
 |---|---|
-| rextty | `:detach`, `:server [SERVER]`, `:serverstop[!]`, `:redraw`, `:reload`, `:lua CODE`, `:echo [TEXT]`, `:open URL`, `:help [TOPIC]`, `:tutor [LESSON]`, `:action NAME ARGS`, `:undo`, `:historyback`, `:historyforward`, `:mode normal\|terminal`, `:normal [KEYS]`, `:search [backward\|next\|previous]` |
-| lists | `:keys`, `:commands`, `:sessions`, `:servers`, `:clients`, `:normalcommands`, `:activity`, `:resumes`, `:themes`, `:floats`, `:buffers`, `:ports` |
+| rextty | `:detach`, `:server [SERVER]`, `:serverstop[!]`, `:redraw`, `:reload`, `:lua CODE`, `:echo [TEXT]`, `:messages [clear]`, `:open URL`, `:help [TOPIC]`, `:tutor [LESSON]`, `:action NAME ARGS`, `:undo`, `:historyback`, `:historyforward`, `:mode normal\|terminal`, `:normal [KEYS]`, `:search [backward\|next\|previous]` |
+| lists | `:keys`, `:commands`, `:sessions`, `:servers`, `:clients`, `:normalcommands`, `:activity`, `:resumes`, `:themes`, `:floats`, `:buffers`, `:allbuffers`, `:ports` |
 | sessions | `:session NAME`, `:sessionnew`, `:sessionnext`, `:sessionprevious`, `:sessionrename`, `:sessionclose[!]`, `:sessionsave`, `:sessionrestore`, `:sessiondelete[!]` |
 | tabs | `:tabs`, `:tabnew`, `:tabnext [N\|+N\|-N\|$\|#]`, `:tabprevious [N]`, `:tabfirst`, `:tablast`, `:tabrename`, `:tabmove [N\|+N\|-N\|$]`, `:tabtosession [next\|previous\|NAME]`, `:tabclose [N]`, `:tabonly [N]`, `:tabmute`, `:tabunread`; a count before the name as in Neovim (`:3tabnext`, `:0tabnew`) |
 | windows | `:split`, `:vsplit`, `:new`, `:vnew` (each `[right\|left\|down\|up\|auto] [PROGRAM]`), `:close` (`:quit`), `:only`, `:resize DIR [N]`, `:resize [+\|-]N`, `:vertical resize [+\|-]N`, `:windowfocus DIR\|next\|previous\|#`, `:windownavigate DIR`, `:windowmove DIR`, `:windowswap [DIR]`, `:tab split`, `:windowtotab [new]`, `:windowzoom`, `:windowbalance`, `:windowfloat`, `:windowscroll N\|pageup\|pagedown\|top\|bottom\|prompt next\|prompt previous` |
-| buffers | `:buffer N\|NAME\|#`, `:terminal [PROGRAM]`, `:bnext`, `:bprevious`, `:sbuffer [DIR] [BUFFER]`, `:bdelete[!] [BUFFER]`, `:bufferrename [NAME]`, `:buffertosession [next\|previous\|NAME]`, `:buffersend [TEXT]` (`make<CR>`, `<C-c>`, `<leader>`; none: the next key as it is), `:bufferclear [BUFFER]`, `:bufferreset [BUFFER]` |
+| buffers | `:buffer N\|NAME\|#`, `:terminal [PROGRAM]`, `:edit [FILE[:LINE]]`, `:sfind [FILE[:LINE]]`, `:bnext`, `:bprevious`, `:sbuffer [DIR] [BUFFER]`, `:bdelete[!] [BUFFER]`, `:bufferrename [NAME]`, `:buffertosession [next\|previous\|NAME]`, `:buffersend [TEXT]` (`make<CR>`, `<C-c>`, `<leader>`; none: the next key as it is), `:bufferclear [BUFFER]`, `:bufferreset [BUFFER]` |
 | floats | `:floatnew [PROGRAM]`, `:floatmove DIR [N]`, `:floatresize DIR [N]`, `:floatraise`, `:floatlower`, `:floatclose`, `:floatminimize [all]`, `:floats` |
 | the theme | `:theme [NAME]` (none: which is shown) |
 | the font | `:fontincrease`, `:fontdecrease`, `:fontreset` (the app window) |

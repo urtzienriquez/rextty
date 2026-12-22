@@ -17,5 +17,12 @@ static void shell_new(const char *method, const char *extra, const char *program
                       const char *in_place_of);
 // session.new_window with these members, before a tab (NULL: last)
 static void shell_new_tab(const char *members, const char *before_tab);
+// how much of the end of a buffer's id the mark of a program's end has: enough to tell buffers apart, and short enough
+// for the mark to be read whole (Pane.mark_tail)
+#define SHELL_PLACE_ID 8
+// a program that took a window's place ended (OSC 7701;Q=ID;CODE in its pane; mark: from ID on): noted, and done from
+// app_tick
+static void shell_on_place_back(const Pane *p, const u8 *mark, u64 size);
+static void shell_give_place_back(void);
 
 #endif

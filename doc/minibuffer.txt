@@ -52,5 +52,5 @@ MESSAGES                                                          *messages*
 
 Messages show in a small box in the top-right corner and go after 3 seconds,
 6 for a warning or an error. Warnings are the theme's yellow (orange with no
-theme), errors red. `:echo`, |rextty.notify()| and `print()` in Lua show one.
+theme), errors red. `:messages` lists them once they are gone. `:echo`, |rextty.notify()| and `print()` in Lua show one.
 Colours: `message`, `warn`, `error`.

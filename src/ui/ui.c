@@ -1,6 +1,67 @@
 // Messages, and what goes through the minibuffer (picker.c): prompts, the
 // session picker, rextty.ui.select().
 
+// the messages so far, for :messages: the last ones, in a ring
+typedef struct
+{
+    time_t at;
+    MessageLevel level;
+    char text[sizeof app.message];
+} MessageNote;
+static MessageNote message_notes[200];
+static u32 message_note_count; // (all of them: the next goes at this, round the ring)
+
+static void message_note(void)
+{
+    MessageNote *note = &message_notes[message_note_count++ % array_count(message_notes)];
+    note->at = time(NULL);
+    note->level = app.message_level;
+    copy_text(note->text, sizeof note->text, app.message);
+}
+
+static void messages_on_pick(void *context, s32 index, const char *query, const char *key)
+{
+    u32 newest = *(u32 *)context;
+    if (index >= 0)
+    {
+        const char *text = message_notes[(newest - (u32)index) % array_count(message_notes)].text;
+        frontend_set_clipboard(text, strlen(text));
+    }
+}
+
+static s32 command_messages(Args *a)
+{
+    const char *word = command_arg(a, 1);
+    if (word && strcmp(word, "clear") != 0)
+    {
+        fail("messages: clear, or nothing");
+        return -1;
+    }
+    if (word)
+    {
+        message_note_count = 0;
+        return 0;
+    }
+    Buffer b = {0};
+    u32 count = (u32)MIN(message_note_count, array_count(message_notes)), newest = message_note_count - 1;
+    for (u32 i = 0; i < count; i++)
+    {
+        const MessageNote *note = &message_notes[(newest - i) % array_count(message_notes)];
+        char at[16] = "";
+        struct tm tm;
+        if (localtime_r(&note->at, &tm))
+        {
+            strftime(at, sizeof at, "%H:%M:%S", &tm);
+        }
+        const char *level = note->level == MESSAGE_ERROR ? "error" : note->level == MESSAGE_WARN ? "warning" : "";
+        buffer_printf(&b, "%s  %-7s  %s\n", at, level, note->text);
+    }
+    PickerOptions o = {.prompt = "messages ", .hint = "enter copies one", .keep_order = true};
+    s32 result = ui_pick_text(b.p ? (char *)b.p : "", b.len, &o, messages_on_pick, &newest, sizeof newest);
+    buffer_free(&b);
+    return result;
+}
+
 // a message at a level: plain ones stay 3 s, warnings and errors 6 s
 static void notify_message(MessageLevel level, const char *fmt, va_list ap)
 {
@@ -16,6 +77,7 @@ static void notify_message(MessageLevel level, const char *fmt, va_list ap)
     app.message_agent = 0; // (activity_mark marks its notice an agent's after this)
     app.message_until = time_now_ms() + (level == MESSAGE_INFO ? 3000 : 6000);
     app.bar_dirty = true;
+    message_note();
     LOG("%s: %s", level == MESSAGE_ERROR ? "error" : level == MESSAGE_WARN ? "warning" : "message", app.message);
 }
 

@@ -36,6 +36,7 @@ key for; windows, splits and tabs use Neovim's keys (|CTRL-W|).
   find:
   <leader>ff         the sessions (|:sessions|)                    *<leader>ff*
   <leader>fb         the session's buffers, hidden ones too (|:ls|)  *<leader>fb*
+  <leader>fB         the buffers of every session (|:allbuffers|)  *<leader>fB*
   <leader>fk         the keys in force, and where each comes from  *<leader>fk*
                      (|:keys|)
   <leader>fa         what programs are doing (|:activity|)         *<leader>fa*
@@ -70,6 +71,7 @@ In NORMAL mode:
   +  -  =            zoom                                       (|+|)
   gt  gT  g<Tab>     the next tab, the one before, the last one (|gt|)
   <C-^>  ]b  [b      the last buffer, the next, the one before  (|<C-^>|)
+  gf                 the file under the cursor, in your editor  (|gf|)
   g?                 this help                                  (|:help|)   *g?*
   <C-w>…             windows, splits and tabs                     (|CTRL-W|)
   ZD  ZZ  ZQ         detach, close the session, quit everything (|ZQ|)

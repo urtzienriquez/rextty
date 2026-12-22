@@ -80,6 +80,7 @@ static void navigation_run_deferred(void)
             notify_failure(NULL);
         }
     }
+    shell_give_place_back();
     if (!app.defer_session[0])
     {
         return;

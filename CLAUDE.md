@@ -49,6 +49,8 @@ here. When a rule and the code disagree, fix the code or, if the rule is wrong, 
   have the program's one size; a smaller window wraps it when drawing. So a cell of a window isn't the terminal's: go
   through `viewport_to_window` and `viewport_from_window`, never `x - pane->x` alone. Ask by
   place for the layout, by buffer for everything about the program.
+- A program that takes a window's place (`:te PROGRAM`, `:edit`) says when it ends (OSC 7701;Q, `shell_send_new`) and
+  waits a second, so that the buffer that was there takes the place again while there is one (`shell_give_place_back`).
 - Work that can wait has a budget per tick, for all panes together (`HISTORY_TICK_MS`, `COMPRESS_TICK_MS`);
   with `REXTTY_LOG` a tick over 4 ms is logged, and how long each focus, tab or session change took.
 - Understand a problem before fixing it. A change that hides a symptom is not a fix.
@@ -132,7 +134,7 @@ here. When a rule and the code disagree, fix the code or, if the rule is wrong, 
 | `src/terminal/` | `pane` (a pane's libghostty mirror and data stream), `viewport` (the part of its terminal a window shows: wrapped where it is narrower), `screen` (the grid and flushing it), `images` |
 | `src/client/` | the attached client: `app` (its state), `panes`, `pane_input`, `view` (layout), `sessions`, `events`, `keyboard`, `mouse`, `draw` (bar, borders, title), `messages`, `compose`, `startup`, `colors`, `themes` (the theme shown, light and dark, `:themes`), `links` (opening links: `:open`, `gx`, `rex open`), `servers` (which server: `-S`, the host list, `:servers`), `clients` (the server's other clients: `:clients`, attaching and leaving), `clipboard` (programs' copies, OSC 52), `shells` (the shell a pane runs, rextty's bash integration, where a new shell starts), `run` (start and the tick) |
 | `src/modes/` | `modes` (TERMINAL and NORMAL, the clue box), `normal*` (NORMAL's text: its commands, text, a window's place in it (`normal_place`), search, motions, running, changing the shell's command line, changing the text typed in a program (`normal_box`, its cursor moved by `normal_walk`), keys, drawing) |
-| `src/commands/` | `options`, `commands` (session, tab and rextty commands), `command_line` (the `:` table and completion), `actions`, `lua` (the state, autocmds), `lua_api` (the `rextty` module), `lua_complete`, `bufferplugin` (buffertypes and a pane's own keys), `async` (Lua's timers and programs) |
+| `src/commands/` | `options`, `commands` (session, tab and rextty commands), `edit` (files in the user's editor: `:edit`, `gf`), `command_line` (the `:` table and completion), `actions`, `lua` (the state, autocmds), `lua_api` (the `rextty` module), `lua_complete`, `bufferplugin` (buffertypes and a pane's own keys), `async` (Lua's timers and programs) |
 | `src/ui/` | `picker` (the minibuffer: lists, prompts, completion, history), `ui` (messages, prompts, choosing a session) |
 | `src/session/` | saved sessions (`saved`, `saved_programs`, `save`, `restore`, `saved_list`), `navigation` (undo, focus history), `marks` (marks and the jump list), `hidden` (hidden buffers: closing, showing, `:undo` of a hide), `views` (several windows on one buffer), `targets` (naming sessions, tabs and panes; the list of every pane), `pane_commands`, `activity`, `watch` (agents that report nothing, seen by their screen), `resume`, `nvim` |
 | `src/help/` | `help` (`:help`: the pages compiled in, tags, rendering, the reader pane both use, `K`), `tutor` (`:tutor`: the lessons and their exercises); `help_pages.h` is made from `doc/` |
@@ -226,14 +228,14 @@ A command is its object and verb fused, lowercase, as in Neovim (`:tabnew`, `:ta
 `:sessionnew`, `:sessionclose`, `:tabrename`, `:windowfocus`, `:bufferrename`, `:floatnew`. A
 command that only acts on rextty itself is one word (`:detach`, `:redraw`, `:reload`,
 `:undo`, `:normal`, `:echo`, `:open`, `:lua`, `:action`, `:help`, `:tutor`). A command that lists things to choose from is the
-plural noun (`:keys`, `:commands`, `:sessions`, `:servers`, `:clients`, `:resumes`, `:floats`, `:buffers`, `:ports`), or the noun where
+plural noun (`:keys`, `:commands`, `:sessions`, `:servers`, `:clients`, `:resumes`, `:floats`, `:buffers`, `:allbuffers`, `:messages`, `:ports`), or the noun where
 it has no plural (`:activity`). A list of places (`:buffers`, `:tabs`,
 `:sessions`, `:servers`) shows the current one above the choices (`PickerOptions.header`) and has the one before first (of
 servers, none is remembered), so that enter alone goes back to it; `#` names it in a command. A command with an object and no verb takes the thing's name
 (`:session NAME`). Every command has a one-line help, `ARGS what it does`, shown by
 `:commands` and completion. `:` runs commands only, as Neovim's runs Ex commands: an action
 runs with `:action NAME`, Lua with `:lua`. What Neovim has a command for has Neovim's name and
-its short forms (`:split :vsplit :new :vnew :close :only :resize :terminal :buffer :bnext :bprevious :bdelete :sbuffer`,
+its short forms (`:split :vsplit :new :vnew :close :only :resize :terminal :buffer :bnext :bprevious :bdelete :sbuffer :edit :sfind :messages`,
 `:ls`), its modifiers too where they help (`:tab split`, `:vertical resize`); the rest of a window's or buffer's are fused as the others (`:windowzoom`, `:buffersend`). The full list is the table `commands` in
 `commands/command_line.c`; adding one is a line there, its function, (if it takes words)
 its completions in the same table, and its help.
@@ -273,7 +275,7 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
   colour of what is shown (a theme's, by name or palette number, or rextty's own); in a `theme_changed`
   autocmd (Neovim's `ColorScheme`) they go with every theme.
 - Scope: a session is what an instance of Neovim is: its buffers and tabs are its own, and
-  a command, completion or list sees only them. What sees the others says so by its name (`:sessions`, `:tabtosession`,
+  a command, completion or list sees only them. What sees the others says so by its name (`:sessions`, `:allbuffers`, `:tabtosession`,
   `:buffertosession`), is about what needs you anywhere (`:activity`, `]a`), or goes back to where you were (`<C-o>`,
   global marks). A buffer's whole Rex id names it from any session, for scripts and events.
 - Naming things: a session, tab or buffer is named as `rex` names it (a *target*, `session/targets.c`): `0`

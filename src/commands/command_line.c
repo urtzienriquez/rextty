@@ -270,6 +270,7 @@ static const Command commands[] = {
     {"reload",          command_reload,          NULL,                                 "run init.lua again (Rex's too)"},
     {"lua",             command_lua,             NULL,                                 "CODE run Lua"},
     {"echo",            command_echo,            NULL,                                 "[TEXT] show a message (none: clear the one shown)"},
+    {"messages",        command_messages,        "clear",                              "[clear] the messages so far, the last first (clear: forget them)"},
     {"open",            command_open,            NULL,                                 "URL open a link (or a file) in the desktop's app for it"},
     {"help",            command_help,            "@help",                              "[TOPIC] the help for a topic: a command (:tabnew), option ('leader'), key, Lua function"},
     {"tutor",           command_tutor,           "@lesson",                            "[LESSON] learn rextty by doing: lessons beside a shell, in a session of their own"},
@@ -298,6 +299,7 @@ static const Command commands[] = {
     {"resumes",         command_resumes,         NULL,                                 "what Rex would start again here after a restart"},
     {"themes",          command_themes,          NULL,                                 "the themes, each shown as you move to it (enter keeps it)"},
     {"buffers",        command_buffers,         NULL,                                 "the session's buffers, hidden ones too, to show one here (:ls)"},
+    {"allbuffers",      command_allbuffers,      NULL,                                 "the buffers of every session, to go to one"},
     {"buffer",         command_buffer,          "@buffer",                            "N|NAME|# show a buffer in this window (:ls lists them)"},
     {"ports",           command_ports,           NULL,                                 "the ports the tab's programs listen on (enter opens it)"},
     {"floats",          command_floats,          NULL,                                 "the tab's floating windows, to bring one back (ctrl-x minimizes it)"},
@@ -347,6 +349,8 @@ static const Command commands[] = {
     {"windowfloat",    command_windowfloat,     NULL,                                 "float the window, or put a float back in the layout"},
     {"windowscroll",   command_windowscroll,    "pageup pagedown top bottom prompt",  "N|pageup|pagedown|top|bottom|prompt next|prompt previous scroll the window (prompt: to the shell's prompt, in NORMAL mode)"},
     // buffers
+    {"edit",           command_edit,            NULL,                                 "[FILE[:LINE]] open a file in your editor, in this window (none: the one under the cursor)"},
+    {"sfind",          command_sfind,           NULL,                                 "[FILE[:LINE]] open a file in your editor, in a split (none: the one under the cursor)"},
     {"terminal",       command_terminal,        NULL,                                 "[PROGRAM] a new shell in this window, or the program (the buffer it showed is hidden)"},
     {"bnext",          command_bnext,           NULL,                                 "show the next buffer in this window"},
     {"bprevious",      command_bprevious,       NULL,                                 "show the previous buffer in this window"},
@@ -397,7 +401,8 @@ static const struct
     {"redr", "redraw"},   {"mod", "mode"},         {"h", "help"},          {"u", "undo"},       {"b", "buffer"},
     {"bn", "bnext"},      {"bp", "bprevious"},     {"bd", "bdelete"},      {"sb", "sbuffer"},   {"sp", "split"},
     {"vs", "vsplit"},     {"vne", "vnew"},         {"clo", "close"},       {"on", "only"},      {"res", "resize"},
-    {"te", "terminal"},   {"q", "quit"},           {"vert", "vertical"},
+    {"e", "edit"},        {"sf", "sfind"},         {"mes", "messages"},    {"te", "terminal"},  {"q", "quit"},
+    {"vert", "vertical"},
 };
 
 // a name and the n letters typed: does it begin so?

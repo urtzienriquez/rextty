@@ -915,6 +915,7 @@ typedef struct
 {
     PaneInfo *panes;
     s32 count;
+    bool all; // of every session: enter goes to the buffer's window (one of another session can't be shown here)
 } PaneList;
 
 static void panes_on_pick(void *context, s32 index, const char *query, const char *key)
@@ -926,12 +927,12 @@ static void panes_on_pick(void *context, s32 index, const char *query, const cha
     }
     clear_error();
     const PaneInfo *info = &list->panes[index];
-    if (!key)
+    if (!key && !list->all)
     {
         view_show(info->block_id);
         return;
     }
-    if (!strcmp(key, "ctrl-g"))
+    if (!key || !strcmp(key, "ctrl-g"))
     {
         navigation_defer_switch(info->session_id, info->block_id);
         return;
@@ -972,17 +973,23 @@ static s32 panes_compare(const void *x, const void *y)
 {
     const PaneInfo *a = x, *b = y;
     u64 a_order = target_used_order(a->block_id), b_order = target_used_order(b->block_id);
-    return a_order != b_order ? (a_order > b_order ? -1 : 1) : a->number - b->number;
+    if (a_order != b_order || a->number != b->number)
+    {
+        return a_order != b_order ? (a_order > b_order ? -1 : 1) : a->number - b->number;
+    }
+    s32 by_session = strcmp(a->session_name, b->session_name); // (other sessions': no numbers)
+    return by_session ? by_session : a->tab_index - b->tab_index;
 }
 
-// the session's panes, to go to one, as Neovim's :ls, the one used last chosen (the focused one is above): type its
-// number, name, program, tab or state ("blocked"). A row: "  3 %aR>  name  program   2 tab   state"
-static s32 command_buffers(Args *a)
+// The session's buffers (all: every session's), to go to one, the one used last chosen (the focused one is above): type
+// its number, name, program, tab, session or state ("blocked"). A row: "  3 %aR>  name  program   2 tab   state", or of
+// every session's: "session   name  program   2 tab   state"
+static s32 buffers_open(bool all)
 {
     picker_close(); // (one open: its callback lets go of what it has)
     Arena *arena = arena_create(16 * 1024);
     PaneInfo *items;
-    s32 count = target_pane_list(arena, app.session_id, &items);
+    s32 count = target_pane_list(arena, all ? NULL : app.session_id, &items);
     if (count <= 0)
     {
         arena_release(arena);
@@ -991,6 +998,11 @@ static s32 command_buffers(Args *a)
     }
     qsort(items, (u64)count, sizeof *items, panes_compare);
     const char **lines = arena_push_array(arena, const char *, count), *previous = target_previous_buffer();
+    s32 session_width = 0;
+    for (s32 i = 0; i < count && all; i++)
+    {
+        session_width = MAX(session_width, MIN(screen_text_columns(items[i].session_name), 24));
+    }
     for (s32 i = 0; i < count; i++)
     {
         const PaneInfo *info = &items[i];
@@ -1003,26 +1015,53 @@ static s32 command_buffers(Args *a)
         {
             program = ""; // (said once)
         }
-        char flags[8], tab[200] = "hidden", line[700];
-        panes_flags(info, previous, flags, sizeof flags);
+        if (!*program && !*name)
+        { // (a buffer of another session that nothing is known of yet)
+            name = info->label;
+        }
+        Buffer line = {.arena = arena};
+        if (all)
+        {
+            draw_text_cell(&line, info->session_name, session_width);
+        }
+        else
+        {
+            char flags[8];
+            panes_flags(info, previous, flags, sizeof flags);
+            buffer_printf(&line, "%3d %s", info->number, flags);
+        }
+        char tab[200] = "hidden";
         if (!info->hidden)
         {
             snprintf(tab, sizeof tab, "tab %d %.100s", info->tab_index, info->tab_name);
         }
-        snprintf(line, sizeof line, "%3d %s  %.80s%s%.40s   %s   %s", info->number, flags, name,
-                 *name && *program ? "  " : "", program, tab, activity_state_word(info->block_id));
-        lines[i] = arena_copy_text(arena, line);
+        buffer_printf(&line, "  %.80s%s%.40s   %s   %s", name, *name && *program ? "  " : "", program, tab,
+                      activity_state_word(info->block_id));
+        buffer_append_byte(&line, 0);
+        lines[i] = (char *)line.p;
     }
     PickerOptions picker_options = {
         .prompt = "buffer ",
-        .hint =
-            "enter here · ctrl-v ctrl-s in a split · ctrl-t in a new tab · ctrl-g go to its window · ctrl-x ends it",
-        .keys = "ctrl-v,ctrl-s,ctrl-t,ctrl-g,ctrl-x",
+        .hint = all ? "enter go to it · ctrl-x ends it"
+                    : "enter here · ctrl-v ctrl-s in a split · ctrl-t in a new tab · ctrl-g go to its window · "
+                      "ctrl-x ends it",
+        .keys = all ? "ctrl-x" : "ctrl-v,ctrl-s,ctrl-t,ctrl-g,ctrl-x",
         .arena = arena};
     s32 first = !strcmp(items[0].block_id, app.focused_buffer) ? 1 : 0;
     picker_options.header = first ? lines[0] : NULL;
-    PaneList list = {items + first, count - first};
+    PaneList list = {items + first, count - first, all};
     return picker_open(lines + first, count - first, &picker_options, panes_on_pick, &list, sizeof list);
+}
+
+// :buffers, Neovim's :ls
+static s32 command_buffers(Args *a)
+{
+    return buffers_open(false);
+}
+
+static s32 command_allbuffers(Args *a)
+{
+    return buffers_open(true);
 }
 
 // :pane TARGET, Neovim's :buffer: go to the pane; a hidden one comes in this one's place

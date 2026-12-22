@@ -1,4 +1,5 @@
-// Searching a pane's text, scrollback included (libghostty-vt's search: case doesn't matter for ASCII letters).
+// Searching a pane's text, scrollback included (libghostty-vt's search, for which the case of ASCII letters doesn't
+// matter). As with Neovim's 'smartcase', a capital letter typed after / or ? makes the case matter.
 
 static void normal_matches_clear(void)
 {
@@ -30,7 +31,60 @@ static bool normal_point_of(const GhosttyGridRef *ref, Point *out)
     return true;
 }
 
-static void normal_search_run(const char *needle)
+static bool normal_has_capital(const char *text)
+{
+    for (; *text; text++)
+    {
+        if (*text >= 'A' && *text <= 'Z')
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A match has the needle's case. The search compared all the rest, so its ASCII letters are the needle's, in order.
+static bool normal_match_has_case(const GhosttySelection *match, Point at, Point end, const char *needle)
+{
+    GhosttyGridRef ref = match->start;
+    for (;; at.x++)
+    {
+        if (at.x >= normal_width)
+        { // (it goes on in the row it wraps to)
+            at = (Point){0, at.y + 1};
+            if (!normal_grid_ref(0, at.y, &ref))
+            {
+                return true;
+            }
+        }
+        if (normal_point_compare(at, end) > 0)
+        {
+            return true;
+        }
+        ref.x = (u16)at.x;
+        GhosttyCell cell;
+        u32 codepoint = 0;
+        if (ghostty_grid_ref_cell(&ref, &cell) == GHOSTTY_SUCCESS)
+        {
+            ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &codepoint);
+        }
+        if (codepoint >= 0x80 || !isalpha((s32)codepoint))
+        {
+            continue;
+        }
+        while (*needle && ((u8)*needle >= 0x80 || !isalpha((u8)*needle)))
+        {
+            needle++;
+        }
+        if (*needle && (u32)*needle++ != codepoint)
+        {
+            return false;
+        }
+    }
+}
+
+// match_case: only the matches with the needle's case
+static void normal_search_run(const char *needle, bool match_case)
 {
     normal_matches_clear();
     normal_pane->redraw = normal_pane->dirty = true;
@@ -75,7 +129,8 @@ static void normal_search_run(const char *needle)
         for (u64 i = b.len; i-- > 0;)
         { // (they come newest first: we keep them in order)
             Point s0, e0;
-            if (normal_point_of(&b.ptr[i].start, &s0) && normal_point_of(&b.ptr[i].end, &e0))
+            if (normal_point_of(&b.ptr[i].start, &s0) && normal_point_of(&b.ptr[i].end, &e0) &&
+                (!match_case || normal_match_has_case(&b.ptr[i], s0, e0, needle)))
             {
                 normal_state.match_start[normal_state.match_count] = s0,
                 normal_state.match_end[normal_state.match_count++] = e0;
@@ -135,7 +190,7 @@ static void normal_on_search_changed(void *context, const char *text)
         return;
     }
     normal_row_text.valid = false;
-    normal_search_run(text);
+    normal_search_run(text, text && normal_has_capital(text));
     normal_state.cur = normal_state.saved;
     if (normal_state.match_count)
     {
@@ -164,7 +219,7 @@ static void normal_on_search_done(void *context, s32 idx, const char *text, cons
     normal_row_text.valid = false;
     if (!text)
     { // cancelled: back where it started
-        normal_search_run(NULL);
+        normal_search_run(NULL, false);
         normal_state.cur = normal_state.saved;
         normal_scroll_to(normal_state.saved_off);
         normal_show_cursor();
@@ -205,7 +260,7 @@ static void normal_search_word(bool backward)
         return;
     }
     normal_state.search_back = backward;
-    normal_search_run(word);
+    normal_search_run(word, false); // (* and #: Neovim's ignore 'smartcase' too)
     normal_go_match(normal_match_from(normal_state.cur, backward, false));
 }
 

@@ -578,6 +578,15 @@ static void view_focus_moved(const char *left_tab, const char *left_block, bool 
         app.borders_dirty = app.bar_dirty = true;
         app.layout_dirty |= app.float_count > 0;
     }
+    if (strcmp(left_block, app.focused) && app.type_at_focus_until)
+    {                  // the editor :edit opened: the keys are its
+        normal_sync(); // (NORMAL mode leaves its pane first, which keeps its place)
+        if (time_now_ms() < app.type_at_focus_until && app.mode == MODE_NORMAL)
+        {
+            mode_set(MODE_TERMINAL);
+        }
+        app.type_at_focus_until = 0;
+    }
     title_ask_names(app.focused_buffer);
     activity_seen();
     app_title_mark_dirty();

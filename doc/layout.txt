@@ -55,6 +55,8 @@ held too (<C-w><C-v>):
                     (|:vnew|). For one below, as Neovim's, in init.lua:
                     `rextty.keymap.set("n", "<C-w>n", ":new")` (and the
                     same for `<C-w><C-n>`)
+<C-w>f              a split with the file under the cursor in your editor
+                    (|<C-w>f|, |gf|)
 <C-w>q  <C-w>c      close the window; its buffer      *<C-w>q* *<C-w>c*
                     stays (|:close|)
 <C-w>o              close the other windows (|:only|)                 *<C-w>o*

@@ -163,6 +163,25 @@ static void normal_set_visual(s32 mode)
     normal_update_selection();
 }
 
+// gv, Neovim's: '< to '> selected again, as they were (during a selection: the two change places)
+static void normal_visual_again(void)
+{
+    Point start, end;
+    s32 mode = normal_pane->visual_mode;
+    bool to_end = normal_pane->visual_to_end;
+    if (!mode || mark_where('<', &start) != MARK_HERE || mark_where('>', &end) != MARK_HERE)
+    {
+        notify(false, "nothing was selected here yet");
+        return;
+    }
+    normal_visual_marks();
+    normal_state.vmode = mode;
+    normal_state.anchor = start, normal_state.cur = end;
+    normal_clamp(&normal_state.anchor), normal_clamp(&normal_state.cur);
+    normal_state.want_x = to_end ? INT_MAX : normal_state.cur.x;
+    normal_moved();
+}
+
 static bool normal_where(Pane **pane, Point *cursor)
 {
     if (!normal_begin())
@@ -351,6 +370,9 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
         case A_VISUAL_BLOCK:
             normal_set_visual(V_BLOCK);
             break;
+        case A_VISUAL_AGAIN:
+            normal_visual_again();
+            break;
         case A_OTHER_END: {
             Point t = normal_state.cur;
             normal_state.cur = normal_state.anchor, normal_state.anchor = t;
@@ -481,12 +503,9 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
         case A_OPEN_LINK: {
             char url[LINK_MAX_BYTES + 1];
             clear_error();
-            if (!pane_url_at(normal_term, GHOSTTY_POINT_TAG_SCREEN, normal_state.cur.x, normal_state.cur.y, url,
-                             sizeof url))
-            {
-                notify(false, "no link under the cursor");
-            }
-            else if (link_open(url))
+            bool is_link = pane_url_at(normal_term, GHOSTTY_POINT_TAG_SCREEN, normal_state.cur.x, normal_state.cur.y,
+                                       url, sizeof url);
+            if (is_link ? link_open(url) : file_open_at_cursor(url, sizeof url))
             {
                 notify_failure(NULL);
             }

@@ -79,6 +79,8 @@ iw  aw           a word; with the spaces after it          *iw* *aw*
 iW  aW           a WORD; with the spaces after it          *iW* *aW*
 ip  ap           the lines up to empty ones; with the      *ip* *ap*
                  empty lines after them
+io  ao           the output of a command run at the shell;  *io* *ao*
+                 with its prompt and the command
 i"  a"           inside ""; with the quotes                *i"* *a"*
 i'  a'           inside ''; with the quotes                *i'* *a'*
 i`  a`           inside ``; with the backticks             *i`* *a`*
@@ -88,8 +90,14 @@ i{  a{           inside {}; with them; also `i}` `iB`      *i{* *a{* *i}* *a}* *
 i<  a<           inside <>; with them; also `i>` `a>`      *i<* *a<* *i>* *a>*
 
 The names for |rextty.keymap.set()| are `inner-word`, `a-word`, `inner-WORD`,
-`a-WORD`, `inner-paragraph`, `a-paragraph` and `inner-X`, `a-X` with X one of
-" ' ` ( [ { <.
+`a-WORD`, `inner-paragraph`, `a-paragraph`, `inner-output`, `an-output` and
+`inner-X`, `a-X` with X one of " ' ` ( [ { <.
+
+`yio` copies all that the command the cursor is on printed. On the prompt that
+waits for a command, where NORMAL mode starts, it is the last command's. `yao`
+copies the command too. When so much was printed that the command left the
+scrollback, a message says so. As `[[`, they need the shell to mark its prompts
+(|shell-integration|).
 
 ==============================================================================
 3. Scrolling                                                  *normal-scroll*
@@ -120,7 +128,9 @@ goes.
 #                the same, backward                    `search-word-backward` *#*
 n  N             the next match, the one before
 
-A search covers the whole scrollback. Case doesn't matter for ASCII letters.
+A search covers the whole scrollback. As with Neovim's 'smartcase', the case of
+ASCII letters matters only when a capital is typed: `/error` finds `Error` too,
+`/Error` only that. `*` and `#` never look at it.
 The matches stay highlighted until <Esc>. `:search [backward]` opens the same
 prompt. Colours: `search`, `search_current`.
 
@@ -132,6 +142,8 @@ V                select lines                               `visual-line`    *V*
 <C-v>            select a block                             `visual-block` *<C-v>*
                  `$` in it: each line to its own end, as
                  in Neovim (`j` and `k` keep it)
+gv               select what was selected last again, in     `visual-again`  *gv*
+                 this window
 o  O             (selecting) the cursor to the other end    `other-end`  *v_o* *v_O*
 y                yank the selection, or `y` and a motion    `yank`           *y*
                  or object: `yw`, `y$`, `yi(`, `y3j`
@@ -266,8 +278,20 @@ then on along the jump list: back out to where you were.
 
 gx               open the link under the cursor: an OSC 8     `open-link`    *gx*
                  link, or a URL in the text (|:open|); in the
-                 help, follow it
+                 help, follow it. On a file's name, the file, in the
+                 desktop's app for it: a PDF, a picture, a
+                 `.docx` (|file-names|)
+gf               open the file under the cursor in your editor (|:edit|)     *gf*
+<C-w>f           the same, in a split (|:sfind|)                       *<C-w>f*
 K                the help for the word under the cursor       `help`  (|K|)
+
+                                                                *file-names*
+`gf` and `gx` read names as programs print them, with the line and the column:
+`src/main.c:42:7`, `main.c(42)`, `File "main.py", line 42`, git diff's
+`b/src/main.c`, an agent's `@src/main.c`. The cursor can be anywhere on it; on a
+blank, the next name on the line counts. A name may have blanks and brackets
+(`my report (1).docx`), where there is such a file. A name starts from the directory the
+shell is in now.
 
 ==============================================================================
 9. rextty's own keys                                          *normal-rextty*

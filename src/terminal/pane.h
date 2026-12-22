@@ -147,6 +147,8 @@ typedef struct Pane
     bool normal_follow;
     bool normal_bottom; // on the last line after G, as output comes (normal_cursor_to_bottom)
     s32 normal_want_x;
+    s32 visual_mode;       // its last selection (from '< to '>, for gv): V_CHAR, V_LINE or V_BLOCK (0: none yet)
+    bool visual_to_end;    // a block to each line's end ($)
     PlaceText normal_text; // the text its cursor was on, for a while after a resize
     s32 normal_rows;   // the rows there were (fewer now: the program cleared the scrollback, and the screen with it)
     s32 z;             // 0 in the layout, 1+ in a floating layer (front: higher)

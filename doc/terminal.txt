@@ -84,7 +84,7 @@ pull request, a sign-in page) opens in your browser, through rextty: from
 the `rex` command on this machine only, at most 5 in 30 seconds (|rex-open|).
 
 `:open {url}` opens one yourself, `gx` in NORMAL mode opens the link under the
-cursor (an OSC 8 link, or a URL in the text), and in the app window ctrl+click
+cursor (an OSC 8 link, or a URL in the text) or the file named there, and in the app window ctrl+click
 opens one (the pointer becomes a hand while ctrl is held). Only http, https,
 mailto and file links, and paths of files, are opened; a link to a program or
 a `.desktop` file is refused.

@@ -175,7 +175,8 @@ static s32 pane_open(Pane *p, RexAddress *address, const char *ticket)
 // rextty's shell integration (OSC 7701): "E" in the prompt, the shell takes rextty's changes in one step; and from
 // zsh, the command line's length and cursor in characters at each redraw (an autosuggestion drawn after it is input
 // too, but not the command's). A new prompt or a command forgets them (pane_note_prompt_marks). "F=left": the focus
-// goes left from the program (Neovim's edge). value: after "7701;".
+// goes left from the program (Neovim's edge). "Q=ID;CODE": a program that took a window's place ended (shells.c).
+// value: after "7701;".
 static void pane_note_shell_line(Pane *p, const u8 *value, u64 rest)
 {
     static const char *const directions[] = {"left", "down", "up", "right"};
@@ -188,6 +189,11 @@ static void pane_note_shell_line(Pane *p, const u8 *value, u64 rest)
             navigation_hand_back(p, i);
             return;
         }
+    }
+    if (rest > 2 && value[0] == 'Q' && value[1] == '=')
+    {
+        shell_on_place_back(p, value + 2, rest - 2);
+        return;
     }
     if (rest >= 2 && value[0] == 'E' && value[1] == 0x07)
     {

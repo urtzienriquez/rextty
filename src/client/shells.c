@@ -446,7 +446,23 @@ static void shell_send_new(const char *method, const char *extra, const char *cw
         buffer_append_byte(&b, ',');
     }
     buffer_append_text(&b, "\"layout\":{\"block\":");
+    Buffer returning = {0};
+    if (in_place_of && *in_place_of && program && *program)
+    { // when the program ends, it says so before its window closes, and the buffer that was there takes it again
+      // (set -m: it is the terminal's foreground program, by which Rex knows it, not sh; 145 to 148: ctrl+z, with
+      // nothing to go back to, goes on)
+        const char *id = view_buffer_of(in_place_of);
+        id += strlen(id) - MIN(strlen(id), SHELL_PLACE_ID);
+        buffer_printf(&returning,
+                      "set -m; trap : INT\n%s\ns=$?; while [ $s -ge 145 ] && [ $s -le 148 ]; do fg >/dev/null; s=$?; "
+                      "done; printf "
+                      "'\\033]7701;Q=%s;%%d\\007' $s; sleep 1; exit $s",
+                      program, id);
+        buffer_append_byte(&returning, 0);
+        program = (char *)returning.p;
+    }
     shell_block(&b, cwd, program);
+    buffer_free(&returning);
     buffer_append_byte(&b, '}');
     view_change_begin();
     before_tab && *before_tab ? shell_new_tab((char *)b.p, before_tab) : session_call(method, (char *)b.p);
@@ -456,6 +472,55 @@ static void shell_send_new(const char *method, const char *extra, const char *cw
     }
     view_change_end();
     buffer_free(&b);
+}
+
+static void shell_on_place_back(const Pane *p, const u8 *mark, u64 size)
+{
+    u64 end = SHELL_PLACE_ID + 1;
+    s32 code = 0;
+    for (; end < size && isdigit(mark[end]); end++)
+    {
+        code = MIN(code * 10 + (mark[end] - '0'), 255);
+    }
+    if (end < size && mark[SHELL_PLACE_ID] == ';' && mark[end] == 0x07 && !p->kept && !pane_is_second(p))
+    {
+        app.ended_gen = p->gen;
+        app.ended_code = code;
+        snprintf(app.ended_for, sizeof app.ended_for, "%.*s", SHELL_PLACE_ID, (const char *)mark);
+    }
+}
+
+static void shell_give_place_back(void)
+{
+    const Pane *ended = pane_focused();
+    if (!app.ended_gen)
+    {
+        return;
+    }
+    bool here = ended && ended->gen == app.ended_gen;
+    app.ended_gen = 0;
+    for (s32 i = 0; i < app.pane_count && here; i++) // (out of sight: its window just closes)
+    {
+        Pane *back = app.panes[i];
+        u64 length = strlen(back->buffer_id);
+        if (length < SHELL_PLACE_ID || strcmp(back->buffer_id + length - SHELL_PLACE_ID, app.ended_for) != 0)
+        {
+            continue;
+        }
+        // (NORMAL mode where it was, if it was left in it)
+        s32 mode = back->normal_kept ? MODE_NORMAL : MODE_TERMINAL;
+        if (mode != app.mode)
+        {
+            mode_set(mode);
+        }
+        view_show(back->buffer_id);
+        if (app.ended_code && app.ended_code != 128 + SIGINT)
+        { // (what it printed about it goes with its window; <C-c> is no news)
+            notify(true, app.ended_code == 127 ? "no such program (exit code %d)" : "it ended with exit code %d",
+                   app.ended_code);
+        }
+        return;
+    }
 }
 
 typedef struct

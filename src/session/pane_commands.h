@@ -35,8 +35,9 @@ static s32 command_floatclose(Args *a);
 static s32 command_floatminimize(Args *a);
 // the tab's floats, to bring one back (enter) or minimize it (ctrl-x)
 static s32 command_floats(Args *a);
-// every pane of every session, to go to one
+// the session's buffers, to show one here; every session's, to go to one
 static s32 command_buffers(Args *a);
+static s32 command_allbuffers(Args *a);
 static s32 command_buffer(Args *a);
 // name the focused pane
 static s32 command_bufferrename(Args *a);
