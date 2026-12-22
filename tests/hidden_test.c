@@ -118,6 +118,25 @@ int main(void)
     expect_text("a second window's buffer", view_buffer_of("v"), "b");
     expect_text("any other block's", view_buffer_of("w"), "w");
     expect_text("one second window", app.second_view_count == 1 ? "one" : "not one", "one");
+
+    // a tab with a second window on a buffer shows what the buffer's program does, as the tab of its own block
+    app.view = parse("{\"windows\":[{\"window_id\":\"one\",\"layers\":[{\"blocks\":[{\"block_id\":\"b\"}]}]},"
+                     "{\"window_id\":\"two\",\"layers\":[{\"blocks\":[{\"block_id\":\"v\"}]}]},"
+                     "{\"window_id\":\"three\",\"layers\":[{\"blocks\":[{\"block_id\":\"c\"}]}]}]}");
+    Activity *activity = activity_find("b", true);
+    activity->state = ACT_BLOCKED, activity->progress_state = PROGRESS_INDETERMINATE;
+    const char *tabs[] = {"one", "two", "three"};
+    for (s32 i = 0; i < (s32)array_count(tabs); i++)
+    {
+        bool marked = activity_tab_state(tabs[i]) == ACT_BLOCKED, filled = activity_tab_progress_of(tabs[i]) != NULL;
+        expect_text(tabs[i],
+                    marked && filled   ? "both"
+                    : marked || filled ? "one of them"
+                                       : "none",
+                    i < 2 ? "both" : "none");
+    }
+    json_free(app.view);
+    app.view = NULL;
     app.second_view_count = 0;
 
     hidden_free();

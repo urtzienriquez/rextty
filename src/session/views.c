@@ -38,6 +38,23 @@ static const char *view_buffer_of(const char *block_id)
     return view ? view->buffer_id : block_id;
 }
 
+static bool view_tab_shows(const Json *tab, const char *buffer_id)
+{
+    if (view_tab_has_block(tab, buffer_id))
+    {
+        return true;
+    }
+    for (s32 i = 0; i < app.second_view_count; i++)
+    {
+        const SecondView *view = &app.second_views[i];
+        if (!strcmp(view->buffer_id, buffer_id) && view_tab_has_block(tab, view->block_id))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 // a second view of a buffer that stays (NULL: none)
 static SecondView *view_second_of(const char *buffer_id)
 {

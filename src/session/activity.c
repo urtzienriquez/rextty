@@ -408,10 +408,11 @@ static void activity_command_finished(const Pane *p, f64 took_ms, bool has_exit_
 
 static const Activity *activity_tab_progress_of(const char *window_id)
 {
+    const Json *tab = view_tab_json(window_id);
     for (s32 i = 0; i < app.activity_count; i++)
     {
         const Activity *a = &app.activities[i];
-        if (a->progress_state != PROGRESS_NONE && !strcmp(activity_window_in(app.view, a->block_id, NULL), window_id))
+        if (a->progress_state != PROGRESS_NONE && view_tab_shows(tab, a->block_id))
         {
             return a; // (the first: a tab has one program that reports, as a rule)
         }
@@ -887,7 +888,7 @@ static s32 activity_tab_state(const char *window_id)
         const Json *blocks = json_get(l, "blocks");
         for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
         {
-            const Activity *a = activity_get(json_get_str(b, "block_id", ""));
+            const Activity *a = activity_get(view_buffer_of(json_get_str(b, "block_id", "")));
             s32 shown = a ? activity_shown_state(a) : ACT_IDLE;
             state = activity_urgency(shown) > activity_urgency(state) ? shown : state;
         }
