@@ -32,6 +32,11 @@ static bool normal_walk_can_reach(Point program, Point target);
 static WalkResult normal_walk_go(Point target, bool careful);
 // a key count times, which moves the cursor and changes no text
 static WalkResult normal_walk_press(Key key, s32 count, bool careful);
+// the program's cursor goes to the start or the end of its line, waited for; or only the keys (how many)
+static WalkResult normal_walk_line(Point program, bool to_end);
+static s32 normal_walk_line_key(Point program, bool to_end);
+// the pane's program is a shell (whose prompt has no marks, as it has a text box)
+static bool normal_walk_is_shell(void);
 // left, right or backspace count times, not waited for
 static void normal_walk_send_keys(s32 key, s32 count);
 // count keys that change the text were sent: done when the cursor is at expected, or rests

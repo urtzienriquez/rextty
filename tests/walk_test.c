@@ -58,6 +58,10 @@ s32 main(void)
     expect("reach in the border", normal_walk_can_reach((Point){11, 2}, (Point){6, 1}), true);
     expect("reach outside the border", normal_walk_can_reach((Point){11, 2}, (Point){3, 0}), false);
 
+    screen(&pane, "  said\r\n  ┃\r\n  ┃  one\r\n  ┃\r\n  ┃  two");
+    expect("a box's padding", normal_walk_can_reach((Point){7, 4}, (Point){5, 1}), false);
+    expect("an empty line in a box", normal_walk_can_reach((Point){7, 4}, (Point){5, 3}), true);
+
     // a suggestion after what is typed isn't taken
     screen(&pane, "> ab\x1b[2mcd\x1b[0m \x1b[90mef\x1b[0m");
     expect("typed", normal_walk_is_suggestion((Point){3, 0}), false);
@@ -77,6 +81,31 @@ s32 main(void)
     expect("characters", normal_box_read((Point){2, 0}, (Point){5, 2}, false, text, sizeof text), 66);
     expect("lines", strcmp(text, "one two three four five six seven eight nine ten eleven twelve\nend"), 0);
     expect("indent", normal_box_indent("  ┃  one\n  ┃    two", strlen("  ┃  one\n  ┃    two")), 5);
+
+    // without a border: what is above a prompt's row isn't in its text, and what goes on under it is
+    screen(&pane, "output here\r\nmore\r\n% ls one");
+    expect("a prompt's row", normal_walk_can_reach((Point){8, 2}, (Point){3, 2}), true);
+    expect("output above a prompt", normal_walk_can_reach((Point){8, 2}, (Point){1, 1}), false);
+    screen(&pane, "old\r\n>>> for i in x:\r\n...     go");
+    expect("Python's first line", normal_walk_can_reach((Point){10, 2}, (Point){6, 1}), true);
+    expect("above Python's", normal_walk_can_reach((Point){10, 2}, (Point){1, 0}), false);
+    screen(&pane, "said\r\n› one\r\n\r\n  two");
+    expect("over an empty line", normal_walk_can_reach((Point){5, 3}, (Point){3, 1}), true);
+    expect("above it all", normal_walk_can_reach((Point){5, 3}, (Point){1, 0}), false);
+    screen(&pane, "old\r\n% one two three four five six seven eight nine ten eleven twelve thirteen");
+    expect("a wrapped line", normal_walk_can_reach((Point){6, 2}, (Point){4, 1}), true);
+    expect("above a wrapped line", normal_walk_can_reach((Point){6, 2}, (Point){1, 0}), false);
+
+    // where typing began, told from the row before and after it
+    static u32 before[WALK_ROW], now[WALK_ROW];
+    screen(&pane, "> one two\r\n> new one two\r\n> one two!\r\n> other two");
+    normal_walk_copy_row(0, before);
+    normal_walk_copy_row(1, now);
+    expect("typed at the start", normal_box_typed_from(before, 5, now, 6), 2);
+    normal_walk_copy_row(2, now);
+    expect("typed at the end", normal_box_typed_from(before, 5, now, 10), 9);
+    normal_walk_copy_row(3, now);
+    expect("another text", normal_box_typed_from(before, 5, now, 7), -1);
 
     // who has a text box: pastes asked for, the cursor shown, no shell's prompt
     screen(&pane, "");

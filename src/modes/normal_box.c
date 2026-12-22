@@ -76,7 +76,8 @@ static struct
 {
     bool on, before_known;
     u64 pane_gen;
-    s32 x; // it starts in this column, after the row's cells before it
+    s32 x;      // it starts in this column, after the row's cells before it (-1: normal_box_typed_from says)
+    s32 near_x; // (a column in the text of the row)
     u32 row[WALK_ROW];
     char before[BOX_MAX_TEXT]; // the text deleted for it
 } normal_box_typing;
@@ -486,7 +487,7 @@ static void normal_box_type_from(Point program, const char *before, bool before_
     normal_box_typing.on = true;
     normal_box_typing.before_known = before_known;
     normal_box_typing.pane_gen = normal_pane->gen;
-    normal_box_typing.x = program.x;
+    normal_box_typing.x = normal_box_typing.near_x = program.x;
     normal_walk_copy_row(program.y, normal_box_typing.row);
     copy_text(normal_box_typing.before, sizeof normal_box_typing.before, before);
 }
@@ -555,42 +556,29 @@ static WalkResult normal_box_finish(Point program)
     return normal_box_done();
 }
 
-// i a I A: the cursor is on its line, or there; I and A go to that line's start or end, by the keys text boxes have
-// for them
+// i a I A: the cursor is on its line, or there. I and A go to that line's start or end. Nothing is waited for: what is
+// typed next goes to the program after these keys.
 static WalkResult normal_box_insert_here(Point program)
 {
-    bool typed = false;
-    if (normal_box.cmd == A_INSERT_START)
-    {
-        pane_input_send_key(normal_pane, (Key){.cp = 'a', .mods = MOD_CTRL}, 1);
-        typed = true;
-    }
-    else if (normal_box.cmd == A_APPEND_END && normal_box_has_text_after(program))
-    { // (not at the end already: there opencode's ctrl+e goes to the next line)
-        pane_input_send_key(normal_pane, (Key){.cp = 'e', .mods = MOD_CTRL}, 1);
-        typed = true;
-    }
-    normal_box_typing.on = false;
-    normal_box.to_type = true;
-    if (typed)
-    {
-        normal_box.step = BOX_PLACE; // (where typing starts, for . and u)
-        return normal_walk_changed(WALK_NOWHERE, 1);
-    }
+    bool moves = (normal_box.cmd == A_INSERT_START && normal_box_has_text_before(program)) ||
+                 (normal_box.cmd == A_APPEND_END && normal_box_has_text_after(program));
+    // (not when it is there already: opencode's ctrl+a and ctrl+e then go to another line)
     normal_box_type_from(program, "", true);
+    if (moves && normal_walk_line_key(program, normal_box.cmd == A_APPEND_END))
+    {
+        normal_box_typing.x = -1; // (where that is, the text after the cursor says later)
+    }
     return normal_box_done();
 }
 
 // the step before is done, with this result: the next one
 static WalkResult normal_box_next(WalkResult result)
 {
-    static const Key line_start = {.cp = 'a', .mods = MOD_CTRL}, line_end = {.cp = 'e', .mods = MOD_CTRL},
-                     left = {.cp = KEY_LEFT}, right = {.cp = KEY_RIGHT};
+    static const Key left = {.cp = KEY_LEFT}, right = {.cp = KEY_RIGHT};
     Point program = normal_program_cursor();
     Point *a = &normal_box_kept[KEPT_START], *b = &normal_box_kept[KEPT_END], *last = &normal_box_kept[KEPT_LAST];
     BoxStep step = normal_box.step;
-    if (result == WALK_FAILED && step != BOX_INSERT && step != BOX_CHANGED && step != BOX_RETURN &&
-        !(step == BOX_PLACE && normal_box.to_type))
+    if (result == WALK_FAILED && step != BOX_INSERT && step != BOX_CHANGED && step != BOX_RETURN)
     {
         return normal_box_give_up();
     }
@@ -610,7 +598,7 @@ static WalkResult normal_box_next(WalkResult result)
                 return normal_box_give_up();
             }
             normal_box.step = BOX_LINE_START;
-            return normal_box_has_text_before(program) ? normal_box_press(line_start, 1, BOX_LINE_START) : WALK_THERE;
+            return normal_box_has_text_before(program) ? normal_walk_line(program, false) : WALK_THERE;
         case BOX_LINE_START:
             if (normal_point_compare(program, *a) > 0)
             {
@@ -631,7 +619,7 @@ static WalkResult normal_box_next(WalkResult result)
             }
             *b = program;
             normal_box.step = BOX_LINE_END;
-            return normal_box_has_text_after(program) ? normal_box_press(line_end, 1, BOX_LINE_END) : WALK_THERE;
+            return normal_box_has_text_after(program) ? normal_walk_line(program, true) : WALK_THERE;
         case BOX_LINE_END:
             if (normal_point_compare(program, *b) < 0)
             {
@@ -719,11 +707,6 @@ static WalkResult normal_box_next(WalkResult result)
         case BOX_COUNTED:
             return normal_point_compare(program, *b) ? normal_box_give_up() : normal_box_change();
         case BOX_PLACE:
-            if (normal_box.to_type)
-            { // (I, A)
-                normal_box_type_from(program, "", true);
-                return normal_box_done();
-            }
             if (program.y != normal_box_kept[KEPT_END].y && !normal_box.lines && normal_box.cmd != A_INSERT_START &&
                 normal_box.cmd != A_APPEND_END)
             {
@@ -965,6 +948,25 @@ static void normal_box_put(s32 cmd, s32 count, Point at, Point after)
     normal_box_started(normal_box_go(place, true, BOX_PLACE));
 }
 
+// The arrows from the program's cursor to the place are known for sure, so what is typed next can follow them at once:
+// on its row, a character a cell, and to the left in the text (not in what a box draws before it: from there left
+// goes to the line above; a shell's cursor stops at the command's start).
+static bool normal_box_can_send_ahead(Point program, Point place)
+{
+    if (place.y != program.y || place.x == program.x)
+    {
+        return false;
+    }
+    for (s32 x = program.x; x < place.x; x++)
+    {
+        if (normal_walk_is_suggestion((Point){x, place.y}))
+        {
+            return false;
+        }
+    }
+    return place.x > program.x ? normal_walk_is_exact(program, place) : normal_box_is_plain(place, program);
+}
+
 // i a I A: TERMINAL mode with the program's cursor there; where that isn't in the text, where it was
 static void normal_box_insert(s32 cmd, Point at, Point after)
 {
@@ -1001,6 +1003,14 @@ static void normal_box_insert(s32 cmd, Point at, Point after)
         place = program; // (I and A from anywhere, as on a shell's command)
     }
     normal_box_kept[KEPT_START] = place;
+    if (normal_box_can_send_ahead(program, place))
+    {
+        s32 count = normal_walk_characters(place.y, MIN(place.x, program.x), MAX(place.x, program.x));
+        normal_walk_send_keys(place.x > program.x ? KEY_RIGHT : KEY_LEFT, count);
+        normal_box_type_from(place, "", true);
+        normal_box_started(normal_box_done());
+        return;
+    }
     normal_box_started(normal_box_go(place, false, BOX_INSERT));
 }
 
@@ -1109,6 +1119,51 @@ static bool normal_box_place_cursor(void)
     return true;
 }
 
+// the column after a row's text around column x, as normal_walk_text_end finds it on the screen
+static s32 normal_box_row_end(const u32 row[WALK_ROW], s32 x)
+{
+    s32 end = MIN(x, WALK_ROW);
+    while (end > 0 && normal_is_blank(row[end - 1]))
+    {
+        end--;
+    }
+    for (s32 i = end, blanks = 0; i < WALK_ROW && blanks < WALK_GAP; i++)
+    {
+        blanks = normal_is_blank(row[i]) ? blanks + 1 : 0;
+        end = blanks ? end : i + 1;
+    }
+    return end;
+}
+
+static bool normal_box_same_text(const u32 *a, const u32 *b, s32 count)
+{
+    for (s32 i = 0; i < count; i++)
+    {
+        if (a[i] != b[i] && !(normal_is_blank(a[i]) && normal_is_blank(b[i])))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The column where typing began in a row that was `before` (its text around column x), and is `now` with the cursor at
+// column cursor_x: what is after the cursor was there before, and so was what is before that column. -1: the row
+// changed in another way.
+static s32 normal_box_typed_from(const u32 before[WALK_ROW], s32 x, const u32 now[WALK_ROW], s32 cursor_x)
+{
+    if (cursor_x > WALK_ROW)
+    {
+        return -1;
+    }
+    s32 before_end = normal_box_row_end(before, x), now_end = MAX(normal_box_row_end(now, cursor_x), cursor_x);
+    s32 after = now_end - cursor_x, from = before_end - after;
+    return from >= 0 && from <= cursor_x && normal_box_same_text(before, now, from) &&
+                   normal_box_same_text(before + from, now + cursor_x, after)
+               ? from
+               : -1;
+}
+
 static void normal_box_entered(void)
 {
     Point program = normal_program_cursor();
@@ -1116,7 +1171,13 @@ static void normal_box_entered(void)
     {
         normal_box_typing.on = false;
         s32 x = normal_box_typing.x;
-        bool same_row = program.x >= x && x <= WALK_ROW && normal_load_row(program.y) &&
+        if (x < 0)
+        {
+            static u32 now[WALK_ROW];
+            normal_walk_copy_row(program.y, now);
+            x = normal_box_typed_from(normal_box_typing.row, normal_box_typing.near_x, now, program.x);
+        }
+        bool same_row = x >= 0 && program.x >= x && x <= WALK_ROW && normal_load_row(program.y) &&
                         !memcmp(normal_box_typing.row, normal_row_text.cp, sizeof(u32) * (u64)x);
         static char typed[BOX_MAX_TEXT];
         typed[0] = 0;

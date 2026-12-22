@@ -11,6 +11,7 @@
 #define WALK_CAREFUL_MS 50.0 // (the same, where text is deleted by what is found)
 #define WALK_KEY_MS 3.0      // (longer for each key sent: a program can draw after each)
 #define WALK_LONGEST_MS 1000.0
+#define WALK_ANSWERS 4.0 // (once it moved: no move in this many times what that took is no move)
 #define WALK_MAX_ARROWS 2000
 #define WALK_GAP 3    // (this many blanks end a line's text: what is after them is a border or a sidebar)
 #define WALK_RULE 20  // (this many line-drawing characters in a row of the screen: the edge of a box)
@@ -33,6 +34,7 @@ static struct
     s32 sent;      // the keys sent last
     Point from, expected, seen;
     f64 sent_at, seen_at, until;
+    f64 answer_ms; // how long the program took to move the cursor, on this way (0: it hasn't yet)
 } normal_walk;
 
 static bool normal_walk_is_on(void)
@@ -50,22 +52,13 @@ static bool normal_walk_is_line_drawing(u32 c)
     return c >= 0x2500 && c <= 0x259f; // (box drawing and blocks)
 }
 
-// programs whose keys aren't a text box's, though they take pastes: editors, and what shows another terminal's
-// programs, when they have the whole screen
-static bool normal_walk_is_editor(Pane *pane)
+// the pane's program is one of these
+static bool normal_walk_program_is(const Pane *pane, const char *const *names, u64 count)
 {
-    static const char *const names[] = {"nvim",  "vim", "vi",   "view", "vimdiff", "emacs", "emacsclient", "hx",
-                                        "helix", "kak", "nano", "tmux", "screen",  "ssh",   "mosh-client", "zellij"};
-    if (!pane_mode_on(pane->term, GHOSTTY_MODE_ALT_SCREEN) &&
-        !pane_mode_on(pane->term, GHOSTTY_MODE_ALT_SCREEN_SAVE_CURSOR_CLEAR_ENTER) &&
-        !pane_mode_on(pane->term, GHOSTTY_MODE_ALT_SCREEN_LEGACY))
-    {
-        return false;
-    }
     const char *title = title_get(pane->block_id);
     const char *slash = title ? strrchr(title, '/') : NULL;
     const char *name = slash ? slash + 1 : title;
-    for (u64 i = 0; name && i < array_count(names); i++)
+    for (u64 i = 0; name && i < count; i++)
     {
         if (!strcmp(name, names[i]))
         {
@@ -73,6 +66,26 @@ static bool normal_walk_is_editor(Pane *pane)
         }
     }
     return false;
+}
+
+// programs whose keys aren't a text box's, though they take pastes: editors, and what shows another terminal's
+// programs, when they have the whole screen
+static bool normal_walk_is_editor(const Pane *pane)
+{
+    static const char *const names[] = {"nvim",  "vim", "vi",   "view", "vimdiff", "emacs", "emacsclient", "hx",
+                                        "helix", "kak", "nano", "tmux", "screen",  "ssh",   "mosh-client", "zellij"};
+    return (pane_mode_on(pane->term, GHOSTTY_MODE_ALT_SCREEN) ||
+            pane_mode_on(pane->term, GHOSTTY_MODE_ALT_SCREEN_SAVE_CURSOR_CLEAR_ENTER) ||
+            pane_mode_on(pane->term, GHOSTTY_MODE_ALT_SCREEN_LEGACY)) &&
+           normal_walk_program_is(pane, names, array_count(names));
+}
+
+// A shell whose prompt has no marks (one that was open when rextty started, until its next prompt): its command is a
+// text box like others, but in vi's insert mode ctrl+a and ctrl+e are typed into it.
+static bool normal_walk_is_shell(void)
+{
+    static const char *const names[] = {"zsh", "bash", "fish", "sh", "dash", "ksh", "mksh"};
+    return normal_walk_program_is(normal_pane, names, array_count(names));
 }
 
 // The program takes text at its cursor: it asked for bracketed pastes and shows its cursor (a menu or a pager does
@@ -147,10 +160,68 @@ static s32 normal_walk_distance(Point a, Point b)
     return count + normal_walk_characters(b.y, normal_walk_text_start(b.y), b.x);
 }
 
+// row y goes on from the one above, in a program that draws no border: that one wrapped, or y is empty, or indented
+// under a prompt (Claude Code, Codex), or begins with Python's second prompt. A row with something else in its first
+// column is a prompt's, or output.
+static bool normal_walk_row_continues(s32 y)
+{
+    if (!normal_load_row(y - 1) || normal_row_text.wrap)
+    {
+        return y > 0;
+    }
+    static const char python[] = "... ";
+    bool is_python = true;
+    for (s32 x = 0; x < 3; x++)
+    {
+        is_python = is_python && normal_codepoint_at((Point){x, y}) == (u32)python[x];
+    }
+    return normal_is_blank(normal_codepoint_at((Point){0, y})) ||
+           (is_python && normal_is_blank(normal_codepoint_at((Point){3, y})));
+}
+
+// row y is empty but for its box's border, and so is every row above it in the box: the box's padding, over its text
+static bool normal_walk_is_padding(s32 y)
+{
+    s32 border_x = normal_first_char(y);
+    u32 border = normal_codepoint_at((Point){border_x, y});
+    for (; normal_walk_is_line_drawing(border) && normal_codepoint_at((Point){border_x, y}) == border; y--)
+    {
+        if (!normal_is_blank(normal_codepoint_at((Point){normal_walk_text_start(y), y})))
+        {
+            return false;
+        }
+    }
+    return normal_walk_is_line_drawing(border);
+}
+
+// The rows the text can be on that the program's cursor is in, seen from its row y. What is above a prompt's row isn't
+// in it, and nothing needs to be tried to know.
+static void normal_walk_text_rows(s32 y, s32 *first, s32 *last)
+{
+    s32 top = MAX(normal_rows - (s32)view_len, 0);
+    *first = *last = y;
+    while (*first > top && normal_walk_row_continues(*first))
+    {
+        (*first)--;
+    }
+    for (s32 row = y + 1; row < normal_rows && normal_walk_row_continues(row); row++)
+    {
+        if (!normal_empty_row(row))
+        {
+            *last = row; // (the empty rows after the text aren't its)
+        }
+    }
+}
+
 // The target can be in the text the program's cursor is in: on the screen, no edge of a box between them (its rows
 // begin with the same border, if any), and, to go left, something typed there (in an empty box, left can be a command).
 static bool normal_walk_can_reach(Point program, Point target)
 {
+    if (target.y < program.y && normal_walk_is_padding(target.y))
+    {
+        return false;
+    }
+    s32 first = 0, last = 0;
     if (target.y < normal_rows - (s32)view_len)
     {
         return false;
@@ -158,6 +229,14 @@ static bool normal_walk_can_reach(Point program, Point target)
     s32 border_x = normal_first_char(program.y);
     u32 border = normal_codepoint_at((Point){border_x, program.y});
     bool letters = false;
+    if (!normal_walk_is_line_drawing(border))
+    {
+        normal_walk_text_rows(program.y, &first, &last);
+        if (target.y < first || target.y > last)
+        {
+            return false;
+        }
+    }
     for (s32 y = MIN(program.y, target.y); y <= MAX(program.y, target.y); y++)
     {
         if (normal_walk_is_line_drawing(border) && normal_codepoint_at((Point){border_x, y}) != border)
@@ -199,7 +278,10 @@ static f64 normal_walk_rests_at(void)
 {
     if (!normal_point_compare(normal_walk.seen, normal_walk.from))
     {
-        return normal_walk.sent_at + WALK_ANSWER_MS + normal_walk.sent * WALK_KEY_MS;
+        f64 longest = WALK_ANSWER_MS + normal_walk.sent * WALK_KEY_MS;
+        bool known = !normal_walk.careful && normal_walk.answer_ms > 0; // (nothing is deleted by it)
+        return normal_walk.sent_at +
+               (known ? MIN(MAX(normal_walk.answer_ms * WALK_ANSWERS, WALK_REST_MS), longest) : longest);
     }
     return normal_walk.seen_at + (normal_walk.careful ? WALK_CAREFUL_MS : WALK_REST_MS);
 }
@@ -277,6 +359,38 @@ static void normal_walk_send_keys(s32 key, s32 count)
     scratch_end(scratch);
 }
 
+// The program's cursor to the start or the end of its line, by the keys text boxes have for them, or in a shell without
+// marks by arrows (at the start more of them do nothing; at the end a suggestion would be taken, so they are counted).
+// How many keys were sent: none if it is there.
+static s32 normal_walk_line_key(Point program, bool to_end)
+{
+    if (!normal_walk_is_shell())
+    {
+        pane_input_send_key(normal_pane, (Key){.cp = to_end ? 'e' : 'a', .mods = MOD_CTRL}, 1);
+        return 1;
+    }
+    s32 first = 0, last = 0, count = 0;
+    normal_walk_text_rows(program.y, &first, &last);
+    for (s32 y = to_end ? program.y : first; y <= (to_end ? last : program.y); y++)
+    {
+        s32 from = to_end && y == program.y ? program.x : 0;
+        s32 to = to_end ? normal_row_end(y) + 1 : y == program.y ? program.x : normal_width;
+        for (s32 x = from; x < to && to_end; x++)
+        {
+            if (normal_walk_is_suggestion((Point){x, y}))
+            {
+                to = x, last = y;
+            }
+        }
+        count += normal_walk_characters(y, from, to);
+    }
+    if (count)
+    {
+        normal_walk_send_keys(to_end ? KEY_RIGHT : KEY_LEFT, count);
+    }
+    return count;
+}
+
 // count keys were sent: what they do is waited for
 static WalkResult normal_walk_sent(Point expected, s32 count)
 {
@@ -328,6 +442,7 @@ static WalkResult normal_walk_go(Point target, bool careful)
     normal_walk.target = target;
     normal_walk.limit = WALK_MAX_ARROWS;
     normal_walk.direction = 0;
+    normal_walk.answer_ms = 0;
     normal_walk.row_y = target.y;
     normal_walk_copy_row(target.y, normal_walk.row);
     return normal_walk_send(normal_program_cursor());
@@ -348,6 +463,16 @@ static WalkResult normal_walk_press(Key key, s32 count, bool careful)
         normal_walk_send_keys((s32)key.cp, count);
     }
     return normal_walk_sent(WALK_NOWHERE, count);
+}
+
+static WalkResult normal_walk_line(Point program, bool to_end)
+{
+    normal_walk.to_place = false, normal_walk.tracked = true;
+    normal_walk.row_y = program.y;
+    normal_walk_copy_row(program.y, normal_walk.row);
+    s32 count = normal_walk_line_key(program, to_end);
+    normal_walk.careful = count > 1;
+    return count ? normal_walk_sent(WALK_NOWHERE, count) : WALK_THERE;
 }
 
 static WalkResult normal_walk_changed(Point expected, s32 count)
@@ -373,6 +498,7 @@ static WalkResult normal_walk_look(void)
     if (normal_point_compare(program, normal_walk.seen))
     {
         normal_walk.seen = program, normal_walk.seen_at = now;
+        normal_walk.answer_ms = MAX(normal_walk.answer_ms, now - normal_walk.sent_at);
     }
     bool arrived = (!normal_walk.careful || normal_walk.exact) && !normal_point_compare(program, normal_walk.expected);
     if (!arrived && now < normal_walk_rests_at())
