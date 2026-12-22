@@ -145,6 +145,9 @@ A tab shows the most urgent of its buffers' (`2 docs ?`), in place of ●. A
 window out of the focus that waits, is done or failed has its outline (a
 float: its frame) in that colour, beside the window you're on.
 
+A hidden buffer (|hidden-buffers|) has no tab: when its agent needs you, the
+mark alone is a badge after this session's name (`default  ?`).
+
 Another session shows only when an agent there needs you (waits, is done
 or failed): a badge tinted with that colour after the session's name, with
 how many when more than one: `default  work ?  api ✓2`; a click goes there.

@@ -280,8 +280,8 @@ windows, and a floating window zooms in front of everything.
 
 Windows and buffers are Neovim's. A buffer is a running shell or program; a window is a place that
 shows one. `ctrl+w v` and `ctrl+w s` split the window on the same buffer, and no new shell starts.
-Closing a window keeps its buffer running, hidden if no other window shows it; the bar says how many
-are (with the mark of an agent there that needs you). `rextty.opt.hidden = false` ends it instead.
+Closing a window keeps its buffer running, hidden if no other window shows it (`:ls` lists it;
+the bar shows the mark of an agent there that needs you). `rextty.opt.hidden = false` ends it instead.
 
 | | |
 |---|---|

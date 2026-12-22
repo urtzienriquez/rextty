@@ -156,9 +156,9 @@ that no window shows is hidden: its program keeps running. <C-w>q, <C-w>o,
 In `:ls`, <CR> shows the buffer here, <C-v> and <C-s> in a split, <C-t> in a new
 tab, <C-g> goes to its window, and <C-x> ends it.
 
-The bar says how many are hidden, with the mark of a program there that needs
-you (|activity-marks|; ]a goes to it). They stay when you detach, and
-|:sessionsave| keeps them; a saved session has one window for each buffer.
+When an agent in one needs you, its mark shows on the bar after the session's
+name (|activity-marks|; ]a or a click goes to it). They stay when you detach,
+and |:sessionsave| keeps them; a saved session has one window for each buffer.
 
 The session's last window can't be left empty: closing it ends its buffer, and
 the buffer hidden last takes its place. The help's and the tutor's windows

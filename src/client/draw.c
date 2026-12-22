@@ -297,6 +297,28 @@ static void draw_activity_recolor(s32 x, s32 row, s32 width, s32 state)
     }
 }
 
+// the mark of the hidden buffer whose agent needs you most, a badge by the session's name (a click goes there): no tab
+// shows it. One at work asks nothing of you, and neither do other hidden buffers (:ls lists them). Returns its columns.
+static s32 draw_activity_hidden(s32 x, s32 row, u32 bg)
+{
+    const char *block_id = NULL;
+    s32 state = hidden_state(&block_id);
+    if (state == ACT_IDLE || state == ACT_WORKING)
+    {
+        return 0;
+    }
+    char text[16];
+    snprintf(text, sizeof text, " %s ", activity_state_mark(state));
+    u32 color = draw_activity_color(state), badge = color_mix(bg, color, 0.22);
+    BarSession *drawn = &app.bar_sessions[app.bar_session_count++];
+    drawn->x = x;
+    drawn->w = screen_text(&app.scr, x, row, app.scr.cols - x, text, draw_readable(color, badge), badge,
+                           draw_activity_looks[state].bold ? GHOSTTY_STYLE_FLAG_BOLD : 0);
+    copy_text(drawn->session_id, sizeof drawn->session_id, app.session_id);
+    copy_text(drawn->block_id, sizeof drawn->block_id, block_id);
+    return drawn->w + screen_text(&app.scr, x + drawn->w, row, app.scr.cols - x - drawn->w, " ", color, bg, 0);
+}
+
 // The other sessions with agents that need you, after the session's name, waiting ones first: each a badge tinted
 // with its state's colour, its name and mark (" work ? ", with how many when more than one: " api ✓2 "), where a click
 // goes; the columns they took. When the names don't fit in max, only the marks; past max even so, "+N" for the rest.
@@ -304,7 +326,7 @@ static void draw_activity_recolor(s32 x, s32 row, s32 width, s32 state)
 static s32 draw_activity_sessions(s32 x, s32 row, s32 max, u32 fg, u32 bg)
 {
     ActivitySession sessions[array_count(app.bar_sessions)];
-    s32 count = activity_sessions(sessions, (s32)array_count(sessions));
+    s32 count = activity_sessions(sessions, (s32)array_count(sessions) - app.bar_session_count);
     char badges[array_count(app.bar_sessions)][2][128]; // (with the name, and without)
     s32 named_columns = 0;
     for (s32 i = 0; i < count; i++)
@@ -411,29 +433,9 @@ static void draw_bar(void)
     x += screen_text(s, x, row, s->cols - x, session, session_fg, bg, GHOSTTY_STYLE_FLAG_BOLD);
     app.bar_session_count = 0;
     if (o->activity_marks)
-    { // (a third of the bar at most, 8 columns at least: the tabs keep the rest)
+    { // (a hidden buffer of this session first; a third of the bar at most, 8 columns at least: the tabs keep the rest)
+        x += draw_activity_hidden(x, row, bg);
         x += draw_activity_sessions(x, row, MAX(s->cols / 3 - x, 8), other_tab_fg, bg);
-    }
-    if (app.hidden_count)
-    { // (easy to forget otherwise; with the mark of the program that needs you most, where a click goes)
-        const char *pane = NULL;
-        s32 state = o->activity_marks ? hidden_state(&pane) : ACT_IDLE;
-        char hidden[48];
-        snprintf(hidden, sizeof hidden, "%d hidden%s%s ", app.hidden_count, state != ACT_IDLE ? " " : "",
-                 state != ACT_IDLE ? draw_activity_mark(state) : "");
-        s32 used = screen_text(s, x, row, s->cols - x, hidden, color_mix(other_tab_fg, bg, 0.4), bg, 0);
-        if (state != ACT_IDLE)
-        {
-            draw_activity_recolor(x, row, used, state);
-        }
-        if (pane && app.bar_session_count < (s32)array_count(app.bar_sessions))
-        {
-            BarSession *drawn = &app.bar_sessions[app.bar_session_count++];
-            *drawn = (BarSession){.x = x, .w = used};
-            copy_text(drawn->session_id, sizeof drawn->session_id, app.session_id);
-            copy_text(drawn->block_id, sizeof drawn->block_id, pane);
-        }
-        x += used;
     }
     x += screen_text(s, x, row, s->cols - x, " ", session_fg, bg, 0);
 
