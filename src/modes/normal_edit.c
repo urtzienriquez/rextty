@@ -10,7 +10,7 @@
 
 #define EDIT_MAX_CHARS 4096
 #define EDIT_WAIT_MS 1000 // (the longest a change takes to show, a remote shell's included; then the keys go on)
-#define EDIT_MAX_HELD 64
+#define EDIT_MAX_HELD 512 // (a long change in a program's text box takes a while: what is typed meanwhile is kept)
 
 // a command line: its characters, each with its cell
 typedef struct
@@ -379,7 +379,7 @@ static void normal_edit_done_then_terminal(const EditLine *line)
     }
 }
 
-// rextty ends: the command line's history goes
+// the command line's history goes
 static void normal_edit_free(void)
 {
     if (normal_edit_history.arena)
@@ -488,6 +488,12 @@ static void normal_edit_drop_unchanged(const EditLine *line)
 // it
 static void normal_edit_entered(bool back_one)
 {
+    if (normal_walk_has_text_box())
+    {
+        normal_edit.typing = false;
+        normal_box_entered();
+        return;
+    }
     EditLine *line = &normal_edit_line;
     if (!normal_edit_find_live(line))
     {
@@ -616,6 +622,11 @@ static void normal_edit_undo(EditLine *line, s32 count, bool redo)
 // An operator other than y on cells a..b (in order, b included): characters, lines, or a block (on one row).
 static void normal_edit_range(s32 op, Point a, Point b, s32 mode)
 {
+    if (normal_walk_has_text_box())
+    {
+        normal_box_range(op, a, b, mode);
+        return;
+    }
     EditLine *line = &normal_edit_line;
     if (!normal_edit_find(a.y, line))
     {
@@ -687,6 +698,11 @@ static void normal_edit_selection(s32 op)
 // anywhere; i and a elsewhere: TERMINAL mode, as it was)
 static void normal_edit_command(s32 cmd, s32 count, u32 ch)
 {
+    if (normal_walk_has_text_box())
+    {
+        normal_box_command(cmd, count, ch);
+        return;
+    }
     s32 n = MAX(count, 1);
     EditLine *line = &normal_edit_line;
     bool found = normal_edit_find(normal_state.cur.y, line), here = found && line->live;
@@ -873,6 +889,11 @@ static bool normal_edit_on_output(void)
     {
         return true;
     }
+    if (normal_walk_is_on())
+    {
+        normal_edit.drawn = !normal_box_step();
+        return false; // (NORMAL mode's cursor stays while the program's goes to it)
+    }
     EditLine *line = &normal_edit_line;
     normal_edit.drawn = !normal_edit.expect_known ||
                         (normal_edit_find_live(line) && line->count == normal_edit_expected.count &&
@@ -888,6 +909,15 @@ static f64 normal_edit_tick(void)
     {
         return 0;
     }
+    if (normal_walk_is_on())
+    {
+        if (normal_begin() && normal_box_step())
+        {
+            return normal_walk_due();
+        }
+        normal_walk_stop(); // (its pane may have gone)
+        normal_edit.drawn = true;
+    }
     if (!normal_edit.drawn && time_now_ms() < normal_edit.waiting_until)
     {
         return normal_edit.waiting_until;
@@ -901,8 +931,11 @@ static f64 normal_edit_tick(void)
     else if (normal_state.on && normal_state.gen == normal_edit.waiting_gen && normal_begin())
     {
         normal_row_text.valid = false;
-        normal_cursor_to_program();
-        normal_edit_entered(false); // (on the last character, not after it)
+        if (!normal_box_place_cursor() && !normal_walk_has_text_box())
+        {
+            normal_cursor_to_program();
+            normal_edit_entered(false); // (on the last character, not after it)
+        }
         normal_moved();
         if (late && normal_edit.expect_known)
         {

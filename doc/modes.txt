@@ -38,7 +38,11 @@ i  a  I  A          From NORMAL mode: TERMINAL mode. On the command typed at
                     the shell's prompt, `i` and `a` put the shell's cursor
                     before or after NORMAL mode's, and `I` and `A` (from
                     anywhere) at the command's start or end
-                    (|prompt-editing|); elsewhere the program keeps its own.
+                    (|prompt-editing|). In a program's text box (Claude Code,
+                    opencode, Python's prompt) the program's cursor goes there
+                    too, by arrow keys, and `I` and `A` go to the start and
+                    end of the line; outside its text it stays where it was.
+                    Editors (Neovim, Emacs) keep their own cursor.
 
                                                            *<C-\><C-n>*
 <C-\><C-n>          From TERMINAL mode: NORMAL mode. It is Neovim's way out of

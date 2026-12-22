@@ -149,6 +149,7 @@ static void normal_free(void)
     normal_binds_free();
     buffer_free(&normal_state.register_text);
     normal_edit_free();
+    normal_box_free();
 }
 
 // ---------------------------------------------------------------------------

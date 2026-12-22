@@ -93,8 +93,8 @@ static void mode_trip_check(void)
     {
         return;
     }
-    if (app.pick.on || keymap_waiting() || normal_busy() || normal_selecting())
-    {
+    if (app.pick.on || keymap_waiting() || normal_busy() || normal_selecting() || normal_walk_is_on())
+    { // (or the program's cursor is on its way)
         return;
     }
     mode_set(MODE_TERMINAL);

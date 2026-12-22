@@ -193,6 +193,16 @@ i  a             TERMINAL mode, the shell's cursor before   `insert`  (|i|)
 I  A             TERMINAL mode at the command's start,      `insert-start`
                  end (from anywhere)                        `append-end`
 
+                                                                  *text-box*
+The same keys work on what you type in a program: Claude Code, opencode,
+Python's prompt, any that takes pastes and shows its cursor there (editors keep
+their own keys). Such a program doesn't mark its text, so rextty finds it with
+the program's cursor: it goes to both ends of what is to change, and only then
+are the characters between them deleted (backspaces) and the new ones typed. If
+it can't get to them, nothing changes. A long change can take a moment; keys
+typed meanwhile wait. `u` and `<C-r>` are rextty's here too: they undo the
+changes made from NORMAL mode, as long as their line is as they left it.
+
 Selecting, on the command:
 d  x             delete the selection                       *v_d* *v_x*
 c  s             change it                                  *v_c* *v_s*
