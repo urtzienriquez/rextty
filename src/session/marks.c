@@ -871,17 +871,35 @@ static bool mark_delete(u32 name, const char *block_id)
     return true;
 }
 
-// a line of :marks or :jumps: the pane (its id's end and name), the line and its text
-static void mark_describe_line(const MarkInfo *info, const char *head, char *out, u64 size)
+#define MARK_ROW_TITLES " line:col\tbuffer\ttext"
+
+// a row of :marks or :jumps: the mark (or how far the jump is), the place, the buffer (its number, as :ls's, and
+// program) and the line's text
+static void mark_add_row(const char *id, const char *head, const MarkInfo *info)
 {
     const char *title = title_get(info->block_id);
-    char line[16] = "-";
+    const Pane *pane = pane_by_id(info->block_id);
+    char line[16] = "-", place[32], buffer[240];
     if (info->line)
     {
         snprintf(line, sizeof line, "%d", info->line);
     }
-    snprintf(out, size, "%s %6s:%-4d %s %-20.20s  %s", head, line, info->x, target_short_id(info->block_id),
-             title ? title : "", info->text);
+    snprintf(place, sizeof place, "%5s:%d", line, info->x);
+    if (pane)
+    {
+        snprintf(buffer, sizeof buffer, "%d %.100s", pane->number, title ? title : "");
+    }
+    else
+    { // (another session's: numbers are of the one shown)
+        snprintf(buffer, sizeof buffer, "%s %.100s", target_short_id(info->block_id), title ? title : "");
+    }
+    Buffer row = {.arena = choice.arena};
+    picker_cell(&row, head);
+    picker_cell(&row, place);
+    picker_cell(&row, buffer);
+    picker_cell(&row, info->text);
+    buffer_append_byte(&row, 0);
+    choice_add(id, (char *)row.p);
 }
 
 static void mark_on_pick(s32 index)
@@ -910,11 +928,11 @@ static s32 command_marks(Args *a)
     choice_begin();
     for (s32 i = 0; i < count; i++)
     {
-        char id[2] = {items[i].name, 0}, head[4] = {' ', items[i].name, 0, 0}, line[400];
-        mark_describe_line(&items[i], head, line, sizeof line);
-        choice_add(id, line);
+        char id[2] = {items[i].name, 0};
+        mark_add_row(id, id, &items[i]);
     }
     scratch_end(scratch);
+    choice_align("mark\t" MARK_ROW_TITLES);
     return choice_open("go to mark ", mark_on_pick, NULL, "no marks");
 }
 
@@ -1001,13 +1019,13 @@ static s32 command_jumps(Args *a)
     choice_begin();
     for (s32 i = 0; i < count; i++)
     {
-        char id[16], head[16], line[400];
+        char id[16], head[16];
         snprintf(id, sizeof id, "%d", i);
         snprintf(head, sizeof head, "%c%3d", i == current ? '>' : ' ', i < current ? current - i : i - current);
-        mark_describe_line(&items[i], head, line, sizeof line);
-        choice_add(id, line);
+        mark_add_row(id, head, &items[i]);
     }
     scratch_end(scratch);
+    choice_align("jump\t" MARK_ROW_TITLES);
     return choice_open("go to jump ", jump_on_pick, NULL, "no jumps");
 }
 

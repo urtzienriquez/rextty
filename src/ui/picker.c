@@ -404,6 +404,64 @@ static void picker_tell_moved(void)
     }
 }
 
+#define PICKER_COLUMNS 8
+#define PICKER_CELL_WIDTH 40 // (at most, of a column that isn't the last)
+
+static void picker_cell(Buffer *row, const char *text)
+{
+    u64 start = row->len;
+    buffer_append_text(row, text);
+    for (u64 i = start; i < row->len; i++)
+    {
+        row->p[i] = row->p[i] == '\t' ? ' ' : row->p[i]; // (a tab ends the cell)
+    }
+    buffer_append_byte(row, '\t');
+}
+
+static char *picker_align(Arena *arena, const char **rows, s32 count, const char *titles)
+{
+    ArenaTemp scratch = scratch_begin(arena);
+    const char **cells = arena_push_array(scratch.arena, const char *, (count + 1) * PICKER_COLUMNS);
+    s32 widths[PICKER_COLUMNS] = {0}, last = 0;
+    for (s32 i = 0; i <= count; i++) // (the titles after the rows)
+    {
+        char *rest = arena_copy_text(scratch.arena, i < count ? rows[i] : titles);
+        for (s32 k = 0; k < PICKER_COLUMNS; k++)
+        {
+            const char *cell = strsep(&rest, "\t");
+            cells[i * PICKER_COLUMNS + k] = cell ? cell : "";
+            s32 width = MIN(screen_text_columns(cell ? cell : ""), PICKER_CELL_WIDTH);
+            if (i < count || widths[k]) // (a title alone makes no column)
+            {
+                widths[k] = MAX(widths[k], width);
+                last = widths[k] ? MAX(last, k) : last;
+            }
+        }
+    }
+    char *shown_titles = NULL;
+    for (s32 i = 0; i <= count; i++)
+    {
+        Buffer row = {.arena = arena};
+        for (s32 k = 0; k <= last; k++)
+        {
+            const char *cell = cells[i * PICKER_COLUMNS + k];
+            if (k == last)
+            {
+                buffer_append_text(&row, cell);
+            }
+            else if (widths[k])
+            {
+                draw_text_cell(&row, cell, widths[k]);
+                buffer_append_text(&row, "  ");
+            }
+        }
+        buffer_append_byte(&row, 0);
+        *(i < count ? &rows[i] : (const char **)&shown_titles) = (char *)row.p;
+    }
+    scratch_end(scratch);
+    return titles ? shown_titles : NULL;
+}
+
 static s32 picker_start(const char *const *items, const char *const *descs, s32 n, const PickerOptions *o,
                         PickDone done, const void *context, u64 context_size);
 
@@ -479,7 +537,8 @@ static s32 picker_start(const char *const *items, const char *const *descs, s32 
     }
     app.pick.header = o && o->header ? picker_one_line(o->header) : NULL;
     app.pick.rows = app.pick.input ? 0 : MIN(app.pick.item_count, MAX(app.opt.minibuffer_lines, 1));
-    app.pick.rows += app.pick.header ? 1 : 0;
+    app.pick.titles = o && o->titles ? picker_one_line(o->titles) : NULL;
+    app.pick.rows += (app.pick.header ? 1 : 0) + (app.pick.titles ? 1 : 0);
     buffer_clear(&app.pick.query);
     buffer_reserve(&app.pick.query, 0);
     if (o && o->initial)
@@ -967,7 +1026,8 @@ static void picker_draw(void)
     Screen *s = &app.scr;
     const Options *o = &app.opt;
     s32 h = picker_height(), y0 = s->rows - h;
-    s32 header = app.pick.header && h > 1 ? 1 : 0, list = h - 1 - header;
+    s32 titles = app.pick.titles && h > (app.pick.header ? 3 : 2) ? 1 : 0; // (a very low screen: the choices first)
+    s32 header = titles + (app.pick.header && h > 1 ? 1 : 0), list = h - 1 - header;
     if (app.pick.sel >= 0 && app.pick.sel < app.pick.top)
     {
         app.pick.top = app.pick.sel;
@@ -1021,9 +1081,13 @@ static void picker_draw(void)
     }
     app.cursor_x = MIN(cc, s->cols - 1), app.cursor_y = y0;
     app.cursor_block = false;
-    if (header)
+    if (titles)
     {
-        screen_text(s, 2, y0 + 1, s->cols - 3, app.pick.header, o->c_bar_fg, o->c_bar_bg, 0);
+        screen_text(s, 2, y0 + 1, s->cols - 3, app.pick.titles, o->c_match, o->c_bar_bg, 0);
+    }
+    if (header > titles)
+    {
+        screen_text(s, 2, y0 + 1 + titles, s->cols - 3, app.pick.header, o->c_bar_fg, o->c_bar_bg, 0);
     }
     // the choices, best first
     const char *q = app.pick.input ? (app.pick.cycling ? "" : picker_current_word()) : picker_query_text();

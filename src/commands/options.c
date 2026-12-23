@@ -570,7 +570,7 @@ static s32 command_set(Args *a)
         {
             char value[300];
             options_value_text((s32)i, value, sizeof value);
-            draw_text_cell(&list, options[i].name, 22);
+            draw_text_cell(&list, options[i].name, 24);
             buffer_printf(&list, "  %s\n", value);
         }
         PickerOptions o = {.prompt = "option ", .hint = "enter: change it"};

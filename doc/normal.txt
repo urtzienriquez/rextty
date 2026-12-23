@@ -255,6 +255,7 @@ Marks rextty sets:                                            *special-marks*
   <  >           the start and the end of the last selection
 
 :marks           this buffer's marks and the global ones, to go to one  *:marks*
+                 (each with its buffer's number, as in |:ls|)
 :markdelete {marks}   delete marks: letters and ranges (`:markdelete a-d B`);
                  none: asks                                     *:markdelete*
 

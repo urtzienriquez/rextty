@@ -122,19 +122,20 @@ Each opens a list in the minibuffer (|minibuffer.txt|): type to filter,
                         restart, or why not (|program-resume|). <leader>fr.
 :themes                 The themes, each shown as you move to it; <Enter>        *:themes*
                         keeps it, <Esc> goes back (|themes.txt|).
-:ls                     The session's buffers, hidden ones too: number      *:ls* *:buffers*
-:buffers                (`:b 3`), marks, name and program, tab, state. Type
-                        `claude` or `blocked` to find one. <CR> shows it in
+:ls                     The session's buffers, hidden ones too, in columns:  *:ls* *:buffers*
+:buffers                number (`:b 3`), marks, program, the name you gave
+                        it, where it is (`tab 2`, or `hidden`), what its agent
+                        is doing, and the title its program set. A column that
+                        would be empty isn't there. Type `claude`, `hidden` or
+                        `blocked` to find one. <CR> shows it in
                         this window (at once, the one before: |alternate|;
                         the others by last use), <C-v> and <C-s> in a split,
                         <C-t> in a new tab after this one; <C-g> goes to its window, <C-x>
                         ends it. <leader>fb. The marks:
                           `%`  the focused one    `#`  the one before it
                           `a`  a window shows it  `h`  hidden
-                          `R`  its program runs   `F`  it finished
-                          `>`  its shell is at its prompt
 :allbuffers             The buffers of every session, each with its      *:allbuffers*
-                        session, name, program, tab and state, to go to one:
+                        session and what |:ls| shows, to go to one:
                         type `work logs` or `claude`. The one used last is
                         chosen; <C-x> ends one. <leader>fB.
 :ports                  The ports the tab's programs listen on; <Enter>            *:ports*
@@ -172,7 +173,8 @@ See |layout.txt|. A tab is named as in Neovim: N (its number), `+N` and `-N`
 shown before.
 
 :tabs                   The tabs, to go to one: `%` the one shown, `#` the one     *:tabs*
-                        before it, which <CR> goes to (|alternate|).
+                        before it, which <CR> goes to (|alternate|). Each with
+                        the name you gave it and what its windows show.
 :tabnew [name]          Open a tab after this one, with a shell in the focused    *:tabnew*
                         buffer's directory. `:0tabnew` first, `:$tabnew` last,
                         `:Ntabnew` after tab N. <leader>tn.

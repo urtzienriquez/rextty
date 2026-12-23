@@ -35,7 +35,7 @@ static bool target_is_current(const char *target)
 static void target_tab_name(const Json *window, char *out, u64 size)
 {
     const char *label = json_get_str(window, "label", "");
-    if (*label && strncmp(label, "Window ", 7) != 0)
+    if (tab_has_name(label))
     {
         copy_text(out, size, label);
         return;
@@ -66,6 +66,7 @@ static void target_add_view(Arena *arena, PaneInfo **items, s32 *count, s32 *cap
                 copy_text(info->tab_id, sizeof info->tab_id, json_get_str(w, "window_id", ""));
                 target_tab_name(w, info->tab_name, sizeof info->tab_name);
                 info->tab_index = tab_index;
+                info->tab_named = tab_has_name(json_get_str(w, "label", ""));
                 info->tab_active = !strcmp(info->tab_id, view == app.view ? app.active_tab
                                                                           : json_get_str(view, "active_window_id", ""));
                 copy_text(info->label, sizeof info->label, json_get_str(b, "label", ""));
@@ -352,4 +353,20 @@ static s32 target_session(const char *target, char *session_id, u64 size)
     }
     scratch_end(scratch);
     return matches == 1 ? 0 : -1;
+}
+
+static void target_place(const PaneInfo *info, char *out, u64 size)
+{
+    if (info->hidden)
+    {
+        snprintf(out, size, "hidden");
+    }
+    else if (info->tab_named)
+    {
+        snprintf(out, size, "tab %d (%s)", info->tab_index, info->tab_name);
+    }
+    else
+    {
+        snprintf(out, size, "tab %d", info->tab_index);
+    }
 }

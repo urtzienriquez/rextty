@@ -141,6 +141,7 @@ static struct
     char **ids;
     char **lines;
     const char *header; // PickerOptions.header
+    const char *titles; // PickerOptions.titles
     s32 count, id_capacity, line_capacity;
     ChoiceDone done;
 } choice;
@@ -183,6 +184,20 @@ static void choice_put_first(const char *id)
     }
 }
 
+static void choice_align(const char *titles)
+{
+    const char **rows = arena_push_array(choice.arena, const char *, choice.count + 1);
+    memcpy(rows, choice.lines, (u64)choice.count * sizeof *rows);
+    s32 count = choice.count;
+    if (choice.header)
+    {
+        rows[count++] = choice.header;
+    }
+    choice.titles = picker_align(choice.arena, rows, count, titles);
+    memcpy(choice.lines, rows, (u64)choice.count * sizeof *rows);
+    choice.header = choice.header ? rows[count - 1] : NULL;
+}
+
 static void choice_on_pick(void *context, s32 index, const char *query, const char *key)
 {
     if (index >= 0 && index < choice.count)
@@ -206,7 +221,8 @@ static s32 choice_open(const char *prompt, ChoiceDone done, const char *refresh,
         return -1;
     }
     choice.done = done;
-    PickerOptions picker_options = {.prompt = prompt, .header = choice.header, .refresh = refresh};
+    PickerOptions picker_options = {
+        .prompt = prompt, .header = choice.header, .titles = choice.titles, .refresh = refresh};
     if (picker_open((const char **)choice.lines, choice.count, &picker_options, choice_on_pick, NULL, 0))
     {
         choice_free();
@@ -231,6 +247,37 @@ static void pane_move_to(const char *window_id)
         return;
     }
     pane_move_beside(app.focused, anchor);
+}
+
+// A tab's row in a list: its number, % (shown) or # (the one before it), the name you gave it, what is in its windows,
+// and its progress, muted and unread. (The bar calls a tab without a name by its focused window's: here all are named.)
+#define TAB_ROW_TITLES "  #\t\tname\twindows"
+static const char *tab_row(Arena *arena, s32 index)
+{
+    const Tab *tab = &app.tabs[index];
+    Buffer row = {.arena = arena}, windows = {.arena = arena};
+    char number[16], marks[64], progress[24];
+    snprintf(number, sizeof number, "%3d", index + app.opt.tab_base_index);
+    picker_cell(&row, number);
+    picker_cell(&row, !strcmp(tab->id, app.active_tab) ? "%" : !strcmp(tab->id, app.previous_tab) ? "#" : "");
+    picker_cell(&row, tab_has_name(tab->label) ? tab->label : "");
+    for (const Json *l = json_first(view_tab_json(tab->id), "layers"); l; l = l->next)
+    {
+        for (const Json *b = json_first(l, "blocks"); b; b = b->next)
+        {
+            char name[160];
+            buffer_append_text(&windows, windows.len ? ", " : "");
+            buffer_append_text(&windows, title_of_block(json_get_str(b, "block_id", ""), name, sizeof name));
+        }
+    }
+    buffer_append_byte(&windows, 0);
+    picker_cell(&row, (char *)windows.p);
+    activity_tab_progress(tab->id, progress, sizeof progress);
+    snprintf(marks, sizeof marks, "%s%s%s", progress, activity_tab_is_muted(tab->id) ? " " DRAW_ICON_MUTED : "",
+             activity_tab_is_unread(tab->id) ? " •" : "");
+    picker_cell(&row, marks[0] == ' ' ? marks + 1 : marks);
+    buffer_append_byte(&row, 0);
+    return (char *)row.p;
 }
 
 static void pane_on_pick_tab(s32 index)
@@ -333,9 +380,7 @@ static s32 command_windowtotab(Args *a)
         {
             continue;
         }
-        char name[160], line[200];
-        snprintf(line, sizeof line, "%d: %s", i + app.opt.tab_base_index, tab_name(&app.tabs[i], name, sizeof name));
-        choice_add(app.tabs[i].id, line);
+        choice_add(app.tabs[i].id, tab_row(choice.arena, i));
     }
     if (!choice.count)
     {
@@ -344,6 +389,7 @@ static s32 command_windowtotab(Args *a)
         return -1;
     }
     choice_put_first(app.previous_tab);
+    choice_align(TAB_ROW_TITLES);
     return choice_open("move the window to tab ", pane_on_pick_tab, NULL, NULL);
 }
 
@@ -402,33 +448,24 @@ static void tabs_on_pick(s32 index)
     tab_focus_id(choice.ids[index]);
 }
 
-// the session's tabs, to go to one, as Neovim's :tabs lists them; the one shown before is chosen.
-// A row: "2 %  name  🔕 •" (% the tab shown, # the one before it, then muted and unread)
+// the session's tabs, to go to one, as Neovim's :tabs lists them; the one shown before is chosen
 static s32 command_tabs(Args *a)
 {
     choice_begin();
     for (s32 i = 0; i < app.tab_count; i++)
     {
-        const Tab *tab = &app.tabs[i];
-        char name[160], line[300], progress[24];
-        activity_tab_progress(tab->id, progress, sizeof progress);
-        snprintf(line, sizeof line, "%d %c  %s%s%s%s%s", i + app.opt.tab_base_index,
-                 !strcmp(tab->id, app.active_tab)     ? '%'
-                 : !strcmp(tab->id, app.previous_tab) ? '#'
-                                                      : ' ',
-                 tab_name(tab, name, sizeof name), *progress ? "  " : "", progress,
-                 activity_tab_is_muted(tab->id) ? "  " DRAW_ICON_MUTED : "",
-                 activity_tab_is_unread(tab->id) ? "  •" : "");
-        if (!strcmp(tab->id, app.active_tab))
+        const char *row = tab_row(choice.arena, i);
+        if (!strcmp(app.tabs[i].id, app.active_tab))
         {
-            choice.header = arena_copy_text(choice.arena, line);
+            choice.header = row;
         }
         else
         {
-            choice_add(tab->id, line);
+            choice_add(app.tabs[i].id, row);
         }
     }
     choice_put_first(app.previous_tab);
+    choice_align(TAB_ROW_TITLES);
     return choice_open("go to tab ", tabs_on_pick, "tabs", NULL);
 }
 
@@ -932,20 +969,6 @@ static void panes_on_pick(void *context, s32 index, const char *query, const cha
     view_show_beside(info->block_id, down ? "vertical" : "horizontal", "after");
 }
 
-// A pane's marks, as Neovim's :ls marks its buffers: % focused, # focused before it, a in a tab, h hidden, R its
-// program running or F finished, > its shell at its prompt.
-static void panes_flags(const PaneInfo *info, const char *previous, char *out, u64 size)
-{
-    const Activity *activity = activity_get(info->block_id);
-    const Pane *pane = pane_by_id(info->block_id);
-    bool exited = (pane && pane->exited) || (activity && activity->exited);
-    snprintf(out, size, "%c%c%c%c",
-             !strcmp(info->block_id, app.focused_buffer) ? '%'
-             : !strcmp(info->block_id, previous)         ? '#'
-                                                         : ' ',
-             info->hidden ? 'h' : 'a', exited ? 'F' : 'R', pane && pane->at_prompt ? '>' : ' ');
-}
-
 // the one used last first (the focused one), then those not used since rextty attached, by number
 static s32 panes_compare(const void *x, const void *y)
 {
@@ -960,8 +983,8 @@ static s32 panes_compare(const void *x, const void *y)
 }
 
 // The session's buffers (all: every session's), to go to one, the one used last chosen (the focused one is above): type
-// its number, name, program, tab, session or state ("blocked"). A row: "  3 %aR>  name  program   2 tab   state", or of
-// every session's: "session   name  program   2 tab   state"
+// its number, program, name, tab, session or state ("blocked"). The marks are Neovim's :ls's: % the focused one, # the
+// one focused before it, a in a window, h hidden.
 static s32 buffers_open(bool all)
 {
     picker_close(); // (one open: its callback lets go of what it has)
@@ -976,54 +999,52 @@ static s32 buffers_open(bool all)
     }
     qsort(items, (u64)count, sizeof *items, panes_compare);
     const char **lines = arena_push_array(arena, const char *, count), *previous = target_previous_buffer();
-    s32 session_width = 0;
-    for (s32 i = 0; i < count && all; i++)
-    {
-        session_width = MAX(session_width, MIN(screen_text_columns(items[i].session_name), 24));
-    }
     for (s32 i = 0; i < count; i++)
     {
         const PaneInfo *info = &items[i];
-        // the pane's own name, else the title its program set (Claude Code's: its task); never Rex's made-up one
-        const char *own = title_own(info->block_id), *title = title_get(info->block_id);
-        const char *name = *info->name ? info->name : own;
+        const Pane *pane = pane_by_id(info->block_id);
         const Activity *activity = activity_get(info->block_id);
-        const char *program = activity && activity->program[0] ? activity->program : title ? title : "";
-        if (!strcmp(program, name))
-        {
-            program = ""; // (said once)
-        }
-        if (!*program && !*name)
+        const char *known = title_get(info->block_id), *title = title_own(info->block_id);
+        const char *program = activity && activity->program[0] ? activity->program : known ? known : "";
+        if (!*program && !*info->name && !*title)
         { // (a buffer of another session that nothing is known of yet)
-            name = info->label;
+            program = info->label;
         }
-        Buffer line = {.arena = arena};
+        Buffer row = {.arena = arena};
         if (all)
         {
-            draw_text_cell(&line, info->session_name, session_width);
+            picker_cell(&row, info->session_name);
         }
         else
         {
-            char flags[8];
-            panes_flags(info, previous, flags, sizeof flags);
-            buffer_printf(&line, "%3d %s", info->number, flags);
+            char number[16], marks[3] = {' ', info->hidden ? 'h' : 'a', 0};
+            snprintf(number, sizeof number, "%3d", info->number);
+            marks[0] = !strcmp(info->block_id, app.focused_buffer) ? '%'
+                       : !strcmp(info->block_id, previous)         ? '#'
+                                                                   : ' ';
+            picker_cell(&row, number);
+            picker_cell(&row, marks);
         }
-        char tab[200] = "hidden";
-        if (!info->hidden)
-        {
-            snprintf(tab, sizeof tab, "tab %d %.100s", info->tab_index, info->tab_name);
-        }
-        buffer_printf(&line, "  %.80s%s%.40s   %s   %s", name, *name && *program ? "  " : "", program, tab,
-                      activity_state_word(info->block_id));
-        buffer_append_byte(&line, 0);
-        lines[i] = (char *)line.p;
+        char place[200];
+        target_place(info, place, sizeof place);
+        bool ended = (pane && pane->exited) || (activity && activity->exited);
+        picker_cell(&row, program);
+        picker_cell(&row, info->name);
+        picker_cell(&row, place);
+        picker_cell(&row, ended ? "ended" : activity_state_word(info->block_id));
+        // (what its program calls itself: Claude Code's task, a shell's directory)
+        picker_cell(&row, strcmp(title, program) && strcmp(title, info->name) ? title : "");
+        buffer_append_byte(&row, 0);
+        lines[i] = (char *)row.p;
     }
+    const char *titles =
+        all ? "session\tprogram\tname\twhere\tstate\ttitle" : "  #\t\tprogram\tname\twhere\tstate\ttitle";
     PickerOptions picker_options = {
         .prompt = "buffer ",
         .hint = all ? "enter go to it · ctrl-x ends it"
-                    : "enter here · ctrl-v ctrl-s in a split · ctrl-t in a new tab · ctrl-g go to its window · "
-                      "ctrl-x ends it",
+                    : "enter here · ctrl-v ctrl-s split · ctrl-t new tab · ctrl-g its window · ctrl-x ends it",
         .keys = all ? "ctrl-x" : "ctrl-v,ctrl-s,ctrl-t,ctrl-g,ctrl-x",
+        .titles = picker_align(arena, lines, count, titles),
         .arena = arena};
     s32 first = !strcmp(items[0].block_id, app.focused_buffer) ? 1 : 0;
     picker_options.header = first ? lines[0] : NULL;
@@ -1147,15 +1168,21 @@ static s32 command_ports(Args *a)
                 continue; // (sorted by port: 127.0.0.1 and ::1 of one port are one row)
             }
             last_port = number;
-            char url[64], line[400];
+            char url[64], number_text[16];
             snprintf(url, sizeof url, "http://localhost:%d", number);
-            snprintf(line, sizeof line, "%-6d %-16.40s %-18.60s %.120s", number, json_get_str(port, "address", ""),
-                     ports_program(reply, json_get_num(port, "pid", -1)), name);
-            choice_add(url, line);
+            snprintf(number_text, sizeof number_text, "%d", number);
+            Buffer row = {.arena = choice.arena};
+            picker_cell(&row, number_text);
+            picker_cell(&row, json_get_str(port, "address", ""));
+            picker_cell(&row, ports_program(reply, json_get_num(port, "pid", -1)));
+            picker_cell(&row, name);
+            buffer_append_byte(&row, 0);
+            choice_add(url, (char *)row.p);
         }
         json_free(replies[i]);
     }
     scratch_end(scratch);
+    choice_align("port\taddress\tprogram\tbuffer");
     return choice_open("open port ", ports_on_pick, "ports",
                        pane_count && unsupported == pane_count ? "this Rex server can't list ports"
                                                                : "nothing listens on a port in this tab's windows");

@@ -12,6 +12,8 @@ static void title_on_process(void *context, const Json *payload, const Json *err
 static void title_ask_names(const char *block_id);
 // a pane's name: the user's, its program's title, the one rextty gave it, or its terminal's ("shell")
 static const char *title_of_block(const char *block_id, char *buf, u64 n);
+// is a tab's label a name you gave it (not Rex's "Window 2")?
+static bool tab_has_name(const char *label);
 static const char *tab_name(const Tab *w, char *buf, u64 n);
 static void title_forget(const Json *view);
 

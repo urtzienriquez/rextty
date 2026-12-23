@@ -18,6 +18,7 @@ typedef struct
     char session_name[128];
     char tab_id[96];
     char tab_name[160];
+    bool tab_named;  // tab_name is one you gave it, not what its focused window shows
     s32 tab_index;   // counted from tab_base_index
     bool tab_active; // the tab its session shows
     char label[128]; // Rex's label, the made-up ones too ("shell"): what a target can name
@@ -42,6 +43,8 @@ static u64 target_used_order(const char *block_id);
 static const char *target_previous_buffer(void);
 // the pane a target names: 0 with it in out, or -1 with an error
 static s32 target_pane(const char *target, PaneInfo *out);
+// where a buffer is, for a list: "tab 2", "tab 3 (build)" when you named it, or "hidden"
+static void target_place(const PaneInfo *info, char *out, u64 size);
 // the session a target names (0, a name, an id or its end): 0 with its id, or -1 with an error
 static s32 target_session(const char *target, char *session_id, u64 size);
 

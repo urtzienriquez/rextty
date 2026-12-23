@@ -168,9 +168,14 @@ static const char *title_of_block(const char *block_id, char *buf, u64 n)
     return "shell";
 }
 
+static bool tab_has_name(const char *label)
+{
+    return *label && strncmp(label, "Window ", 7) != 0;
+}
+
 static const char *tab_name(const Tab *w, char *buf, u64 n)
 {
-    if (w->label[0] && strncmp(w->label, "Window ", 7) != 0)
+    if (tab_has_name(w->label))
     {
         return w->label;
     }

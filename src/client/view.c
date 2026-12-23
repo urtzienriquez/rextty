@@ -51,11 +51,7 @@ static void view_place_block(const char *id, s32 x, s32 y, s32 w, s32 h)
         pane = pane_new(id, buffer_id);
         pane->gen = ++app.next_gen;
         app.panes[at] = pane;
-        if (!activity_get(buffer_id))
-        {
-            pane_block_method_with(buffer_id, "process", "{}", title_on_process, buffer_id,
-                                   strlen(buffer_id) + 1); // (its program and directory)
-        }
+        title_ask_names(buffer_id); // (its program, directory and title: the lists show every buffer's)
     }
     pane->seen = true;
     pane->z = view_placing_z;

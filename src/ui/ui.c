@@ -209,7 +209,6 @@ static void ui_pick_session(void)
     }
     // the one shown before first: enter goes back to it; this one is above the choices
     SessionList l = {arena_push_array(arena, SessionInfo, n), 0};
-    const char *header = NULL;
     for (s32 pass = 0; pass < 2; pass++)
     {
         for (s32 i = 0; i < n; i++)
@@ -220,17 +219,23 @@ static void ui_pick_session(void)
             }
         }
     }
-    const char **items = arena_push_array(scratch.arena, const char *, n);
-    for (s32 i = -1; i < l.n; i++)
+    const char **items = arena_push_array(scratch.arena, const char *, l.n + 1); // (the last: the one shown)
+    for (s32 i = 0; i <= l.n; i++)
     {
-        char line[300], agents[96]; // (its agents by state: what works elsewhere shows here, not in the bar)
-        activity_session_marks(i < 0 ? app.session_id : l.v[i].id, agents, sizeof agents);
-        snprintf(line, sizeof line, "%-24s%s%s", i < 0 ? app.session_label : l.v[i].label, agents,
-                 i < 0 ? "  (current)" : "");
-        *(i < 0 ? &header : &items[i]) = arena_copy_text(scratch.arena, line);
+        bool current = i == l.n;
+        const char *id = current ? app.session_id : l.v[i].id;
+        char agents[96]; // (its agents by state: what works elsewhere shows here, not in the bar)
+        activity_session_marks(id, agents, sizeof agents);
+        Buffer row = {.arena = scratch.arena};
+        picker_cell(&row, current ? "%" : !strcmp(id, app.previous_session) ? "#" : "");
+        picker_cell(&row, current ? app.session_label : l.v[i].label);
+        picker_cell(&row, agents);
+        buffer_append_byte(&row, 0);
+        items[i] = (char *)row.p;
     }
+    picker_align(scratch.arena, items, l.n + 1, NULL);
     PickerOptions o = {.prompt = "session ",
-                       .header = header,
+                       .header = items[l.n],
                        .hint = "enter switch or create · ctrl-x close · ctrl-r rename",
                        .keys = "ctrl-x,ctrl-r",
                        .keep_order = false,

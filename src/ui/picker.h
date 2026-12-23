@@ -25,8 +25,9 @@ typedef struct
     // a list: a line above the choices that can't be chosen: where you are (the current buffer, session...), so that
     // the first choice, chosen at the start, is where you were before
     const char *header;
-    const char *keys; // extra keys that end it, e.g. "ctrl-x,ctrl-r" or "tab" (passed as key)
-    bool keep_order;  // filter only: don't sort by how well they match
+    const char *titles; // a list in columns: their names, above everything (picker_align)
+    const char *keys;   // extra keys that end it, e.g. "ctrl-x,ctrl-r" or "tab" (passed as key)
+    bool keep_order;    // filter only: don't sort by how well they match
     // a line of text instead of a choice (done gets idx -1 and the text)
     bool input;
     bool confirm;                                     // a y/n question: the first key answers ("y" or cancelled)
@@ -39,6 +40,12 @@ typedef struct
     const char *refresh; // a list: the command that makes it, run again when Rex says it changed (picker_refresh)
     Arena *arena; // the minibuffer's from now on: released when it ends, after done (the context may point into it)
 } PickerOptions;
+// A list in columns. A row is its cells, each put with picker_cell (text from elsewhere is safe there), and
+// picker_align pads them (in place, into the arena), leaving out a column that is empty in every row; the last one has
+// the room left. titles: the columns' names, cells too ("#\tname": empty for one that says itself); returned as the
+// rows are.
+static void picker_cell(Buffer *row, const char *text);
+static char *picker_align(Arena *arena, const char **rows, s32 count, const char *titles);
 typedef struct
 {
     bool on, dirty;
@@ -56,6 +63,7 @@ typedef struct
     bool listed;           // input mode: tab showed the choices (an edit hides them)
     bool in_history;       // (going through the history: not an edit)
     Arena *items_arena;    // the choices, given back when they are cleared
+    char *titles;          // PickerOptions.titles, and
     char *header;          // PickerOptions.header (NULL: none; with the choices)
     char **items, **descs; // the choices (descs: dim text after them, may be NULL)
     s32 item_count, item_capacity;
@@ -63,7 +71,7 @@ typedef struct
     s32 match_count;
     s32 *scores;  // each item's, for the query
     s32 sel, top; // the chosen line among the matches, and the first one shown
-    s32 rows;     // lines of choices shown (a list: fixed, its header too; input: as many as there are)
+    s32 rows;     // lines of choices shown (a list: fixed, its titles and header too; input: as many as there are)
     u64 word;     // input mode: where the word being completed starts
     bool cycling; // tab put a choice in the text
     Buffer query;

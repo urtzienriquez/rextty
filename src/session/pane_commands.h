@@ -12,6 +12,8 @@ static s32 command_windowmove(Args *a);
 static void choice_free(void);
 static void choice_begin(void);
 static void choice_add(const char *id, const char *line);
+// its rows are cells (picker_align): in columns with these titles
+static void choice_align(const char *titles);
 // done: called with the choice (choice.ids[index]) when there is one; refresh: the command that makes the list
 // (PickerOptions.refresh), or NULL; empty: said when there is nothing to choose (NULL: an error)
 typedef void (*ChoiceDone)(s32 index);

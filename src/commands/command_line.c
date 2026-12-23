@@ -605,11 +605,12 @@ static u64 command_complete(void *context, const char *line, u64 cur)
             for (s32 i = 0; i < c->pane_count; i++)
             {
                 const PaneInfo *info = &c->panes[i];
-                char number[16], where[400];
+                char number[16], place[200], where[400];
                 const char *program = title_get(info->block_id);
                 snprintf(number, sizeof number, "%d", info->number);
-                snprintf(where, sizeof where, "%s  %s%s%s", program ? program : "", info->hidden ? "hidden" : "tab ",
-                         info->tab_name, strcmp(info->block_id, app.focused_buffer) ? "" : " (this one)");
+                target_place(info, place, sizeof place);
+                snprintf(where, sizeof where, "%-14.80s %s%s", program ? program : "", place,
+                         strcmp(info->block_id, app.focused_buffer) ? "" : " (this one)");
                 picker_complete_add(*info->name ? info->name : number, where);
             }
         }

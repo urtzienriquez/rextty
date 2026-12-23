@@ -119,18 +119,21 @@ static void saved_mark_open(SavedInfo *saves, s32 save_count)
     ArenaTemp scratch = scratch_begin(NULL);
     SessionInfo *sessions;
     s32 session_count = session_list(scratch.arena, &sessions); // (one call for the whole list)
+    bool any_open = false;
     for (s32 i = 0; i < save_count; i++)
     {
         for (s32 j = 0; j < session_count && !saves[i].is_open; j++)
         {
             saves[i].is_open = !strcmp(sessions[j].label, saves[i].name);
         }
-        if (saves[i].is_open)
-        {
-            char desc[sizeof saves[i].desc + sizeof SAVED_OPEN_MARK + 2]; // (copy_text cuts it back to the field)
-            snprintf(desc, sizeof desc, SAVED_OPEN_MARK "  %s", saves[i].desc);
-            copy_text(saves[i].desc, sizeof saves[i].desc, desc);
-        }
+        any_open = any_open || saves[i].is_open;
+    }
+    for (s32 i = 0; i < save_count && any_open; i++)
+    {
+        char desc[sizeof saves[i].desc + sizeof SAVED_OPEN_MARK + 2];     // (copy_text cuts it back to the field)
+        const char *mark = saves[i].is_open ? SAVED_OPEN_MARK : "      "; // (as wide: the dates stay in line)
+        snprintf(desc, sizeof desc, "%s  %s", mark, saves[i].desc);
+        copy_text(saves[i].desc, sizeof saves[i].desc, desc);
     }
     scratch_end(scratch);
     clear_error(); // (no answer: nothing is marked)

@@ -1250,16 +1250,23 @@ static s32 command_activity(Args *a)
                 msg = x->rec[k].msg, kind = x->rec[k].kind;
             }
         }
-        char line[512], id[200], why[200] = ""; // (a blocked program: what it waits for, before its message)
+        char line[512], state[32], id[200], why[200] = ""; // (a blocked program: what it waits for, before its message)
         if (x->state == ACT_BLOCKED && kind[0])
         {
             snprintf(why, sizeof why, "%s%s", activity_blocked_words(kind), msg[0] ? ": " : "");
         }
-        snprintf(line, sizeof line, "%-8s %s%-14s %-16s %s%s", state_names[x->state], x->bell ? "🔔 " : "", sess, who,
-                 why, msg);
+        snprintf(state, sizeof state, "%s%s", state_names[x->state], x->bell ? " 🔔" : "");
+        snprintf(line, sizeof line, "%s%s", why, msg);
         snprintf(id, sizeof id, "%s %s", x->session_id, x->block_id);
-        choice_add(id, line);
+        Buffer row = {.arena = choice.arena};
+        picker_cell(&row, state);
+        picker_cell(&row, sess);
+        picker_cell(&row, who);
+        picker_cell(&row, line);
+        buffer_append_byte(&row, 0);
+        choice_add(id, (char *)row.p);
     }
     scratch_end(scratch);
+    choice_align("state\tsession\tprogram\tmessage");
     return choice_open("activity ", activity_on_pick, NULL, "no program is doing anything");
 }

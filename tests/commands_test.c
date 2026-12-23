@@ -35,8 +35,33 @@ static void run_fails(const char *line, const char *want)
     clear_error();
 }
 
+// a list in columns: padded by what they take on screen, a column no row has left out, its title too; a tab in a
+// text from elsewhere starts no column
+static void columns_line_up(void)
+{
+    Arena *arena = arena_create(4096);
+    const char *cells[2][4] = {{"1", "", "日本", "a\tb"}, {"22", "", "vim", ""}}, *rows[2];
+    for (s32 i = 0; i < 2; i++)
+    {
+        Buffer row = {.arena = arena};
+        for (s32 k = 0; k < 4; k++)
+        {
+            picker_cell(&row, cells[i][k]);
+        }
+        buffer_append_byte(&row, 0);
+        rows[i] = (char *)row.p;
+    }
+    const char *titles = picker_align(arena, rows, 2, "#\tnone\tprogram\ttitle");
+    CHECK("the titles", !strcmp(titles, "#   program  title"));
+    CHECK("a row with wide characters", !strcmp(rows[0], "1   日本     a b"));
+    CHECK("a row with nothing last", !strcmp(rows[1], "22  vim      "));
+    CHECK("no titles", !picker_align(arena, rows, 0, NULL));
+    arena_release(arena);
+}
+
 int main(void)
 {
+    columns_line_up();
     // the full name
     resolves("tabnew", "tabnew");
     resolves("tabs", "tabs");
