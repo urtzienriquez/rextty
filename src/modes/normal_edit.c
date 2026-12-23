@@ -759,6 +759,29 @@ static void normal_edit_selection(s32 op)
     normal_edit_range(op, a, b, mode);
 }
 
+// An editor's own cursor goes where NORMAL mode's was moved: Neovim is asked to put it there, another that reads the
+// mouse gets a click. Only an editor: in other programs a click can open or choose something.
+static void normal_edit_place_editor(void)
+{
+    Point at = normal_state.cur, program = normal_program_cursor();
+    u16 rows = 0;
+    ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_ROWS, &rows);
+    s32 row = at.y - (normal_rows - rows);
+    if (!normal_point_compare(at, normal_state.entered) || !normal_point_compare(at, program) || row < 0 ||
+        view_off + view_len < (u64)normal_rows || !normal_walk_is_editor(normal_pane))
+    {
+        return;
+    }
+    static const char *const nvim[] = {"nvim"};
+    if ((normal_walk_program_is(normal_pane, nvim, 1) && nvim_place_cursor(at.x, row)) ||
+        !pane_wants_mouse(normal_pane))
+    {
+        return;
+    }
+    mouse_send(normal_pane, 0, false, at.x, row);
+    mouse_send(normal_pane, 0, true, at.x, row);
+}
+
 // x X s S C D r ~ p P u, and i a I A: on the command at the prompt, where NORMAL mode's cursor is (I and A: from
 // anywhere; i and a elsewhere: TERMINAL mode, as it was)
 static void normal_edit_command(s32 cmd, s32 count, u32 ch)
@@ -781,6 +804,10 @@ static void normal_edit_command(s32 cmd, s32 count, u32 ch)
         {
             if (!normal_edit.repeating)
             {
+                if (cmd == A_INSERT || cmd == A_APPEND)
+                {
+                    normal_edit_place_editor();
+                }
                 mode_set(MODE_TERMINAL);
             }
             return;

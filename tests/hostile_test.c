@@ -269,6 +269,32 @@ static void expect_a_question_over_ssh(void)
     normal_sync();
 }
 
+// i puts an editor's cursor where NORMAL mode's was moved, with a click; no other program gets one
+static void expect_a_click_for_editors(void)
+{
+    static const char *const programs[] = {"nvim", "nvim", "lazygit"};
+    for (s32 i = 0; i < (s32)array_count(programs); i++)
+    {
+        char id[32];
+        snprintf(id, sizeof id, "block:editor%d", i);
+        Pane *pane = make_pane(id, 60, 12);
+        title_set(pane->block_id, programs[i]);
+        sent_to(pane);
+        print(pane, "\x1b[?1049h\x1b[?2004h\x1b[?1002h\x1b[?1006hone two\r\nthree four\x1b[1;1H");
+        focus(pane);
+        app.mode = MODE_NORMAL;
+        normal_sync();
+        if (i == 2)
+        {
+            print(pane, "\x1b[?25l"); // (a menu)
+        }
+        press(i == 0 ? "i" : "wi");
+        bool clicked = strstr(sent_to(pane), "[<0;5;1M") && strstr(sent_to(pane), "[<0;5;1m");
+        CHECK("a click only where an editor's cursor was moved", clicked == (i == 1) && (clicked || !*sent_to(pane)));
+        CHECK("TERMINAL mode", app.mode == MODE_TERMINAL);
+    }
+}
+
 // the shell counts an accent of its own as a character: a change goes where the screen shows it
 static void expect_changes_after_an_accent(void)
 {
@@ -538,6 +564,7 @@ s32 main(void)
                                    expect_the_host_in_the_box,
                                    expect_directories_of_this_machine,
                                    expect_no_paste_for_dash,
+                                   expect_a_click_for_editors,
                                    expect_a_question_over_ssh,
                                    expect_changes_after_an_accent,
                                    expect_views_end,

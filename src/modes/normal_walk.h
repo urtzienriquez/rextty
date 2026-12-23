@@ -37,6 +37,7 @@ static WalkResult normal_walk_line(Point program, bool to_end);
 static s32 normal_walk_line_key(Point program, bool to_end);
 // the pane's program is a shell (whose prompt has no marks, as it has a text box)
 static bool normal_walk_is_shell(const Pane *pane);
+static bool normal_walk_is_editor(const Pane *pane);
 // the pane's program (as Rex names it: its output can't say another) is one of these
 static bool normal_walk_program_is(const Pane *pane, const char *const *names, u64 count);
 // left, right or backspace count times, not waited for

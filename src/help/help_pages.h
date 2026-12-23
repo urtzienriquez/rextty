@@ -679,6 +679,8 @@ static const HelpPage help_pages[] = {
     "                 what was typed: on the next word, `.`)\n"
     "i  a             TERMINAL mode, the shell's cursor before   `insert`  (|i|)\n"
     "                 or after NORMAL mode's on the command      `append`\n"
+    "                 (in Neovim, and other editors that read the\n"
+    "                 mouse, theirs goes where you moved it)\n"
     "I  A             TERMINAL mode at the command's start,      `insert-start`\n"
     "                 end (from anywhere)                        `append-end`\n"
     "\n"

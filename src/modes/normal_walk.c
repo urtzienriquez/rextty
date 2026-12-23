@@ -69,16 +69,22 @@ static bool normal_walk_program_is(const Pane *pane, const char *const *names, u
     return false;
 }
 
-// programs whose keys aren't a text box's, though they take pastes: editors, and what shows another terminal's
-// programs, when they have the whole screen
 static bool normal_walk_is_editor(const Pane *pane)
 {
-    static const char *const names[] = {"nvim",  "vim", "vi",   "view", "vimdiff", "emacs", "emacsclient", "hx",
-                                        "helix", "kak", "nano", "tmux", "screen",  "ssh",   "mosh-client", "zellij"};
+    static const char *const names[] = {"nvim",        "vim", "vi",    "view", "vimdiff", "emacs",
+                                        "emacsclient", "hx",  "helix", "kak",  "nano"};
+    return normal_walk_program_is(pane, names, array_count(names));
+}
+
+// programs whose keys aren't a text box's, though they take pastes: editors, and what shows another terminal's
+// programs, when they have the whole screen
+static bool normal_walk_has_own_keys(const Pane *pane)
+{
+    static const char *const names[] = {"tmux", "screen", "ssh", "mosh-client", "zellij"};
     return (pane_mode_on(pane->term, GHOSTTY_MODE_ALT_SCREEN) ||
             pane_mode_on(pane->term, GHOSTTY_MODE_ALT_SCREEN_SAVE_CURSOR_CLEAR_ENTER) ||
             pane_mode_on(pane->term, GHOSTTY_MODE_ALT_SCREEN_LEGACY)) &&
-           normal_walk_program_is(pane, names, array_count(names));
+           (normal_walk_is_editor(pane) || normal_walk_program_is(pane, names, array_count(names)));
 }
 
 // A shell whose prompt has no marks (one that was open when rextty started, until its next prompt): its command is a
@@ -94,7 +100,7 @@ static bool normal_walk_is_shell(const Pane *pane)
 static bool normal_walk_has_text_box(void)
 {
     return !normal_pane->at_prompt && pane_mode_on(normal_term, GHOSTTY_MODE_BRACKETED_PASTE) &&
-           pane_mode_on(normal_term, GHOSTTY_MODE_CURSOR_VISIBLE) && !normal_walk_is_editor(normal_pane);
+           pane_mode_on(normal_term, GHOSTTY_MODE_CURSOR_VISIBLE) && !normal_walk_has_own_keys(normal_pane);
 }
 
 // the column after row y's text that column x is in, or that ends before x

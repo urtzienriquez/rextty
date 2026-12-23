@@ -40,6 +40,7 @@ static void normal_enter(bool by_wheel)
     {
         normal_place_drop(p);
     }
+    normal_state.entered = normal_program_cursor();
     if (by_wheel || !normal_place_restore()) // (back on a pane it left: where it was)
     {
         // start on the terminal's cursor (or the bottom of the screen when it's scrolled away)
@@ -50,6 +51,7 @@ static void normal_enter(bool by_wheel)
         {
             normal_edit_entered(true); // (as Neovim's cursor when insert mode ends)
         }
+        normal_state.entered = normal_state.cur;
     }
     ghostty_terminal_set(normal_term, GHOSTTY_TERMINAL_OPT_SELECTION, NULL);
     normal_pane->dirty = true;

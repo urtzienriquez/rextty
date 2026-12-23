@@ -13,6 +13,33 @@ static bool pane_wants_mouse(Pane *p)
            ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &on) == GHOSTTY_SUCCESS && on;
 }
 
+// a button at a cell of the pane's terminal, as its program reads the mouse
+static void mouse_send(Pane *p, s32 button, bool release, s32 x, s32 y)
+{
+    char buf[64];
+    s32 n;
+    if (pane_mode_on(p->term, GHOSTTY_MODE_MOUSE_FORMAT_SGR_PIXELS) && app.cell_w > 0)
+    {
+        n = snprintf(buf, sizeof buf, "\x1b[<%d;%d;%d%c", button, x * app.cell_w + 1, y * app.cell_h + 1,
+                     release ? 'm' : 'M');
+    }
+    else if (pane_mode_on(p->term, GHOSTTY_MODE_MOUSE_FORMAT_SGR))
+    {
+        n = snprintf(buf, sizeof buf, "\x1b[<%d;%d;%d%c", button, x + 1, y + 1, release ? 'm' : 'M');
+    }
+    else
+    { // the old encoding: a byte per value
+        s32 b = release ? 3 | (button & ~3) : button;
+        if (release && (button & 64))
+        {
+            return;
+        }
+        n = snprintf(buf, sizeof buf, "\x1b[M%c%c%c", (char)(32 + b), (char)(32 + MIN(x + 1, 223)),
+                     (char)(32 + MIN(y + 1, 223)));
+    }
+    pane_input_send_to(p, buf, (u64)n);
+}
+
 // a mouse event, in the pane's own coordinates and encoding
 static void mouse_to_pane(Pane *p, const Mouse *m)
 {
@@ -36,28 +63,7 @@ static void mouse_to_pane(Pane *p, const Mouse *m)
     }
     s32 x = MIN(MAX(m->x - p->x, 0), p->w - 1), y = MIN(MAX(m->y - p->y, 0), p->h - 1);
     viewport_from_window(p, &x, &y);
-    char buf[64];
-    s32 n;
-    if (pane_mode_on(p->term, GHOSTTY_MODE_MOUSE_FORMAT_SGR_PIXELS) && app.cell_w > 0)
-    {
-        n = snprintf(buf, sizeof buf, "\x1b[<%d;%d;%d%c", m->button, x * app.cell_w + 1, y * app.cell_h + 1,
-                     m->release ? 'm' : 'M');
-    }
-    else if (pane_mode_on(p->term, GHOSTTY_MODE_MOUSE_FORMAT_SGR))
-    {
-        n = snprintf(buf, sizeof buf, "\x1b[<%d;%d;%d%c", m->button, x + 1, y + 1, m->release ? 'm' : 'M');
-    }
-    else
-    { // the old encoding: a byte per value
-        s32 b = m->release ? 3 | (m->button & ~3) : m->button;
-        if (m->release && (m->button & 64))
-        {
-            return;
-        }
-        n = snprintf(buf, sizeof buf, "\x1b[M%c%c%c", (char)(32 + b), (char)(32 + MIN(x + 1, 223)),
-                     (char)(32 + MIN(y + 1, 223)));
-    }
-    pane_input_send_to(p, buf, (u64)n);
+    mouse_send(p, m->button, m->release, x, y);
 }
 
 static bool mouse_on_primary(Pane *p)

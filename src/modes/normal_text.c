@@ -27,7 +27,8 @@ static struct
     bool on;
     u64 gen; // the pane
     Point cur, anchor;
-    s32 want_x; // the column j and k keep (INT_MAX: the end of the line)
+    Point entered; // where NORMAL mode put the cursor when it began (elsewhere: you moved it)
+    s32 want_x;    // the column j and k keep (INT_MAX: the end of the line)
     s32 vmode;
     bool by_wheel;      // entered by scrolling back: leaves at the bottom again
     bool follow;        // the cursor sits on the program's (until it moves)

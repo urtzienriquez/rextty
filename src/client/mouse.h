@@ -4,6 +4,8 @@
 
 static bool pane_mode_on(GhosttyTerminal t, GhosttyMode mode);
 static bool pane_wants_mouse(Pane *p);
+// a button (SGR's code) at a cell of the pane's terminal, as its program reads the mouse
+static void mouse_send(Pane *p, s32 button, bool release, s32 x, s32 y);
 static void pane_scroll_focused(s32 lines);
 static void pane_resize_focused(s32 dx, s32 dy);
 static void pane_focus_block(const char *id);
