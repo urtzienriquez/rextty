@@ -221,6 +221,19 @@ static const Activity *activity_get(const char *block_id)
     return activity_find(block_id, false);
 }
 
+static bool activity_reports_as(const char *block_id, const char *app_name)
+{
+    const Activity *a = activity_get(block_id);
+    for (s32 i = 0; a && i < a->record_count; i++)
+    {
+        if (!strcmp(a->rec[i].app, app_name))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 static const char *activity_who(const Activity *a)
 {
     const char *who = a->record_count && a->rec[0].app[0] ? a->rec[0].app : a->program;

@@ -759,16 +759,30 @@ static void normal_edit_selection(s32 op)
     normal_edit_range(op, a, b, mode);
 }
 
-// An editor's own cursor goes where NORMAL mode's was moved: Neovim is asked to put it there, another that reads the
-// mouse gets a click. Only an editor: in other programs a click can open or choose something.
-static void normal_edit_place_editor(void)
+// An editor's or NeoMutt's own cursor goes where NORMAL mode's was moved: Neovim is asked to put it there, another that
+// reads the mouse gets a click. Only an editor: in other programs a click can open or choose something. NeoMutt has a
+// message for it, ESC [ 7701 ~ ROW;COLUMN; from 1, in the version that reports its status: another would take it for
+// keys.
+static void normal_edit_place_program(void)
 {
     Point at = normal_state.cur, program = normal_program_cursor();
     u16 rows = 0;
     ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_ROWS, &rows);
     s32 row = at.y - (normal_rows - rows);
     if (!normal_point_compare(at, normal_state.entered) || !normal_point_compare(at, program) || row < 0 ||
-        view_off + view_len < (u64)normal_rows || !normal_walk_is_editor(normal_pane))
+        view_off + view_len < (u64)normal_rows)
+    {
+        return;
+    }
+    static const char *const neomutt[] = {"neomutt"};
+    if (normal_walk_program_is(normal_pane, neomutt, 1) && activity_reports_as(normal_pane->buffer_id, neomutt[0]))
+    {
+        char place[40];
+        s32 size = snprintf(place, sizeof place, "\x1b[7701~%d;%d;", row + 1, at.x + 1);
+        pane_input_send_to(normal_pane, place, (u64)size);
+        return;
+    }
+    if (!normal_walk_is_editor(normal_pane))
     {
         return;
     }
@@ -806,7 +820,7 @@ static void normal_edit_command(s32 cmd, s32 count, u32 ch)
             {
                 if (cmd == A_INSERT || cmd == A_APPEND)
                 {
-                    normal_edit_place_editor();
+                    normal_edit_place_program();
                 }
                 mode_set(MODE_TERMINAL);
             }

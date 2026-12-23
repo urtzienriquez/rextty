@@ -78,6 +78,8 @@ typedef struct
 } TabMark;
 
 static const Activity *activity_get(const char *block_id);
+// a program there reports its status by this name (Rex keeps the reports: known after attaching again too)
+static bool activity_reports_as(const char *block_id, const char *app_name);
 // who reports a terminal's state: the program's name it gives, else the foreground program's ("" if neither)
 static const char *activity_who(const Activity *a);
 // What the marks show of a terminal (activity_marks): ACT_WORKING, ACT_BLOCKED, or ACT_DONE and ACT_ERROR until its

@@ -295,6 +295,35 @@ static void expect_a_click_for_editors(void)
     }
 }
 
+// i puts NeoMutt's cursor where NORMAL mode's was moved, if it is the NeoMutt that reads the message for it
+static void expect_a_place_for_neomutt(void)
+{
+    static const char *const programs[] = {"neomutt", "neomutt", "neomutt", "w3m"}; // (w3m: run by it)
+    for (s32 i = 0; i < (s32)array_count(programs); i++)
+    {
+        char id[32];
+        snprintf(id, sizeof id, "block:mail%d", i);
+        Pane *pane = make_pane(id, 60, 12);
+        title_set(pane->block_id, programs[i]);
+        if (i != 1)
+        {
+            Activity *activity = activity_find(pane->buffer_id, true);
+            activity->record_count = 1;
+            copy_text(activity->rec[0].app, sizeof activity->rec[0].app, "neomutt");
+        }
+        sent_to(pane);
+        print(pane, "\x1b[?1049hone two\r\nthree four\x1b[1;1H");
+        focus(pane);
+        app.mode = MODE_NORMAL;
+        normal_sync();
+        press(i == 0 ? "i" : "wi");
+        const char *sent = sent_to(pane);
+        CHECK("the place only to a NeoMutt that reads it", i == 2 ? strstr(sent, "[7701~1;5;") != NULL : !*sent);
+        CHECK("TERMINAL mode after it", app.mode == MODE_TERMINAL);
+    }
+    app.activity_count = 0;
+}
+
 // the shell counts an accent of its own as a character: a change goes where the screen shows it
 static void expect_changes_after_an_accent(void)
 {
@@ -565,6 +594,7 @@ s32 main(void)
                                    expect_directories_of_this_machine,
                                    expect_no_paste_for_dash,
                                    expect_a_click_for_editors,
+                                   expect_a_place_for_neomutt,
                                    expect_a_question_over_ssh,
                                    expect_changes_after_an_accent,
                                    expect_views_end,

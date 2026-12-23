@@ -204,7 +204,8 @@ u                undo the last change                       `undo`           *u*
 i  a             TERMINAL mode, the shell's cursor before   `insert`  (|i|)
                  or after NORMAL mode's on the command      `append`
                  (in Neovim, and other editors that read the
-                 mouse, theirs goes where you moved it)
+                 mouse, theirs goes where you moved it; in
+                 NeoMutt too, if it can: its README)
 I  A             TERMINAL mode at the command's start,      `insert-start`
                  end (from anywhere)                        `append-end`
 
