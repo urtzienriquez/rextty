@@ -246,19 +246,10 @@ typedef struct
 } Command;
 
 // the commands that take a count before the name (:3tabnext, and a key's: 3gt), as Neovim's that take a range
-static const char *const command_counted[] = {"tabnew", "tabnext",  "tabprevious", "tabmove", "tabclose", "tabonly",
-                                              "resize", "vertical", "buffer",      "bnext",   "bprevious"};
-
 static bool command_takes_count(const char *name)
 {
-    for (u64 i = 0; i < array_count(command_counted); i++)
-    {
-        if (!strcmp(command_counted[i], name))
-        {
-            return true;
-        }
-    }
-    return false;
+    return text_list_has("tabnew tabnext tabprevious tabmove tabclose tabonly resize vertical buffer bnext bprevious",
+                         name);
 }
 
 // clang-format off
@@ -416,16 +407,9 @@ static s32 command_resolve(const char *typed, char *name, u64 size)
     typed = strcmp(typed, "ls") ? typed : "buffers"; // (Neovim's other name for it)
     copy_text(name, size, typed);
     u64 n = strlen(typed);
-    if (!n || command_find(typed))
+    if (!n || command_find(typed) || lua_api_user_command(typed))
     {
         return 0;
-    }
-    for (s32 i = 0; i < app.user_command_count; i++)
-    {
-        if (!strcmp(app.user_commands[i].name, typed))
-        {
-            return 0;
-        }
     }
     for (u64 i = 0; i < array_count(command_short); i++)
     {
@@ -905,19 +889,16 @@ static s32 command_run(const char *line)
     { // (anything else ends a walk through the focus history: back, then forward, goes where back left)
         navigation_history_reset();
     }
-    for (s32 i = 0; i < app.user_command_count; i++)
+    const UserCommand *user = lua_api_user_command(a.argv[0]);
+    if (user)
     { // user commands first (they may override)
-        if (strcmp(app.user_commands[i].name, a.argv[0]) != 0)
-        {
-            continue;
-        }
         if (has_count)
         {
             fail("%s: takes no count", a.argv[0]);
             scratch_end(scratch);
             return -1;
         }
-        r = config_user_command(app.user_commands[i].lua_ref, a.argc, a.argv, a.bang);
+        r = config_user_command(user->lua_ref, a.argc, a.argv, a.bang);
         scratch_end(scratch);
         return r;
     }

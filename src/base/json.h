@@ -33,6 +33,8 @@ static void json_free(Json *j);
 static Json *json_clone(const Json *j);
 // NULL if missing
 static const Json *json_get(const Json *obj, const char *key);
+// the first of that member's children (NULL: none, or no such member), for a loop over them
+static const Json *json_first(const Json *obj, const char *key);
 static const char *json_get_str(const Json *obj, const char *key, const char *def);
 static f64 json_get_num(const Json *obj, const char *key, f64 def);
 static s64 json_get_int(const Json *obj, const char *key, s64 def, s64 min, s64 max);

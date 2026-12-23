@@ -1,23 +1,10 @@
 // Commands that arrange panes and tabs: moving them, floating panes, balancing the splits, and sending keys or
 // scrolling.
 
-static s32 pane_direction(const char *d)
-{ // 0 left 1 down 2 up 3 right, -1 none
-    static const char *const dirs[] = {"left", "down", "up", "right"};
-    for (s32 i = 0; d && i < 4; i++)
-    {
-        if (!strcmp(d, dirs[i]) || (d[0] == "hjkl"[i] && !d[1]))
-        {
-            return i;
-        }
-    }
-    return -1;
-}
-
 // how much of its edge p shares with q, q beside it that way (0: q isn't)
-static s32 pane_shared_edge(const Pane *p, const Pane *q, s32 dir)
+static s32 pane_shared_edge(const Pane *pane, const Pane *q, s32 dir)
 {
-    if (q == p || q->z != 0 || q->w <= 0 || q->h <= 0) // (only the tiled layout's panes that are shown)
+    if (q == pane || q->z != 0 || q->w <= 0 || q->h <= 0) // (only the tiled layout's panes that are shown)
     {
         return 0;
     }
@@ -25,25 +12,25 @@ static s32 pane_shared_edge(const Pane *p, const Pane *q, s32 dir)
     s32 shared;
     if (dir == 0 || dir == 3)
     {
-        beside = dir == 0 ? q->x + q->w + 1 == p->x : p->x + p->w + 1 == q->x;
-        shared = MIN(p->y + p->h, q->y + q->h) - MAX(p->y, q->y);
+        beside = dir == 0 ? q->x + q->w + 1 == pane->x : pane->x + pane->w + 1 == q->x;
+        shared = MIN(pane->y + pane->h, q->y + q->h) - MAX(pane->y, q->y);
     }
     else
     {
-        beside = dir == 2 ? q->y + q->h + 1 == p->y : p->y + p->h + 1 == q->y;
-        shared = MIN(p->x + p->w, q->x + q->w) - MAX(p->x, q->x);
+        beside = dir == 2 ? q->y + q->h + 1 == pane->y : pane->y + pane->h + 1 == q->y;
+        shared = MIN(pane->x + pane->w, q->x + q->w) - MAX(pane->x, q->x);
     }
     return beside ? MAX(shared, 0) : 0;
 }
 
 // the pane next to p that way (sharing the most of its edge)
-static Pane *pane_neighbour(Pane *p, s32 dir)
+static Pane *pane_neighbour(Pane *pane, s32 dir)
 {
     Pane *best = NULL;
     s32 best_shared = 0;
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        s32 shared = pane_shared_edge(p, app.panes[i], dir);
+        s32 shared = pane_shared_edge(pane, app.panes[i], dir);
         if (shared > best_shared)
         {
             best = app.panes[i], best_shared = shared;
@@ -57,25 +44,26 @@ static Pane *pane_focused_before(void)
     Pane *before = NULL;
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        Pane *p = app.panes[i];
-        bool shown = !p->in_other_tab && (p->w > 0 || (app.zoomed && !p->z)); // (one behind a zoom has no size)
-        if (shown && p->focus_order && strcmp(p->block_id, app.focused) != 0 &&
-            (!before || p->focus_order > before->focus_order))
+        Pane *pane = app.panes[i];
+        bool shown =
+            !pane->in_other_tab && (pane->w > 0 || (app.zoomed && !pane->z)); // (one behind a zoom has no size)
+        if (shown && pane->focus_order && strcmp(pane->block_id, app.focused) != 0 &&
+            (!before || pane->focus_order > before->focus_order))
         {
-            before = p;
+            before = pane;
         }
     }
     return before;
 }
 
-static Pane *pane_to_focus(Pane *p, s32 dir)
+static Pane *pane_to_focus(Pane *pane, s32 dir)
 {
     Pane *best = NULL;
     s32 count = 0;
     for (s32 i = 0; i < app.pane_count; i++)
     {
         Pane *q = app.panes[i];
-        if (pane_shared_edge(p, q, dir))
+        if (pane_shared_edge(pane, q, dir))
         {
             count++;
             best = !best || q->focus_order > best->focus_order ? q : best;
@@ -106,20 +94,20 @@ static const char *pane_split_direction(const Json *node, const char *block_id)
 // stays where it is on the screen
 static void pane_swap_next(void)
 {
-    Pane *p = pane_focused();
+    Pane *pane = pane_focused();
     const Json *tiled = view_tiled_layer();
-    const char *direction = p && tiled ? pane_split_direction(json_get(tiled, "layout"), p->block_id) : NULL;
+    const char *direction = pane && tiled ? pane_split_direction(json_get(tiled, "layout"), pane->block_id) : NULL;
     if (!direction)
     {
         return;
     }
     bool row = !strcmp(direction, "horizontal");
-    Pane *q = pane_neighbour(p, row ? 3 : 1);
-    q = q ? q : pane_neighbour(p, row ? 0 : 2);
+    Pane *q = pane_neighbour(pane, row ? 3 : 1);
+    q = q ? q : pane_neighbour(pane, row ? 0 : 2);
     if (q)
     {
         view_change_begin();
-        session_call_ids("session.swap_blocks", "block_id", p->block_id, "other_block_id", q->block_id);
+        session_call_ids("session.swap_blocks", "block_id", pane->block_id, "other_block_id", q->block_id);
         session_call_ids("session.focus_block", "block_id", q->block_id, NULL, NULL);
         view_change_end();
     }
@@ -132,18 +120,17 @@ static s32 command_windowswap(Args *a)
         pane_swap_next();
         return 0;
     }
-    s32 d = pane_direction(a->argc > 1 ? a->argv[1] : NULL);
+    s32 d = command_direction_arg(a);
     if (d < 0)
     {
-        fail("windowswap: left, down, up or right");
         return -1;
     }
-    Pane *p = pane_focused(), *q = p ? pane_neighbour(p, d) : NULL;
+    Pane *pane = pane_focused(), *q = pane ? pane_neighbour(pane, d) : NULL;
     if (!q)
     {
         return 0;
     }
-    session_call_ids("session.swap_blocks", "block_id", p->block_id, "other_block_id", q->block_id);
+    session_call_ids("session.swap_blocks", "block_id", pane->block_id, "other_block_id", q->block_id);
     return 0;
 }
 
@@ -155,6 +142,7 @@ static struct
     char **lines;
     const char *header; // PickerOptions.header
     s32 count, id_capacity, line_capacity;
+    ChoiceDone done;
 } choice;
 
 static void choice_free(void)
@@ -195,16 +183,31 @@ static void choice_put_first(const char *id)
     }
 }
 
-static s32 choice_open(const char *prompt, PickDone done, const char *refresh)
+static void choice_on_pick(void *context, s32 index, const char *query, const char *key)
+{
+    if (index >= 0 && index < choice.count)
+    {
+        choice.done(index);
+    }
+    choice_free();
+}
+
+static s32 choice_open(const char *prompt, ChoiceDone done, const char *refresh, const char *empty)
 {
     if (!choice.count && !choice.header)
     {
         choice_free();
+        if (empty)
+        {
+            notify(false, "%s", empty);
+            return 0;
+        }
         fail("nothing to choose");
         return -1;
     }
+    choice.done = done;
     PickerOptions picker_options = {.prompt = prompt, .header = choice.header, .refresh = refresh};
-    if (picker_open((const char **)choice.lines, choice.count, &picker_options, done, NULL, 0))
+    if (picker_open((const char **)choice.lines, choice.count, &picker_options, choice_on_pick, NULL, 0))
     {
         choice_free();
         return -1;
@@ -230,13 +233,9 @@ static void pane_move_to(const char *window_id)
     pane_move_beside(app.focused, anchor);
 }
 
-static void pane_on_pick_tab(void *context, s32 idx, const char *query, const char *key)
+static void pane_on_pick_tab(s32 index)
 {
-    if (idx >= 0 && idx < choice.count)
-    {
-        pane_move_to(choice.ids[idx]);
-    }
-    choice_free();
+    pane_move_to(choice.ids[index]);
 }
 
 typedef struct
@@ -345,7 +344,7 @@ static s32 command_windowtotab(Args *a)
         return -1;
     }
     choice_put_first(app.previous_tab);
-    return choice_open("move the window to tab ", pane_on_pick_tab, NULL);
+    return choice_open("move the window to tab ", pane_on_pick_tab, NULL, NULL);
 }
 
 // :tabmove N (or :Ntabmove): after tab N (one before the first: first); +N, -N: N places on or back;
@@ -398,13 +397,9 @@ static s32 command_tabmove(Args *a)
     return 0;
 }
 
-static void tabs_on_pick(void *context, s32 index, const char *query, const char *key)
+static void tabs_on_pick(s32 index)
 {
-    if (index >= 0 && index < choice.count)
-    {
-        tab_focus_id(choice.ids[index]);
-    }
-    choice_free();
+    tab_focus_id(choice.ids[index]);
 }
 
 // the session's tabs, to go to one, as Neovim's :tabs lists them; the one shown before is chosen.
@@ -434,7 +429,7 @@ static s32 command_tabs(Args *a)
         }
     }
     choice_put_first(app.previous_tab);
-    return choice_open("go to tab ", tabs_on_pick, "tabs");
+    return choice_open("go to tab ", tabs_on_pick, "tabs", NULL);
 }
 
 // the tab, or the pane in a tab of its own, to another session; this one stays on screen
@@ -458,22 +453,14 @@ static void pane_or_tab_to_session(bool pane, const char *session_id, const char
     notify(false, "moved the %s to %s", pane ? "buffer" : "tab", label);
 }
 
-static void tab_on_pick_session(void *context, s32 idx, const char *query, const char *key)
+static void tab_on_pick_session(s32 index)
 {
-    if (idx >= 0 && idx < choice.count)
-    {
-        pane_or_tab_to_session(false, choice.ids[idx], choice.lines[idx]);
-    }
-    choice_free();
+    pane_or_tab_to_session(false, choice.ids[index], choice.lines[index]);
 }
 
-static void pane_on_pick_session(void *context, s32 idx, const char *query, const char *key)
+static void pane_on_pick_session(s32 index)
 {
-    if (idx >= 0 && idx < choice.count)
-    {
-        pane_or_tab_to_session(true, choice.ids[idx], choice.lines[idx]);
-    }
-    choice_free();
+    pane_or_tab_to_session(true, choice.ids[index], choice.lines[index]);
 }
 
 static s32 command_to_session(Args *a, bool pane)
@@ -505,7 +492,7 @@ static s32 command_to_session(Args *a, bool pane)
         scratch_end(scratch);
         choice_put_first(app.previous_session);
         return choice_open(pane ? "move the buffer to session " : "move the tab to session ",
-                           pane ? pane_on_pick_session : tab_on_pick_session, NULL);
+                           pane ? pane_on_pick_session : tab_on_pick_session, NULL, NULL);
     }
     if (!strcmp(which, "next") || !strcmp(which, "+"))
     {
@@ -694,9 +681,8 @@ static s32 command_floatclose(Args *a)
 // the panes of the active tab that stay visible without the layer skip (NULL: with every layer shown)
 static s32 float_visible_without(const Json *skip)
 {
-    const Json *layers = json_get(view_tab_json(app.active_tab), "layers");
     s32 count = 0;
-    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+    for (const Json *l = json_first(view_tab_json(app.active_tab), "layers"); l; l = l->next)
     {
         if (l != skip && strcmp(json_get_str(l, "state", "normal"), "minimized") != 0)
         {
@@ -745,15 +731,8 @@ static s32 command_floatminimize(Args *a)
     }
     if (which)
     {
-        s32 tiled = 0, count = 0;
-        for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
-        {
-            if (!strcmp(json_get_str(l, "kind", ""), "tiled"))
-            {
-                tiled += json_len(json_get(l, "blocks"));
-            }
-        }
-        if (!tiled)
+        s32 count = 0;
+        if (!json_len(json_get(view_tiled_layer(), "blocks")))
         {
             fail("floatminimize: the tab has no tiled window to keep visible");
             return -1;
@@ -809,9 +788,8 @@ static void float_on_pick(void *context, s32 index, const char *query, const cha
         return;
     }
     clear_error();
-    const Json *layers = json_get(view_tab_json(app.active_tab), "layers");
     const Json *layer = NULL; // (looked up again: the view may have changed while the list was open)
-    for (const Json *l = layers ? layers->child : NULL; l && !layer; l = l->next)
+    for (const Json *l = json_first(view_tab_json(app.active_tab), "layers"); l && !layer; l = l->next)
     {
         layer = !strcmp(json_get_str(l, "layer_id", ""), list->layer_ids[index]) ? l : NULL;
     }
@@ -1093,24 +1071,19 @@ static s32 command_buffer(Args *a)
     return 0;
 }
 
-static void ports_on_pick(void *context, s32 index, const char *query, const char *key)
+static void ports_on_pick(s32 index)
 {
-    if (index >= 0 && index < choice.count)
+    clear_error();
+    if (link_open(choice.ids[index]))
     {
-        clear_error();
-        if (link_open(choice.ids[index]))
-        {
-            notify_failure(NULL);
-        }
+        notify_failure(NULL);
     }
-    choice_free();
 }
 
 // the program a process of a ports reply is (by its pid): its script, argv0, or name, the first there
 static const char *ports_program(const Json *reply, f64 pid)
 {
-    const Json *processes = json_get(reply, "processes");
-    for (const Json *process = processes ? processes->child : NULL; process; process = process->next)
+    for (const Json *process = json_first(reply, "processes"); process; process = process->next)
     {
         if (json_get_num(process, "pid", -1) == pid)
         {
@@ -1138,9 +1111,7 @@ static s32 command_ports(Args *a)
     { // (the focused pane's first)
         for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
         {
-            const Json *blocks = json_get(l, "blocks");
-            for (const Json *b = blocks ? blocks->child : NULL; b && pane_count < (s32)array_count(requests);
-                 b = b->next)
+            for (const Json *b = json_first(l, "blocks"); b && pane_count < (s32)array_count(requests); b = b->next)
             {
                 const char *block_id = view_buffer_of(json_get_str(b, "block_id", ""));
                 bool twice = false; // (two windows of the tab show it)
@@ -1168,8 +1139,7 @@ static s32 command_ports(Args *a)
         char name_buffer[160];
         const char *name = title_of_block(block_ids[i], name_buffer, sizeof name_buffer);
         s32 last_port = -1;
-        const Json *ports = json_get(reply, "ports");
-        for (const Json *port = ports ? ports->child : NULL; port; port = port->next)
+        for (const Json *port = json_first(reply, "ports"); port; port = port->next)
         {
             s32 number = (s32)json_get_int(port, "port", 0, 0, 65535);
             if (strcmp(json_get_str(port, "protocol", "tcp"), "tcp") != 0 || number == last_port)
@@ -1186,14 +1156,9 @@ static s32 command_ports(Args *a)
         json_free(replies[i]);
     }
     scratch_end(scratch);
-    if (!choice.count)
-    {
-        choice_free();
-        notify(false, pane_count && unsupported == pane_count ? "this Rex server can't list ports"
-                                                              : "nothing listens on a port in this tab's windows");
-        return 0;
-    }
-    return choice_open("open port ", ports_on_pick, "ports");
+    return choice_open("open port ", ports_on_pick, "ports",
+                       pane_count && unsupported == pane_count ? "this Rex server can't list ports"
+                                                               : "nothing listens on a port in this tab's windows");
 }
 
 // ---------------------------------------------------------------------------
@@ -1313,33 +1278,32 @@ static void pane_on_edge_split(void *context, const Json *payload, const Json *e
 // places, and that one closes. No view is asked for until all of it is done.
 static s32 command_windowmove(Args *a)
 {
-    s32 d = pane_direction(command_arg(a, 1));
+    s32 d = command_direction_arg(a);
     if (d < 0)
     {
-        fail("windowmove: left, down, up or right");
         return -1;
     }
     const char *direction = d == 0 || d == 3 ? "horizontal" : "vertical";
     bool after = d == 1 || d == 3;
-    const Pane *p = pane_focused();
+    const Pane *pane = pane_focused();
     const Json *layout = json_get(view_tiled_layer(), "layout"), *split = json_get(layout, "split");
     bool at_edge;
-    if (!p || !split || !pane_is_in_layout(layout, p->block_id, direction, after, &at_edge) || at_edge)
+    if (!pane || !split || !pane_is_in_layout(layout, pane->block_id, direction, after, &at_edge) || at_edge)
     {
         return 0; // (alone, a float, or there already)
     }
     f64 share =
-        1.0 / (pane_count_along(layout, p->block_id, direction) + 1); // (as wide as the others, were they equal)
+        1.0 / (pane_count_along(layout, pane->block_id, direction) + 1); // (as wide as the others, were they equal)
     Buffer b = {0};
     buffer_printf(&b, "\"direction\":\"%s\",\"side\":\"%s\",\"focus\":false,\"ratio\":%.4f", direction,
                   after ? "after" : "before", after ? 1 - share : share);
     json_kv(&b, "anchor_id", json_get_str(split, "split_id", ""));
     buffer_append_text(&b, ",\"layout\":{\"block\":");
-    view_block(&b, p->buffer_id);
+    view_block(&b, pane->buffer_id);
     buffer_append_byte(&b, '}');
     view_change_begin();
     PaneToEdge move = {.run = app.view_run};
-    copy_text(move.block_id, sizeof move.block_id, p->block_id);
+    copy_text(move.block_id, sizeof move.block_id, pane->block_id);
     if (!session_call_with("session.new_split", (char *)b.p, pane_on_edge_split, &move, sizeof move))
     {
         app.view_change_count++;
@@ -1385,8 +1349,8 @@ static s32 command_windowbalance(Args *a)
 static s32 command_windowscroll(Args *a)
 {
     const char *w = a->argc > 1 ? a->argv[1] : "";
-    Pane *p = pane_focused();
-    s32 page = p ? MAX(p->h - 1, 1) : 20;
+    Pane *pane = pane_focused();
+    s32 page = pane ? MAX(pane->h - 1, 1) : 20;
     if (!strcmp(w, "pageup"))
     {
         pane_scroll_focused(-page);

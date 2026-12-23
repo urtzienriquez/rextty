@@ -202,18 +202,9 @@ static void gui_on_im_commit(GtkIMContext *im, const char *text, gpointer user_d
         memcpy(gui.im_text, text, n + 1);
         return;
     }
-    if (gui.in_key)
-    { // (too long for a key's text, a phrase say: typed as text, whole)
-        if (gui.started)
-        {
-            app_text(text, n);
-        }
-        gui_after_events();
-        return;
-    }
     if (gui.started)
-    { // (an input method committing on its own)
-        app_text(text, strlen(text));
+    { // (an input method committing on its own, or text too long for a key's, a phrase say)
+        app_text(text, n);
         gui_after_events();
     }
 }
@@ -295,8 +286,8 @@ static gboolean gui_on_key(GtkEventControllerKey *c, guint keyval, guint keycode
     // up to 8 bytes each, past the key itself)
     u8 out[64 + 8 * sizeof gui.im_text];
     u64 n = 0;
-    Pane *p = pane_focused();
-    if (p && p->term)
+    Pane *pane = pane_focused();
+    if (pane && pane->term)
     {
         KeyInput in = {
             .keycode = keycode,
@@ -308,7 +299,7 @@ static gboolean gui_on_key(GtkEventControllerKey *c, guint keyval, guint keycode
             .utf8 = utf8,
             .unshifted = gui_key_unshifted(ev, keycode),
         };
-        n = keyenc_encode(&gui.keys, p->term, &in, out, sizeof out);
+        n = keyenc_encode(&gui.keys, pane->term, &in, out, sizeof out);
     }
     Key k = {gui_key_codepoint(keyval), gui_key_mods(mods)};
     if (k.cp < 0 && utf8[0])

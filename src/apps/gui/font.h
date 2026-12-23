@@ -87,7 +87,7 @@ static s32 font_face_for(u32 cp, s32 style, bool emoji);
 static s32 font_shape(s32 face, const u32 *cps, const u32 *clusters, s32 n, ShapedGlyph *out, s32 cap);
 static void font_set_features(const char *list);
 // A glyph drawn here (box drawing and friends), `cells` wide.
-static bool font_sprite(u32 cp, s32 cells, Glyph *g);
+static Glyph font_sprite(u32 cp, s32 cells);
 // a line or cursor shape covering `cells` cells
 static Glyph font_deco(s32 kind, s32 cells);
 

@@ -41,7 +41,6 @@ static void frontend_option_defaults(Options *defaults)
             gui_option_defaults(defaults);
             return;
         case FRONTEND_TERMINAL:
-            tui_option_defaults(defaults);
             return;
     }
 }
@@ -125,7 +124,6 @@ static void frontend_restore_terminal(void)
     switch (frontend_kind)
     {
         case FRONTEND_WINDOW:
-            gui_restore_terminal();
             return;
         case FRONTEND_TERMINAL:
             tui_restore_terminal();

@@ -4,7 +4,7 @@
 
 // the tiled pane that the focus goes to from p that way (0 left, 1 down, 2 up, 3 right), as Rex's focus_direction
 // chooses: of several beside it, the one focused last. NULL: none, or only Rex knows.
-static Pane *pane_to_focus(Pane *p, s32 dir);
+static Pane *pane_to_focus(Pane *pane, s32 dir);
 // the window of the tab focused before the current one (Neovim's <C-w>p), NULL: none
 static Pane *pane_focused_before(void);
 static s32 command_windowswap(Args *a);
@@ -12,8 +12,10 @@ static s32 command_windowmove(Args *a);
 static void choice_free(void);
 static void choice_begin(void);
 static void choice_add(const char *id, const char *line);
-// refresh: the command that makes the list (PickerOptions.refresh), or NULL
-static s32 choice_open(const char *prompt, PickDone done, const char *refresh);
+// done: called with the choice (choice.ids[index]) when there is one; refresh: the command that makes the list
+// (PickerOptions.refresh), or NULL; empty: said when there is nothing to choose (NULL: an error)
+typedef void (*ChoiceDone)(s32 index);
+static s32 choice_open(const char *prompt, ChoiceDone done, const char *refresh, const char *empty);
 // a pane, hidden or in a tab, into a new tab before before_tab ("": last); then: called once it is there
 typedef void (*PaneInNewTab)(const char *window_id, const char *block_id);
 static void pane_to_new_tab(const char *block_id, const char *before_tab, PaneInNewTab then);

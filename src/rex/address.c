@@ -271,9 +271,10 @@ static bool address_is_private_link(s32 fd)
     return a != ADDRESS_LINK_OTHER && a == b;
 }
 
-// ssh's arguments to reach the machine, then `extra` (NULL-terminated), in argv (room for max_args)
+// ssh's arguments to reach the machine, `extra` (NULL-terminated) among them, and the command to run there (NULL:
+// none), in argv (room for max_args)
 static void address_ssh_argv(const RexAddress *address, const char **argv, s32 max_args, char *port, u64 port_size,
-                             char *destination, u64 destination_size, const char *const *extra)
+                             char *destination, u64 destination_size, const char *const *extra, const char *command)
 {
     s32 count = 0;
     argv[count++] = "ssh";
@@ -287,13 +288,17 @@ static void address_ssh_argv(const RexAddress *address, const char **argv, s32 m
         argv[count++] = "-p";
         argv[count++] = port;
     }
-    for (; *extra && count < max_args - 3; extra++)
+    for (; *extra && count < max_args - 4; extra++)
     {
         argv[count++] = *extra;
     }
     snprintf(destination, destination_size, "%s%s%s", address->user, address->user[0] ? "@" : "", address->host);
     argv[count++] = "--";
     argv[count++] = destination;
+    if (command)
+    {
+        argv[count++] = command;
+    }
     argv[count] = NULL;
 }
 
@@ -345,18 +350,10 @@ static s32 address_ssh_failed(const RexAddress *address)
 // ask the machine where its Rex server listens (rex-rune asks the same way)
 static s32 address_ssh_ask_socket(RexAddress *address)
 {
-    const char *extra[] = {"printf %s \"${REX_SOCKET:-${REX_RUNTIME_DIR:-/run/user/$(id -u)/rex}/server.sock}\"", NULL};
-    const char *argv[16];
+    const char *extra[] = {NULL}, *argv[16];
     char port[8], destination[sizeof address->user + sizeof address->host + 1];
-    address_ssh_argv(address, argv, array_count(argv), port, sizeof port, destination, sizeof destination, extra);
-    // (the command goes after the destination)
-    s32 count = 0;
-    while (argv[count])
-    {
-        count++;
-    }
-    const char *command = argv[count - 3];
-    argv[count - 3] = argv[count - 2], argv[count - 2] = argv[count - 1], argv[count - 1] = command;
+    address_ssh_argv(address, argv, array_count(argv), port, sizeof port, destination, sizeof destination, extra,
+                     "printf %s \"${REX_SOCKET:-${REX_RUNTIME_DIR:-/run/user/$(id -u)/rex}/server.sock}\"");
     s32 out_fd;
     pid_t pid = address_ssh_spawn(argv, &out_fd);
     if (pid < 0)
@@ -435,7 +432,7 @@ static const char *address_socket(RexAddress *address)
     const char *extra[] = {"-N", "-o", "ExitOnForwardFailure=yes", "-o", "StreamLocalBindMask=0177", "-L", spec, NULL};
     const char *argv[24];
     char port[8], destination[sizeof address->user + sizeof address->host + 1];
-    address_ssh_argv(address, argv, array_count(argv), port, sizeof port, destination, sizeof destination, extra);
+    address_ssh_argv(address, argv, array_count(argv), port, sizeof port, destination, sizeof destination, extra, NULL);
     pid_t pid = address_ssh_spawn(argv, NULL);
     if (pid < 0)
     {

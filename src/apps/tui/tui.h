@@ -8,8 +8,7 @@
 static s32 tui_run(const char *name);
 // the terminal's part of frontend.h (frontend.c calls them; frontend.h says what each does)
 static void tui_set_clipboard(const char *text, u64 n);
-static void tui_pane_created(Pane *p);
-static void tui_option_defaults(Options *defaults);
+static void tui_pane_created(Pane *pane);
 static void tui_theme_changed(const Theme *theme);
 static void tui_restore_terminal(void);
 

@@ -14,11 +14,11 @@ static s32 image_texture_count, image_texture_capacity;
 static GlImage *gui_frame_images;
 static s32 frame_image_count, frame_image_capacity;
 
-static const ImageTex *gui_image_texture(Pane *p, const PaneImage *m)
+static const ImageTex *gui_image_texture(Pane *pane, const PaneImage *m)
 {
     for (s32 i = 0; i < image_texture_count; i++)
     {
-        if (gui_image_textures[i].pane == p->gen && gui_image_textures[i].id == m->id &&
+        if (gui_image_textures[i].pane == pane->gen && gui_image_textures[i].id == m->id &&
             gui_image_textures[i].gen == m->gen)
         {
             gui_image_textures[i].used = true;
@@ -26,7 +26,7 @@ static const ImageTex *gui_image_texture(Pane *p, const PaneImage *m)
         }
     }
     ImagePixels px;
-    if (!pane_image_pixels(p, m->id, &px))
+    if (!pane_image_pixels(pane, m->id, &px))
     {
         return NULL;
     }
@@ -66,7 +66,7 @@ static const ImageTex *gui_image_texture(Pane *p, const PaneImage *m)
         return NULL;
     }
     ImageTex *t = arena_array_push(gui.arena, gui_image_textures, image_texture_count, image_texture_capacity);
-    *t = (ImageTex){p->gen, m->gen, m->id, tex, (s32)px.w, (s32)px.h, true};
+    *t = (ImageTex){pane->gen, m->gen, m->id, tex, (s32)px.w, (s32)px.h, true};
     return t;
 }
 
@@ -81,16 +81,16 @@ static void gui_images_build(s32 cw, s32 ch)
     s32 bottom = picker_top(); // (the minibuffer covers the rest)
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        Pane *p = app.panes[i];
-        s32 vis_w = MIN(p->w, app.scr.cols - p->x), vis_h = MIN(p->h, bottom - p->y);
-        if (!p->image_count || vis_w <= 0 || vis_h <= 0)
+        Pane *pane = app.panes[i];
+        s32 vis_w = MIN(pane->w, app.scr.cols - pane->x), vis_h = MIN(pane->h, bottom - pane->y);
+        if (!pane->image_count || vis_w <= 0 || vis_h <= 0)
         {
             continue;
         }
-        for (s32 k = 0; k < p->image_count; k++)
+        for (s32 k = 0; k < pane->image_count; k++)
         {
-            const PaneImage *m = &p->imgs[k];
-            const ImageTex *t = gui_image_texture(p, m);
+            const PaneImage *m = &pane->imgs[k];
+            const ImageTex *t = gui_image_texture(pane, m);
             if (!t)
             {
                 continue;
@@ -99,16 +99,16 @@ static void gui_images_build(s32 cw, s32 ch)
                 .tex = t->tex,
                 .tex_w = t->w,
                 .tex_h = t->h,
-                .x = (p->x + m->col) * cw + (s32)m->ox,
-                .y = (p->y + m->row) * ch + (s32)m->oy,
+                .x = (pane->x + m->col) * cw + (s32)m->ox,
+                .y = (pane->y + m->row) * ch + (s32)m->oy,
                 .w = (s32)m->w,
                 .h = (s32)m->h,
                 .sx = (f32)m->sx,
                 .sy = (f32)m->sy,
                 .sw = (f32)m->sw,
                 .sh = (f32)m->sh,
-                .clip_x = p->x * cw,
-                .clip_y = p->y * ch,
+                .clip_x = pane->x * cw,
+                .clip_y = pane->y * ch,
                 .clip_w = vis_w * cw,
                 .clip_h = vis_h * ch,
                 .above_text = m->layer == GHOSTTY_IMAGE_LAYER_ABOVE_TEXT,
@@ -119,8 +119,8 @@ static void gui_images_build(s32 cw, s32 ch)
     for (s32 i = 0; i < image_texture_count; i++)
     {
         ImageTex *t = &gui_image_textures[i];
-        Pane *p = t->used ? NULL : pane_by_gen(t->pane);
-        if (!t->used && (!p || pane_image_gen(p, t->id) != t->gen))
+        Pane *pane = t->used ? NULL : pane_by_gen(t->pane);
+        if (!t->used && (!pane || pane_image_gen(pane, t->id) != t->gen))
         {
             gl_image_delete(t->tex);
         }

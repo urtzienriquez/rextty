@@ -81,8 +81,7 @@ static bool save_scrollback(const char *sid, const char *bid, Buffer *out)
 
 static const Json *save_view_block(const Json *layer, const char *bid)
 {
-    const Json *bl = json_get(layer, "blocks");
-    for (const Json *b = bl ? bl->child : NULL; b; b = b->next)
+    for (const Json *b = json_first(layer, "blocks"); b; b = b->next)
     {
         if (!strcmp(json_get_str(b, "block_id", ""), bid))
         {
@@ -182,18 +181,15 @@ static void save_block(SaveContext *c, const char *sid, const Json *layer, const
     json_quote_str(j, cwd);
     if (strcmp(label, "shell") != 0)
     {
-        buffer_append_text(j, ",\"label\":");
-        json_quote_str(j, label);
+        json_kv(j, "label", label);
     }
     if (*program)
     {
-        buffer_append_text(j, ",\"program\":");
-        json_quote_str(j, program);
+        json_kv(j, "program", program);
     }
     if (run.len)
     {
-        buffer_append_text(j, ",\"run\":");
-        json_quote_str(j, (char *)run.p);
+        json_kv(j, "run", (char *)run.p);
         buffer_append_text(j, start ? ",\"start\":true" : ",\"start\":false");
     }
     Buffer sb = {0};
@@ -204,8 +200,7 @@ static void save_block(SaveContext *c, const char *sid, const Json *layer, const
         snprintf(path, sizeof path, "%s/%s", tmp, name);
         if (file_write(path, sb.p, sb.len))
         {
-            buffer_append_text(j, ",\"scrollback\":");
-            json_quote_str(j, name);
+            json_kv(j, "scrollback", name);
         }
         else
         {
@@ -277,8 +272,7 @@ static s32 save_hidden(SaveContext *c, const char *sid, const char *tmp, const c
         return 0;
     }
     s32 count = 0;
-    const Json *blocks = json_get(list, "blocks");
-    for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+    for (const Json *b = json_first(list, "blocks"); b; b = b->next)
     {
         HiddenPane hidden;
         if (!hidden_from_block(b, &hidden) || help_block_is_unsaved(hidden.label))
@@ -331,13 +325,11 @@ static s32 save_now_in(const char *name, char *msg, u64 msglen)
     Buffer j = {0};
     buffer_printf(&j, "{\"version\":%d,\"name\":", SAVED_VERSION);
     json_quote_str(&j, name);
-    buffer_append_text(&j, ",\"label\":");
-    json_quote_str(&j, json_get_str(view, "label", app.session_label));
+    json_kv(&j, "label", json_get_str(view, "label", app.session_label));
     buffer_printf(&j, ",\"saved_at\":%" PRId64 ",\"windows\":[", (s64)time(NULL));
     const char *active = json_get_str(view, "active_window_id", "");
-    const Json *tabs = json_get(view, "windows");
     s32 wi = 0, active_at = 0;
-    for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next, wi++)
+    for (const Json *w = json_first(view, "windows"); w; w = w->next, wi++)
     {
         if (!strcmp(json_get_str(w, "window_id", ""), active))
         {

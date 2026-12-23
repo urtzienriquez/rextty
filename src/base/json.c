@@ -37,24 +37,11 @@ static s32 json_hex4(const char *p, const char *end, u32 *out)
     u32 v = 0;
     for (s32 i = 0; i < 4; i++)
     {
-        char c = p[i];
-        v <<= 4;
-        if (c >= '0' && c <= '9')
-        {
-            v |= (u32)(c - '0');
-        }
-        else if (c >= 'a' && c <= 'f')
-        {
-            v |= (u32)(c - 'a' + 10);
-        }
-        else if (c >= 'A' && c <= 'F')
-        {
-            v |= (u32)(c - 'A' + 10);
-        }
-        else
+        if (!isxdigit((u8)p[i]))
         {
             return -1;
         }
+        v = v << 4 | (u32)(isdigit((u8)p[i]) ? p[i] - '0' : (p[i] | 0x20) - 'a' + 10);
     }
     *out = v;
     return 0;
@@ -87,63 +74,44 @@ static s32 json_parse_string(Parser *ps, char **out, u64 *outlen)
         {
             goto fail;
         }
-        switch (*ps->p)
+        if (*ps->p == 'u')
         {
-            case '"':
-                buffer_append_byte(b, '"');
-                break;
-            case '\\':
-                buffer_append_byte(b, '\\');
-                break;
-            case '/':
-                buffer_append_byte(b, '/');
-                break;
-            case 'b':
-                buffer_append_byte(b, '\b');
-                break;
-            case 'f':
-                buffer_append_byte(b, '\f');
-                break;
-            case 'n':
-                buffer_append_byte(b, '\n');
-                break;
-            case 'r':
-                buffer_append_byte(b, '\r');
-                break;
-            case 't':
-                buffer_append_byte(b, '\t');
-                break;
-            case 'u': {
-                u32 cp;
-                if (json_hex4(ps->p + 1, ps->end, &cp))
+            u32 cp;
+            if (json_hex4(ps->p + 1, ps->end, &cp))
+            {
+                goto fail;
+            }
+            ps->p += 4;
+            if (cp >= 0xD800 && cp < 0xDC00)
+            { // a surrogate pair
+                u32 lo;
+                if (ps->end - ps->p >= 7 && ps->p[1] == '\\' && ps->p[2] == 'u' &&
+                    !json_hex4(ps->p + 3, ps->end, &lo) && lo >= 0xDC00 && lo < 0xE000)
                 {
-                    goto fail;
+                    cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                    ps->p += 6;
                 }
-                ps->p += 4;
-                if (cp >= 0xD800 && cp < 0xDC00)
-                { // a surrogate pair
-                    u32 lo;
-                    if (ps->end - ps->p >= 7 && ps->p[1] == '\\' && ps->p[2] == 'u' &&
-                        !json_hex4(ps->p + 3, ps->end, &lo) && lo >= 0xDC00 && lo < 0xE000)
-                    {
-                        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                        ps->p += 6;
-                    }
-                    else
-                    {
-                        cp = 0xFFFD;
-                    }
-                }
-                else if ((cp >= 0xDC00 && cp < 0xE000) || cp == 0)
-                { // (a NUL would end the text for everything that reads it as a C string)
+                else
+                {
                     cp = 0xFFFD;
                 }
-                char encoded[4];
-                buffer_append(b, encoded, (u64)utf8_encode(cp, encoded));
-                break;
             }
-            default:
+            else if ((cp >= 0xDC00 && cp < 0xE000) || cp == 0)
+            { // (a NUL would end the text for everything that reads it as a C string)
+                cp = 0xFFFD;
+            }
+            char encoded[4];
+            buffer_append(b, encoded, (u64)utf8_encode(cp, encoded));
+        }
+        else
+        {
+            static const char letters[] = "\"\\/bfnrt", meant[] = "\"\\/\b\f\n\r\t";
+            const char *letter = memchr(letters, *ps->p, sizeof letters - 1);
+            if (!letter)
+            {
                 goto fail;
+            }
+            buffer_append_byte(b, (u8)meant[letter - letters]);
         }
         ps->p++;
     }
@@ -359,6 +327,12 @@ static const Json *json_get(const Json *obj, const char *key)
         }
     }
     return NULL;
+}
+
+static const Json *json_first(const Json *obj, const char *key)
+{
+    const Json *member = json_get(obj, key);
+    return member ? member->child : NULL;
 }
 
 static const char *json_get_str(const Json *obj, const char *key, const char *def)

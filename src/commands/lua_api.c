@@ -406,6 +406,18 @@ static s32 lua_api_action_list(lua_State *l)
     return 1;
 }
 
+static UserCommand *lua_api_user_command(const char *name)
+{
+    for (s32 i = 0; i < app.user_command_count; i++)
+    {
+        if (!strcmp(app.user_commands[i].name, name))
+        {
+            return &app.user_commands[i];
+        }
+    }
+    return NULL;
+}
+
 // rextty.command.set(name, fn, opts): a command of your own (opts.desc: its help)
 static s32 lua_api_command_set(lua_State *l)
 {
@@ -420,17 +432,13 @@ static s32 lua_api_command_set(lua_State *l)
     {
         desc = lua_api_string_field(l, 3, "desc");
     }
-    lua_pushvalue(l, 2);
-    s32 ref = luaL_ref(l, LUA_REGISTRYINDEX);
-    for (s32 i = 0; i < app.user_command_count; i++)
+    s32 ref = lua_api_function_ref(l, 2);
+    UserCommand *known = lua_api_user_command(name);
+    if (known)
     {
-        if (strcmp(app.user_commands[i].name, name) != 0)
-        {
-            continue;
-        }
-        config_unref(app.user_commands[i].lua_ref);
-        app.user_commands[i].lua_ref = ref;
-        app.user_commands[i].desc = arena_copy_text(config_arena, desc);
+        config_unref(known->lua_ref);
+        known->lua_ref = ref;
+        known->desc = arena_copy_text(config_arena, desc);
         return 0;
     }
     *arena_array_push(config_arena, app.user_commands, app.user_command_count, app.user_command_capacity) =
@@ -440,16 +448,11 @@ static s32 lua_api_command_set(lua_State *l)
 
 static s32 lua_api_command_del(lua_State *l)
 {
-    const char *name = luaL_checkstring(l, 1);
-    for (s32 i = 0; i < app.user_command_count; i++)
+    UserCommand *known = lua_api_user_command(luaL_checkstring(l, 1));
+    if (known)
     {
-        if (strcmp(app.user_commands[i].name, name) != 0)
-        {
-            continue;
-        }
-        config_unref(app.user_commands[i].lua_ref);
-        app.user_commands[i] = app.user_commands[--app.user_command_count];
-        break;
+        config_unref(known->lua_ref);
+        *known = app.user_commands[--app.user_command_count];
     }
     return 0;
 }
@@ -679,7 +682,7 @@ static s32 lua_api_tab_list(lua_State *l)
 // shown
 static void lua_api_push_buffer(lua_State *l, const PaneInfo *info)
 {
-    Pane *p = pane_by_id(view_window_of(info->block_id));
+    Pane *pane = pane_by_id(view_window_of(info->block_id));
     const Activity *activity = activity_get(info->block_id);
     lua_createtable(l, 0, 20);
     lua_pushstring(l, info->block_id), lua_setfield(l, -2, "id");
@@ -694,7 +697,7 @@ static void lua_api_push_buffer(lua_State *l, const PaneInfo *info)
     lua_pushboolean(l, info->floating), lua_setfield(l, -2, "floating");
     lua_pushboolean(l, info->hidden), lua_setfield(l, -2, "hidden");
     char cwd[4096];
-    pane_cwd(p, cwd, sizeof cwd);
+    pane_cwd(pane, cwd, sizeof cwd);
     lua_pushstring(l, *cwd ? cwd : activity ? activity->cwd : ""), lua_setfield(l, -2, "cwd");
     const char *title = title_own(info->block_id);
     lua_pushstring(l, title), lua_setfield(l, -2, "title");
@@ -702,21 +705,22 @@ static void lua_api_push_buffer(lua_State *l, const PaneInfo *info)
     program = program ? program : activity ? activity->program : "";
     lua_pushstring(l, program), lua_setfield(l, -2, "program");
     char buffertype[64]; // (a pane not shown: its program's name, as it would be shown)
-    buffertype_of(p, buffertype, sizeof buffertype);
-    lua_pushstring(l, p ? buffertype : program), lua_setfield(l, -2, "buffertype");
+    buffertype_of(pane, buffertype, sizeof buffertype);
+    lua_pushstring(l, pane ? buffertype : program), lua_setfield(l, -2, "buffertype");
     lua_pushstring(l, activity_state_word(info->block_id)), lua_setfield(l, -2, "status");
     lua_pushboolean(l, !strcmp(info->block_id, app.focused_buffer)), lua_setfield(l, -2, "focused");
     bool shown = view_block_visible(info->block_id);
     lua_pushboolean(l, shown), lua_setfield(l, -2, "shown");
-    bool exited = (p && p->exited) || (activity && activity->exited);
+    bool exited = (pane && pane->exited) || (activity && activity->exited);
     lua_pushboolean(l, exited), lua_setfield(l, -2, "exited");
     if (exited)
     {
-        lua_pushinteger(l, p && p->exited ? p->exit_code : activity->exit_code), lua_setfield(l, -2, "exit_code");
+        lua_pushinteger(l, pane && pane->exited ? pane->exit_code : activity->exit_code),
+            lua_setfield(l, -2, "exit_code");
     }
-    if (p)
+    if (pane)
     { // (known from its output: only a pane rextty shows)
-        lua_pushboolean(l, p->at_prompt), lua_setfield(l, -2, "at_prompt");
+        lua_pushboolean(l, pane->at_prompt), lua_setfield(l, -2, "at_prompt");
     }
 }
 
@@ -728,28 +732,14 @@ static void lua_api_push_window(lua_State *l, const char *block_id, const char *
     lua_pushstring(l, view_buffer_of(block_id)), lua_setfield(l, -2, "buffer");
     lua_pushstring(l, tab_id), lua_setfield(l, -2, "tab");
     lua_pushboolean(l, !strcmp(block_id, app.focused)), lua_setfield(l, -2, "focused");
-    const Pane *p = pane_by_id(block_id);
-    if (p && view_block_visible(block_id))
+    const Pane *pane = pane_by_id(block_id);
+    if (pane && view_block_visible(block_id))
     {
-        lua_pushinteger(l, p->x), lua_setfield(l, -2, "x");
-        lua_pushinteger(l, p->y), lua_setfield(l, -2, "y");
-        lua_pushinteger(l, p->w), lua_setfield(l, -2, "cols");
-        lua_pushinteger(l, p->h), lua_setfield(l, -2, "rows");
+        lua_pushinteger(l, pane->x), lua_setfield(l, -2, "x");
+        lua_pushinteger(l, pane->y), lua_setfield(l, -2, "y");
+        lua_pushinteger(l, pane->w), lua_setfield(l, -2, "cols");
+        lua_pushinteger(l, pane->h), lua_setfield(l, -2, "rows");
     }
-}
-
-// the tab a window is in, NULL for a hidden buffer's block
-static const char *lua_api_window_tab(const char *block_id)
-{
-    const Json *tabs = json_get(app.view, "windows");
-    for (const Json *tab = tabs ? tabs->child : NULL; tab; tab = tab->next)
-    {
-        if (view_tab_block(tab, block_id, NULL))
-        {
-            return json_get_str(tab, "window_id", "");
-        }
-    }
-    return NULL;
 }
 
 // rextty.window.list(): the session's windows, every tab's
@@ -759,7 +749,7 @@ static s32 lua_api_window_list(lua_State *l)
     s32 count = 0;
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        const char *tab_id = lua_api_window_tab(app.panes[i]->block_id);
+        const char *tab_id = json_get_str(view_tab_of(app.view, app.panes[i]->block_id), "window_id", NULL);
         if (tab_id)
         {
             lua_api_push_window(l, app.panes[i]->block_id, tab_id);
@@ -771,7 +761,7 @@ static s32 lua_api_window_list(lua_State *l)
 
 static s32 lua_api_window_current(lua_State *l)
 {
-    const char *tab_id = lua_api_window_tab(app.focused);
+    const char *tab_id = json_get_str(view_tab_of(app.view, app.focused), "window_id", NULL);
     if (!tab_id)
     {
         return lua_pushnil(l), 1;
@@ -780,20 +770,6 @@ static s32 lua_api_window_current(lua_State *l)
     return 1;
 }
 
-static s32 lua_api_buffer_current(lua_State *l)
-{
-    clear_error(); // (a call from Lua starts clean: only the first error is kept)
-    PaneInfo info;
-    if (target_pane(NULL, &info))
-    {
-        clear_error();
-        return lua_pushnil(l), 1;
-    }
-    lua_api_push_buffer(l, &info);
-    return 1;
-}
-
-// rextty.buffer.get(target): the pane a target names, or nil
 static s32 lua_api_buffer_get(lua_State *l)
 {
     clear_error(); // (a call from Lua starts clean: only the first error is kept)
@@ -806,6 +782,12 @@ static s32 lua_api_buffer_get(lua_State *l)
     }
     lua_api_push_buffer(l, &info);
     return 1;
+}
+
+static s32 lua_api_buffer_current(lua_State *l)
+{
+    lua_settop(l, 0); // (no target: the current one)
+    return lua_api_buffer_get(l);
 }
 
 // whether a pane is in the tab a target names (its number, id, its end or its name; 0: the one on screen)
@@ -1030,16 +1012,16 @@ static s32 lua_api_autocmd_set(lua_State *l)
     const char *event = luaL_checkstring(l, 1);
     luaL_checktype(l, 2, LUA_TFUNCTION);
     bool known = false;
+    char events[400] = "";
+    u64 used = 0;
     for (u64 i = 0; i < array_count(autocmd_events); i++)
     {
         known = known || !strcmp(autocmd_events[i], event);
+        text_append(events, sizeof events, &used, i ? ", " : "", autocmd_events[i]);
     }
     if (!known)
     {
-        return luaL_error(l,
-                          "autocmd: no event '%s' (attached, session_changed, tab_changed, window_changed, buffertype, "
-                          "theme_changed)",
-                          event);
+        return luaL_error(l, "autocmd: no event '%s' (%s)", event, events);
     }
     lua_getfield(l, LUA_REGISTRYINDEX, AUTOCMDS);
     lua_createtable(l, 0, 3);
@@ -1516,8 +1498,7 @@ static s32 lua_api_ui_select(lua_State *l)
     LuaPick r = {.generation = config_generation};
     lua_pushvalue(l, 1);
     r.items_ref = luaL_ref(l, LUA_REGISTRYINDEX);
-    lua_pushvalue(l, 3);
-    r.fn_ref = luaL_ref(l, LUA_REGISTRYINDEX);
+    r.fn_ref = lua_api_function_ref(l, 3);
     PickerOptions picker_options = {.prompt = prompt && *prompt ? prompt : "> "};
     s32 ok = picker_open(labels, n, &picker_options, lua_api_on_select_done, &r, sizeof r);
     lua_settop(l, base - 1);
@@ -1562,8 +1543,7 @@ static s32 lua_api_ui_input(lua_State *l)
         def = lua_tostring(l, -1);
     }
     luaL_checktype(l, 2, LUA_TFUNCTION);
-    lua_pushvalue(l, 2);
-    LuaPick pick = {.fn_ref = luaL_ref(l, LUA_REGISTRYINDEX), .generation = config_generation};
+    LuaPick pick = {.fn_ref = lua_api_function_ref(l, 2), .generation = config_generation};
     prompt_open(prompt, def, false, lua_api_on_input_done, &pick, sizeof pick);
     return 0;
 }
@@ -1617,8 +1597,7 @@ static s32 lua_api_timer_set(lua_State *l)
     {
         return luaL_error(l, "timer.set: a time is 0 ms or more");
     }
-    lua_pushvalue(l, 2);
-    s32 ref = luaL_ref(l, LUA_REGISTRYINDEX);
+    s32 ref = lua_api_function_ref(l, 2);
     lua_pushinteger(l, async_timer_set(ms, every, ref));
     return 1;
 }
@@ -1652,12 +1631,12 @@ static Pane *lua_api_opts_pane_here(lua_State *l, s32 index, const char *functio
 {
     PaneInfo info;
     lua_api_opts_pane(l, index, function, &info);
-    Pane *p = pane_by_id(info.block_id);
-    if (!p || !p->term)
+    Pane *pane = pane_by_id(info.block_id);
+    if (!pane || !pane->term)
     {
         luaL_error(l, "%s: the buffer isn't in the session shown", function);
     }
-    return p;
+    return pane;
 }
 
 // a mark's name: one character
@@ -1678,7 +1657,7 @@ static s32 lua_api_mark_set(lua_State *l)
 {
     clear_error(); // (a call from Lua starts clean: only the first error is kept)
     u32 name = lua_api_mark_name(l, "mark.set");
-    Pane *p = lua_api_opts_pane_here(l, 2, "mark.set");
+    Pane *pane = lua_api_opts_pane_here(l, 2, "mark.set");
     Pane *normal_pane_now;
     Point at = {0, -1};
     if (lua_istable(l, 2))
@@ -1692,11 +1671,11 @@ static s32 lua_api_mark_set(lua_State *l)
         at.x = lua_isnil(l, -1) ? 0 : (s32)luaL_checkinteger(l, -1);
         lua_pop(l, 2);
     }
-    if (at.y < 0 && !(normal_where(&normal_pane_now, &at) && normal_pane_now == p))
+    if (at.y < 0 && !(normal_where(&normal_pane_now, &at) && normal_pane_now == pane))
     {
         return luaL_error(l, "mark.set: a line, or NORMAL mode on the buffer");
     }
-    if (mark_set_at(name, p, at))
+    if (mark_set_at(name, pane, at))
     {
         return lua_api_raise(l, NULL);
     }
@@ -1709,8 +1688,8 @@ static s32 lua_api_mark_del(lua_State *l)
     clear_error(); // (a call from Lua starts clean: only the first error is kept)
     u32 name = lua_api_mark_name(l, "mark.del");
     bool global = name >= 'A' && name <= 'Z'; // (any pane's)
-    Pane *p = global ? NULL : lua_api_opts_pane_here(l, 2, "mark.del");
-    lua_pushboolean(l, mark_delete(name, p ? p->buffer_id : ""));
+    Pane *pane = global ? NULL : lua_api_opts_pane_here(l, 2, "mark.del");
+    lua_pushboolean(l, mark_delete(name, pane ? pane->buffer_id : ""));
     return 1;
 }
 
@@ -1744,10 +1723,10 @@ static s32 lua_api_mark_list(lua_State *l)
         one_pane = !lua_isnil(l, -1);
         lua_pop(l, 1);
     }
-    Pane *p = one_pane ? lua_api_opts_pane_here(l, 1, "mark.list") : NULL;
+    Pane *pane = one_pane ? lua_api_opts_pane_here(l, 1, "mark.list") : NULL;
     ArenaTemp scratch = scratch_begin(NULL);
     MarkInfo *items;
-    s32 count = mark_list(scratch.arena, p ? p->buffer_id : NULL, &items);
+    s32 count = mark_list(scratch.arena, pane ? pane->buffer_id : NULL, &items);
     lua_createtable(l, count, 0);
     for (s32 i = 0; i < count; i++)
     {
@@ -1867,13 +1846,8 @@ static s32 lua_api_system(lua_State *l)
     {
         return luaL_error(l, "system: the options are a table ({ cwd = ..., stdin = ..., timeout_ms = ... })");
     }
-    s32 ref = 0;
-    if (lua_isfunction(l, on_exit))
-    {
-        lua_pushvalue(l, on_exit);
-        ref = luaL_ref(l, LUA_REGISTRYINDEX);
-    }
-    else if (!lua_isnoneornil(l, on_exit))
+    s32 ref = lua_api_function_ref(l, on_exit);
+    if (!ref && !lua_isnoneornil(l, on_exit))
     {
         return luaL_error(l, "system: on_exit is a function");
     }

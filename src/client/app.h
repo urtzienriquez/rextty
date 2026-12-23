@@ -110,7 +110,7 @@ typedef struct
     BarSession bar_sessions[16];          // the other sessions with agents the bar shows, where to click
     s32 bar_session_count;
     // the bar's message
-    char message[256];
+    char message[512];
     MessageLevel message_level;
     s32 message_agent;           // an agent's notice ("claude · needs permission in …"): its ACT_ state; 0 a message
     char message_agent_word[48]; // what it says of the agent ("needs permission", "done", "failed")

@@ -17,12 +17,6 @@ typedef struct
     s32 x, y, w, h;
 } OverlayBox;
 
-// a pane's name: its program's title, the one rextty gave it, or its terminal's ("shell")
-static const char *title_of_block(const char *block_id, char *buf, u64 n);
-static const char *tab_name(const Tab *w, char *buf, u64 n);
-// in the active window of the session on screen
-static bool view_block_visible(const char *block_id);
-static void app_title_mark_dirty(void);
 // columns: one per character
 // s in exactly width columns (padded, or cut with …)
 static void draw_text_cell(Buffer *b, const char *s, s32 width);
@@ -33,13 +27,13 @@ static u32 draw_bar_tint_color(u32 status_color);
 static u32 draw_tint(u32 base, u32 mode_color);
 static void draw_bar(void);
 static void draw_dividers(s32 z);
-static bool pane_is_holding(Pane *p);
+static bool pane_is_holding(Pane *pane);
 static void app_redraw_all(void);
 static void draw_frame(const FloatLayer *f, s32 z);
 // the panes' sizes, in the middle of each, for a while (a resize: the window's, a border's)
 static void draw_sizes_show(void);
 // draw them while they are wanted
 static void draw_sizes(void);
-static bool draw_overlay_wanted(char *text, u64 n, bool *error);
+static bool draw_overlay_wanted(char *text, u64 n);
 
 #endif

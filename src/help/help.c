@@ -520,12 +520,6 @@ static void help_reader_command(Buffer *b, u64 generation, const char *path, con
     buffer_append_text(b, "]}}");
 }
 
-// the hidden mark at the end of a text the reader shows
-static void help_reader_mark(char *out, u64 n, u64 generation)
-{
-    snprintf(out, n, "rextty-page-%" PRIu64 ".", generation); // (the dot: 1 isn't found in 12)
-}
-
 // The reader's next generation. Generations start from a number of this run's own (its pid and the time), so the
 // mark of a text another run gave a pane it adopts isn't taken for this run's.
 static u64 help_reader_next(HelpReader *reader)
@@ -543,14 +537,14 @@ static bool help_block_is_unsaved(const char *label)
     return !strcmp(label, HELP_LABEL) || !strcmp(label, TUTOR_LABEL);
 }
 
-static bool help_reader_is(const HelpReader *reader, const Pane *p)
+static bool help_reader_is(const HelpReader *reader, const Pane *pane)
 {
-    return p && reader->block_id[0] && !strcmp(p->buffer_id, reader->block_id);
+    return pane && reader->block_id[0] && !strcmp(pane->buffer_id, reader->block_id);
 }
 
-static bool help_pane_is(const Pane *p)
+static bool help_pane_is(const Pane *pane)
 {
-    return help_reader_is(&help_state.reader, p);
+    return help_reader_is(&help_state.reader, pane);
 }
 
 // the window its text is read in: the focused one if it shows it, else the block's own (NULL: none)
@@ -561,11 +555,11 @@ static Pane *help_reader_window(const HelpReader *reader)
 }
 
 // The reader shows a file again, from its top, marked with a new generation.
-static void help_reader_send(HelpReader *reader, Pane *p, const char *path)
+static void help_reader_send(HelpReader *reader, Pane *pane, const char *path)
 {
     char line[1200];
     s32 size = snprintf(line, sizeof line, "%" PRIu64 " %s\n", help_reader_next(reader), path);
-    pane_input_send_to(p, line, (u64)MIN(size, (s32)sizeof line - 1));
+    pane_input_send_to(pane, line, (u64)MIN(size, (s32)sizeof line - 1));
 }
 
 typedef struct
@@ -597,25 +591,27 @@ static void help_on_replace_dropped(void *context)
     ((HelpReplace *)context)->reader->opening = false;
 }
 
-// A reader's pane that another run made (its reader may be another build's, which reads what it is sent another
-// way) is replaced by a new one in its place.
-static void help_reader_replace(HelpReader *reader, Pane *p, const char *label, const char *path)
+// A new pane for the reader, made by a Rex method with where it goes; old_block_id: the pane whose place it takes ("":
+// none). reader->opening until it is there.
+static void help_reader_make(HelpReader *reader, const char *label, const char *path, const char *method,
+                             const char *where, const char *old_block_id)
 {
     HelpReplace replace = {.reader = reader};
-    copy_text(replace.old_block_id, sizeof replace.old_block_id, p->block_id);
+    copy_text(replace.old_block_id, sizeof replace.old_block_id, old_block_id);
     reader->block_id[0] = 0;
     reader->shown = (HelpPlace){0};
     reader->opening = true;
     Buffer b = {0};
     buffer_append_text(&b, "{\"session_id\":");
     json_quote_str(&b, app.session_id);
-    buffer_append_text(&b, ",\"anchor_id\":");
-    json_quote_str(&b, p->block_id);
-    buffer_append_text(&b, ",\"direction\":\"horizontal\",\"side\":\"before\",\"focus\":true,\"layout\":{\"block\":");
+    if (*old_block_id)
+    {
+        json_kv(&b, "anchor_id", old_block_id);
+    }
+    buffer_printf(&b, ",%s,\"focus\":true,\"layout\":{\"block\":", where);
     help_reader_command(&b, help_reader_next(reader), path, label);
     buffer_append_text(&b, "}}");
-    rex_call_with(&app.rex, "session.new_split", (char *)b.p, help_on_replaced, help_on_replace_dropped, &replace,
-                  sizeof replace);
+    rex_call_with(&app.rex, method, (char *)b.p, help_on_replaced, help_on_replace_dropped, &replace, sizeof replace);
     buffer_free(&b);
 }
 
@@ -624,36 +620,35 @@ static void help_reader_replace(HelpReader *reader, Pane *p, const char *label, 
 // (reader->opening). NULL if there's none.
 static Pane *help_reader_pane(HelpReader *reader, const char *label, const char *path)
 {
-    Pane *p = help_reader_window(reader);
-    if (p || reader->opening)
+    Pane *pane = help_reader_window(reader);
+    if (pane || reader->opening)
     {
-        return p;
+        return pane;
     }
-    const Json *tabs = json_get(app.view, "windows");
-    for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
+    for (const Json *w = json_first(app.view, "windows"); w; w = w->next)
     {
-        const Json *layers = json_get(w, "layers");
-        for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+        for (const Json *l = json_first(w, "layers"); l; l = l->next)
         {
-            const Json *blocks = json_get(l, "blocks");
-            for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+            for (const Json *b = json_first(l, "blocks"); b; b = b->next)
             {
-                p = pane_by_id(json_get_str(b, "block_id", ""));
-                if (p && !strcmp(json_get_str(b, "label", ""), label))
+                pane = pane_by_id(json_get_str(b, "block_id", ""));
+                if (pane && !strcmp(json_get_str(b, "label", ""), label))
                 {
-                    if (strcmp(p->block_id, reader->made_block_id) != 0)
+                    if (strcmp(pane->block_id, reader->made_block_id) != 0)
                     {
-                        help_reader_replace(reader, p, label, path);
+                        // (another run's reader, maybe another build's, reads what it is sent another way)
+                        help_reader_make(reader, label, path, "session.new_split",
+                                         "\"direction\":\"horizontal\",\"side\":\"before\"", pane->block_id);
                         return NULL;
                     }
-                    copy_text(reader->block_id, sizeof reader->block_id, p->block_id);
+                    copy_text(reader->block_id, sizeof reader->block_id, pane->block_id);
                     if (!reader->pending[0] && !reader->place_pending)
                     { // (its text again, where it was read)
                         reader->pending_place = reader->shown;
                         reader->place_pending = true;
                     }
-                    help_reader_send(reader, p, path);
-                    return p;
+                    help_reader_send(reader, pane, path);
+                    return pane;
                 }
             }
         }
@@ -664,15 +659,15 @@ static Pane *help_reader_pane(HelpReader *reader, const char *label, const char 
 // Shows what is pending (a tag, else a row) once the pane holds all of its text: the reader's mark is there.
 static void help_reader_try_jump(HelpReader *reader)
 {
-    Pane *p = help_reader_window(reader);
-    if ((!reader->pending[0] && !reader->place_pending) || !p || !p->term)
+    Pane *pane = help_reader_window(reader);
+    if ((!reader->pending[0] && !reader->place_pending) || !pane || !pane->term)
     {
         return;
     }
     char mark[64], needle[HELP_MAX_TAG + 2];
-    help_reader_mark(mark, sizeof mark, reader->generation);
+    snprintf(mark, sizeof mark, "rextty-page-%" PRIu64 ".", reader->generation); // (the dot: 1 isn't found in 12)
     Point at;
-    if (!normal_search_first(p->term, mark, &at))
+    if (!normal_search_first(pane->term, mark, &at))
     {
         return; // (not all of it yet)
     }
@@ -680,7 +675,7 @@ static void help_reader_try_jump(HelpReader *reader)
     if (reader->pending[0])
     {
         snprintf(needle, sizeof needle, "*%s*", reader->pending);
-        if (normal_search_first(p->term, needle, &at)) // (not found: the top)
+        if (normal_search_first(pane->term, needle, &at)) // (not found: the top)
         {
             to = (HelpPlace){at.y, at};
         }
@@ -688,28 +683,29 @@ static void help_reader_try_jump(HelpReader *reader)
     reader->pending[0] = 0;
     reader->place_pending = false;
     reader->shown = to;
-    if (p == pane_focused())
+    if (pane == pane_focused())
     {
         normal_sync(); // (NORMAL mode on it now, not at the next frame: the cursor goes on the tag)
     }
-    normal_view_row(p, to.top, to.cursor);
+    normal_view_row(pane, to.top, to.cursor);
 }
 
 // where a reader's pane is read now: NORMAL mode's view and cursor when NORMAL mode is on it, else where it was left
-static HelpPlace help_reader_place(const HelpReader *reader, Pane *p)
+static HelpPlace help_reader_place(const HelpReader *reader, Pane *pane)
 {
-    if (normal_state.on && p->gen == normal_state.gen)
+    if (normal_state.on && pane->gen == normal_state.gen)
     {
-        return (HelpPlace){help_view_row(p), normal_state.cur};
+        return (HelpPlace){help_view_row(pane), normal_state.cur};
     }
     return reader->shown;
 }
 
 // the row at the top of a pane's view
-static s32 help_view_row(Pane *p)
+static s32 help_view_row(Pane *pane)
 {
     GhosttyTerminalScrollbar bar = {0};
-    if (!p || !p->term || ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar) != GHOSTTY_SUCCESS)
+    if (!pane || !pane->term ||
+        ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar) != GHOSTTY_SUCCESS)
     {
         return 0;
     }
@@ -736,11 +732,11 @@ static const char *help_file(void)
     return help_state.path;
 }
 
-static void help_focus(Pane *p)
+static void help_focus(Pane *pane)
 {
-    if (strcmp(app.focused, p->block_id))
+    if (strcmp(app.focused, pane->block_id))
     {
-        pane_focus_block(p->block_id);
+        pane_focus_block(pane->block_id);
     }
 }
 
@@ -756,10 +752,10 @@ static void help_jumps_store(HelpPlace place)
 }
 
 // the help pane shows the place at an index of the jump list
-static void help_jump_to(Pane *p, s32 index)
+static void help_jump_to(Pane *pane, s32 index)
 {
     help_state.reader.shown = help_state.jumps[index];
-    normal_view_row(p, help_state.reader.shown.top, help_state.reader.shown.cursor);
+    normal_view_row(pane, help_state.reader.shown.top, help_state.reader.shown.cursor);
 }
 
 // The help pane shows a tag: the one there is, focused, else a new float. -1: fail().
@@ -775,18 +771,18 @@ static s32 help_show(const char *tag)
     {
         return -1;
     }
-    Pane *p = help_reader_pane(reader, HELP_LABEL, path);
-    if (p && !reader->pending[0] && !reader->place_pending)
+    Pane *pane = help_reader_pane(reader, HELP_LABEL, path);
+    if (pane && !reader->pending[0] && !reader->place_pending)
     { // (a new jump: what was ahead of the place it leaves goes)
         help_state.jump_count = help_state.jump_index;
-        help_jumps_store(help_reader_place(reader, p));
+        help_jumps_store(help_reader_place(reader, pane));
         help_state.jump_index = help_state.jump_count;
     }
     copy_text(reader->pending, sizeof reader->pending, tag);
     reader->place_pending = false;
-    if (p)
+    if (pane)
     {
-        help_focus(p);
+        help_focus(pane);
         help_reader_try_jump(reader);
         return 0;
     }
@@ -794,21 +790,8 @@ static s32 help_show(const char *tag)
     {
         return 0;
     }
-    help_reader_next(reader);
-    reader->shown = (HelpPlace){0};
-    reader->block_id[0] = 0;
     help_state.jump_count = help_state.jump_index = 0;
-    reader->opening = true;
-    Buffer b = {0};
-    buffer_append_text(&b, "{\"session_id\":");
-    json_quote_str(&b, app.session_id);
-    buffer_append_text(&b, ",\"bounds\":[0.1,0.08,0.8,0.84],\"focus\":true,\"layout\":{\"block\":");
-    help_reader_command(&b, reader->generation, path, HELP_LABEL);
-    buffer_append_text(&b, "}}");
-    HelpReplace made = {.reader = reader}; // (in no other's place)
-    rex_call_with(&app.rex, "session.new_layer", (char *)b.p, help_on_replaced, help_on_replace_dropped, &made,
-                  sizeof made);
-    buffer_free(&b);
+    help_reader_make(reader, HELP_LABEL, path, "session.new_layer", "\"bounds\":[0.1,0.08,0.8,0.84]", "");
     return 0;
 }
 
@@ -852,17 +835,17 @@ static s32 help_word(const char *word)
 // what happens to the pane
 
 // output reached a pane (terminal/pane.c): a reader's text may now hold what it is to show
-static void help_on_output(Pane *p)
+static void help_on_output(Pane *pane)
 {
-    if (p->kept)
+    if (pane->kept)
     {
         return; // (not shown: when it is again, session_restore_pane)
     }
-    if (help_pane_is(p))
+    if (help_pane_is(pane))
     {
         help_reader_try_jump(&help_state.reader);
     }
-    else if (tutor_pane_is(p))
+    else if (tutor_pane_is(pane))
     {
         help_reader_try_jump(tutor_reader());
     }
@@ -876,10 +859,10 @@ static void help_on_focus(void)
     HelpReader *readers[] = {&help_state.reader, tutor_reader()};
     for (s32 i = 0; i < (s32)array_count(readers); i++)
     {
-        Pane *p = pane_by_id(readers[i]->block_id);
-        if (p && p != focused && normal_state.on && p->gen == normal_state.gen)
+        Pane *pane = pane_by_id(readers[i]->block_id);
+        if (pane && pane != focused && normal_state.on && pane->gen == normal_state.gen)
         {
-            readers[i]->shown = help_reader_place(readers[i], p);
+            readers[i]->shown = help_reader_place(readers[i], pane);
         }
     }
     HelpReader *reader = help_pane_is(focused) ? readers[0] : tutor_pane_is(focused) ? readers[1] : NULL;
@@ -928,8 +911,8 @@ static s32 help_follow(void)
 // own jumps, the jump list's
 static s32 help_jump(s32 direction)
 {
-    Pane *p = pane_focused();
-    if (!help_pane_is(p) || !normal_begin())
+    Pane *pane = pane_focused();
+    if (!help_pane_is(pane) || !normal_begin())
     {
         fail("%s works in the help", direction < 0 ? "help-back" : "help-forward");
         return -1;
@@ -940,19 +923,19 @@ static s32 help_jump(s32 direction)
         {
             return jump_forward(1); // (the help's own list ends: the jump list's, as Neovim's one list)
         }
-        help_jump_to(p, ++help_state.jump_index);
+        help_jump_to(pane, ++help_state.jump_index);
         return 0;
     }
     if (help_state.jump_index == help_state.jump_count && help_state.jump_count > 0)
     { // (from the newest place: kept, so that help-forward comes back to it)
-        help_jumps_store(help_reader_place(&help_state.reader, p));
+        help_jumps_store(help_reader_place(&help_state.reader, pane));
         help_state.jump_index = help_state.jump_count - 1;
     }
     if (help_state.jump_index <= 0)
     {
         return jump_back(1); // (back out of the help: where you were before it)
     }
-    help_jump_to(p, --help_state.jump_index);
+    help_jump_to(pane, --help_state.jump_index);
     tutor_note("help-back");
     return 0;
 }

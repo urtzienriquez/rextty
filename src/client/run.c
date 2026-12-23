@@ -64,19 +64,19 @@ static void app_rex_readable(void)
     }
 }
 
-static void app_pane_readable(Pane *p)
+static void app_pane_readable(Pane *pane)
 {
-    if (pane_on_readable(p) < 0 && !p->exited)
+    if (pane_on_readable(pane) < 0 && !pane->exited)
     {
         // (a terminal is there from the snapshot's READY on: a stream that ends before all of it came was not live)
-        bool cut_short = pane_history_pending(p) && !p->snapshot_finished;
-        bool was_live = p->term && p->fails == 0 && !cut_short;
+        bool cut_short = pane_history_pending(pane) && !pane->snapshot_finished;
+        bool was_live = pane->term && pane->fails == 0 && !cut_short;
         if (!was_live)
         {
-            pane_history_drop(p);
-            p->fails = MIN(p->fails + 1, 5);
+            pane_history_drop(pane);
+            pane->fails = MIN(pane->fails + 1, 5);
         }
-        p->retry_at = time_now_ms() + (was_live ? 1000 : 1000 << p->fails); // (up to 32 s if it keeps failing)
+        pane->retry_at = time_now_ms() + (was_live ? 1000 : 1000 << pane->fails); // (up to 32 s if it keeps failing)
     }
 }
 
@@ -150,29 +150,29 @@ static s32 app_tick(void)
     }
     for (s32 i = 0; i < app.pane_count; i++)
     { // reopen streams that dropped, and send sizes that waited for bash's redraw (pane_send_resize)
-        Pane *p = app.panes[i];
-        if (p->asked_w && now >= p->resize_redraw_until)
+        Pane *pane = app.panes[i];
+        if (pane->asked_w && now >= pane->resize_redraw_until)
         {
-            pane_send_resize(p); // (nothing if its size is the one asked)
+            pane_send_resize(pane); // (nothing if its size is the one asked)
         }
-        else if (p->asked_w)
+        else if (pane->asked_w)
         {
-            wake = MIN(wake, p->resize_redraw_until);
+            wake = MIN(wake, pane->resize_redraw_until);
         }
-        if (now < p->resized_at + PANE_RESIZE_REST_MS)
+        if (now < pane->resized_at + PANE_RESIZE_REST_MS)
         {
-            wake = MIN(wake, p->resized_at + PANE_RESIZE_REST_MS); // (its border rests: its own width)
+            wake = MIN(wake, pane->resized_at + PANE_RESIZE_REST_MS); // (its border rests: its own width)
         }
-        if (p->state == PANE_CLOSED && !p->exited && !p->ticket_pending && p->retry_at)
+        if (pane->state == PANE_CLOSED && !pane->exited && !pane->ticket_pending && pane->retry_at)
         {
-            if (now >= p->retry_at)
+            if (now >= pane->retry_at)
             {
-                p->retry_at = 0;
-                pane_request_ticket(p);
+                pane->retry_at = 0;
+                pane_request_ticket(pane);
             }
             else
             {
-                wake = MIN(wake, p->retry_at);
+                wake = MIN(wake, pane->retry_at);
             }
         }
     }
@@ -231,12 +231,12 @@ static s32 app_tick(void)
     app.compressed_at = frame_waits ? app.compressed_at : now;
     for (s32 i = 0; i < pane_count_streams(); i++)
     {
-        Pane *p = pane_stream_at(i);
-        if (pane_history_restore(p, restore_stop))
+        Pane *pane = pane_stream_at(i);
+        if (pane_history_restore(pane, restore_stop))
         {
             wake = now; // (the rest after a look at input, and a frame)
         }
-        f64 at = pane_compress(p, now, compress_stop, &app.trim_due);
+        f64 at = pane_compress(pane, now, compress_stop, &app.trim_due);
         if (at)
         {
             wake = MIN(wake, at);

@@ -14,9 +14,9 @@ static bool app_theme_known(void)
     return app_shown_theme.on;
 }
 
-static void app_theme_pane(const Pane *p)
+static void app_theme_pane(const Pane *pane)
 {
-    if (!app_shown_theme.on || !p || !p->block_id[0] || pane_is_second(p)) // (the block's own window tells it)
+    if (!app_shown_theme.on || !pane || !pane->block_id[0] || pane_is_second(pane)) // (the block's own window tells it)
     {
         return;
     }
@@ -35,7 +35,7 @@ static void app_theme_pane(const Pane *p)
                       app_shown_theme.pal[i].b);
     }
     buffer_append_text(&b, "]}");
-    pane_block_method(p->block_id, "set_theme", (char *)b.p, NULL, NULL);
+    pane_block_method_with(pane->block_id, "set_theme", (char *)b.p, NULL, NULL, 0);
     buffer_free(&b);
 }
 

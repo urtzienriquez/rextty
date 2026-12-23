@@ -29,7 +29,7 @@ static s32 async_timer_set(f64 ms, f64 every_ms, s32 ref)
     return timer->id;
 }
 
-static bool async_timer_del(s32 id)
+static void async_timer_del(s32 id)
 {
     for (s32 i = 0; i < async_state.timer_count; i++)
     {
@@ -37,10 +37,9 @@ static bool async_timer_del(s32 id)
         {
             config_unref(async_state.timers[i].ref);
             async_state.timers[i] = async_state.timers[--async_state.timer_count];
-            return true;
+            return;
         }
     }
-    return false;
 }
 
 static const AsyncTimer *async_timers(s32 *count)
@@ -254,13 +253,9 @@ static f64 async_tick(f64 now)
             {
                 timer->at = now + timer->every_ms;
             }
-            if (config_lua)
-            {
-                clear_error(); // (a call from Lua's side starts clean)
-                lua_rawgeti(config_lua, LUA_REGISTRYINDEX, ref);
-                config_pcall(0, 0);
-                clear_error(); // (notified)
-            }
+            clear_error(); // (a call from Lua's side starts clean)
+            config_call_ref(ref);
+            clear_error(); // (notified)
             if (once)
             {
                 config_unref(ref); // (a timer that repeats keeps it till rextty.timer.del)

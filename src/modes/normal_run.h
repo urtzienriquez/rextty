@@ -4,7 +4,7 @@
 
 static void normal_enter(bool by_wheel);
 static void normal_exit(void);
-static void normal_pane_gone(Pane *p);
+static void normal_pane_gone(Pane *pane);
 static void normal_free(void);
 // the pane NORMAL mode is on and its cursor (false: it is off)
 static bool normal_where(Pane **pane, Point *cursor);

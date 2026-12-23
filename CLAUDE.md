@@ -132,7 +132,7 @@ here. When a rule and the code disagree, fix the code or, if the rule is wrong, 
 | `src/rex/` | the Rex server: `address` (where it is: a socket, HTTPS, HTTP, ssh), `websocket` (over a socket, TCP or TLS), `rex` (the control connection: requests, replies, events), `keymap` (the keymap Rex resolves), `key_spelling` |
 | `src/input/` | `keys`: decoding what the host sends, key notation (`<C-x>`) |
 | `src/terminal/` | `pane` (a pane's libghostty mirror and data stream), `viewport` (the part of its terminal a window shows: wrapped where it is narrower), `screen` (the grid and flushing it), `images` |
-| `src/client/` | the attached client: `app` (its state), `panes`, `pane_input`, `view` (layout), `sessions`, `events`, `keyboard`, `mouse`, `draw` (bar, borders, title), `messages`, `compose`, `startup`, `colors`, `themes` (the theme shown, light and dark, `:themes`), `links` (opening links: `:open`, `gx`, `rex open`), `servers` (which server: `-S`, the host list, `:servers`), `clients` (the server's other clients: `:clients`, attaching and leaving), `clipboard` (programs' copies, OSC 52), `shells` (the shell a pane runs, rextty's bash integration, where a new shell starts), `run` (start and the tick) |
+| `src/client/` | the attached client: `app` (its state), `panes`, `pane_input`, `view` (layout), `titles` (the names of panes and tabs), `sessions`, `events`, `keyboard`, `mouse`, `draw` (bar, borders), `messages`, `compose`, `startup`, `colors`, `themes` (the theme shown, light and dark, `:themes`), `links` (opening links: `:open`, `gx`, `rex open`), `servers` (which server: `-S`, the host list, `:servers`), `clients` (the server's other clients: `:clients`, attaching and leaving), `clipboard` (programs' copies, OSC 52), `shells` (the shell a pane runs, rextty's bash integration, where a new shell starts), `run` (start and the tick) |
 | `src/modes/` | `modes` (TERMINAL and NORMAL, the clue box), `normal*` (NORMAL's text: its commands, text, a window's place in it (`normal_place`), search, motions, running, changing the shell's command line, changing the text typed in a program (`normal_box`, its cursor moved by `normal_walk`), keys, drawing) |
 | `src/commands/` | `options`, `commands` (session, tab and rextty commands), `edit` (files in the user's editor: `:edit`, `gf`), `command_line` (the `:` table and completion), `actions`, `lua` (the state, autocmds), `lua_api` (the `rextty` module), `lua_complete`, `bufferplugin` (buffertypes and a pane's own keys), `async` (Lua's timers and programs) |
 | `src/ui/` | `picker` (the minibuffer: lists, prompts, completion, history), `ui` (messages, prompts, choosing a session) |
@@ -379,12 +379,9 @@ The rules above are how code is written from now on. These parts of the older co
 follow them yet; fix them in a file when you change it, and update this list:
 
 - **Local names.** Every file-scope name has its topic, but many locals and some fields are
-  still one letter or abbreviated (`Pane *p` in about 120 places, `n`, `s`, `b`, `r`; `Row.n`
+  still one letter or abbreviated (`n`, `s`, `b`, `r`; `Row.n`
   and `Row.cap` in the GUI; `RexPending.cb`).
-- **Title code** is split between `client/events.c` and `client/view.c` (both `title_*`);
-  it belongs in one file of its own. `client/draw.c` also holds `title_of_block`, `tab_name`,
-  `tab_needs_attention` and `view_block_visible`, which belong with their topics.
-- **Local `Buffer`s** (about 90) grow on the heap; each could be a scratch buffer, which
+- **Local `Buffer`s** (about 100) grow on the heap; each could be a scratch buffer, which
   needs a conflict-free scratch scope at its call sites.
 - **The GUI** builds with zero warnings but cannot be seen here (only in Xephyr); every GUI
   change is untested until the user runs `rextty`.

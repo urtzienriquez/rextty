@@ -14,8 +14,7 @@
 static struct
 {
     char name[32];
-    Arena *arena; // the lines (and the ones dropped since the last compaction)
-    u64 dropped;  // bytes of dropped lines still in the arena
+    Arena *arena; // the lines (each added one reads the file again, into a new arena)
     char *line[MAX_HISTORY];
     s32 n;
 } picker_histories[4];
@@ -69,7 +68,6 @@ static void picker_history_load(void)
     {
         arena_release(picker_histories[h].arena);
         picker_histories[h].arena = NULL;
-        picker_histories[h].dropped = 0;
         picker_histories[h].n = 0;
     }
     while (fgets(line, sizeof line, f))
@@ -187,7 +185,6 @@ static void picker_history_push(s32 h, const char *line)
     {
         if (!strcmp(picker_histories[h].line[i], line))
         {
-            picker_histories[h].dropped += strlen(picker_histories[h].line[i]) + 1;
             memmove(&picker_histories[h].line[i], &picker_histories[h].line[i + 1],
                     sizeof(char *) * (u64)(picker_histories[h].n - i - 1));
             picker_histories[h].n--;
@@ -196,20 +193,12 @@ static void picker_history_push(s32 h, const char *line)
     }
     if (picker_histories[h].n == MAX_HISTORY)
     {
-        picker_histories[h].dropped += strlen(picker_histories[h].line[0]) + 1;
         memmove(&picker_histories[h].line[0], &picker_histories[h].line[1], sizeof(char *) * (MAX_HISTORY - 1));
         picker_histories[h].n--;
     }
-    if (!picker_histories[h].arena || picker_histories[h].dropped > 64 * 1024)
-    { // the lines kept, into a new arena
-        Arena *arena = arena_create(16 * 1024);
-        for (s32 i = 0; i < picker_histories[h].n; i++)
-        {
-            picker_histories[h].line[i] = arena_copy_text(arena, picker_histories[h].line[i]);
-        }
-        arena_release(picker_histories[h].arena);
-        picker_histories[h].arena = arena;
-        picker_histories[h].dropped = 0;
+    if (!picker_histories[h].arena)
+    {
+        picker_histories[h].arena = arena_create(16 * 1024);
     }
     picker_histories[h].line[picker_histories[h].n++] = arena_copy_text(picker_histories[h].arena, line);
 }
@@ -534,19 +523,8 @@ static void picker_finish(s32 idx, const char *query, const char *key)
         picker_history_add(app.pick.history, q);
     }
     arena_release(app.pick.items_arena);
-    app.pick.items_arena = NULL;
-    app.pick.header = NULL;
-    app.pick.items = app.pick.descs = NULL;
-    app.pick.match = app.pick.scores = NULL;
-    app.pick.item_count = app.pick.item_capacity = app.pick.match_count = 0;
-    app.pick.on = false;
-    app.pick.done = NULL;
-    app.pick.owned = NULL;
-    app.pick.context_size = 0;
-    app.pick.complete = NULL;
-    app.pick.changed = NULL;
-    app.pick.moved = NULL;
     buffer_free(&app.pick.query);
+    app.pick = (Picker){.history = -1};
     app_redraw_all();
     if (done)
     {
@@ -559,10 +537,7 @@ static void picker_finish(s32 idx, const char *query, const char *key)
 // closed without a choice: its callback is told so (cancelled)
 static void picker_close(void)
 {
-    if (app.pick.on)
-    {
-        picker_finish(-1, NULL, NULL);
-    }
+    picker_finish(-1, NULL, NULL); // (nothing open: nothing)
 }
 
 static void picker_refresh(const char *command)

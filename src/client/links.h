@@ -14,7 +14,7 @@ static bool link_box_at_cursor(void);
 // before panes are drawn: the links under the pointer and the cursor again (the text moves, the cursor too)
 static void link_check(void);
 // after a pane is drawn: its links shown underlined
-static void link_after_draw(Pane *p);
+static void link_after_draw(Pane *pane);
 // the box with a link's address, at the link
 static void link_box_draw(void);
 

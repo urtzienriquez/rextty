@@ -13,7 +13,7 @@ typedef struct
 
 static void gui_grid_padding(s32 *left, s32 *top);
 // pane p's scrollbar now; false if it doesn't show
-static bool gui_scrollbar_of(Pane *p, GuiScrollbar *bar);
+static bool gui_scrollbar_of(Pane *pane, GuiScrollbar *bar);
 static gboolean gui_on_render(GtkGLArea *area, GdkGLContext *ctx, gpointer user_data);
 
 #endif

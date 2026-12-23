@@ -52,13 +52,13 @@ static bool screen_covers(const Screen *s, s32 x, s32 y);
 // the rows that changed). False if the pane had nothing new.
 // dim: 0, or how far (0-1) to fade its colors toward its background (an unfocused pane)
 // contrast: the least contrast (WCAG ratio) of its text with the background (1: any)
-static bool screen_draw_pane(Screen *s, Pane *p, bool full, f64 dim, f64 contrast);
+static bool screen_draw_pane(Screen *s, Pane *pane, bool full, f64 dim, f64 contrast);
 // A pane's cursor painted in its cell x, y (on the screen), underlined in colour (a pane without the focus: the host
 // shows one cursor); screen_unmark puts back what was there, before the pane is drawn again (false: none painted).
 // screen_marked: where a pane's is (false: none).
-static void screen_mark(Screen *s, const Pane *p, s32 x, s32 y, u32 color);
-static bool screen_unmark(Screen *s, const Pane *p);
-static bool screen_marked(const Screen *s, const Pane *p, s32 *x, s32 *y);
+static void screen_mark(Screen *s, const Pane *pane, s32 x, s32 y, u32 color);
+static bool screen_unmark(Screen *s, const Pane *pane);
+static bool screen_marked(const Screen *s, const Pane *pane, s32 *x, s32 *y);
 static void screen_fill(Screen *s, s32 x, s32 y, s32 w, s32 h, u32 fg, u32 bg);
 // a frame with round corners on the edge of the rectangle; what is inside stays
 static void screen_frame(Screen *s, s32 x, s32 y, s32 w, s32 h, u32 fg, u32 bg);

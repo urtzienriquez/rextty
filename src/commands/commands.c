@@ -439,12 +439,10 @@ static s32 command_tabrename(Args *a)
         return 0;
     }
     char cur[160] = "", tmp[160];
-    for (s32 i = 0; i < app.tab_count; i++)
+    s32 current = tab_current_index();
+    if (current >= 0)
     {
-        if (!strcmp(app.tabs[i].id, app.active_tab))
-        {
-            snprintf(cur, sizeof cur, "%s", tab_name(&app.tabs[i], tmp, sizeof tmp));
-        }
+        snprintf(cur, sizeof cur, "%s", tab_name(&app.tabs[current], tmp, sizeof tmp));
     }
     prompt_open("rename tab: ", cur, false, tab_on_rename, NULL, 0);
     return 0;
@@ -541,8 +539,8 @@ static s32 command_split_window(Args *a, const char *dir, bool same_buffer)
     dir = has_direction ? word : dir;
     if (!strcmp(dir, "auto"))
     { // the longer side (a cell is about twice as tall as wide)
-        Pane *p = pane_focused();
-        dir = p && p->w < p->h * 2 ? "down" : "right";
+        Pane *pane = pane_focused();
+        dir = pane && pane->w < pane->h * 2 ? "down" : "right";
     }
     command_split_side(dir, &direction, &side);
     const char *program = has_direction ? command_text_after(a, 1) : a->rest;
@@ -711,14 +709,14 @@ static s32 command_windownavigate(Args *a)
 // the focused window n cells taller (or wider), n < 0: shorter, by the border of its split
 static void pane_grow_focused(bool width, s32 n)
 {
-    Pane *p = pane_focused();
-    s32 i = p ? mouse_divider_at(p, width) : -1;
+    Pane *pane = pane_focused();
+    s32 i = pane ? mouse_divider_at(pane, width) : -1;
     if (i < 0)
     {
         return;
     }
     const Divider *d = &app.divs[i];
-    bool border_after = width ? p->x + p->w <= d->x : p->y + p->h <= d->y;
+    bool border_after = width ? pane->x + pane->w <= d->x : pane->y + pane->h <= d->y;
     n = border_after ? n : -n;
     pane_resize_focused(width ? n : 0, width ? 0 : n);
 }
@@ -729,16 +727,16 @@ static s32 command_resize_to(Args *a, bool width)
     const char *word = command_arg(a, 1);
     char sign = word && (*word == '+' || *word == '-') ? *word++ : 0, *end;
     s64 n = word && *word ? strtol(word, &end, 10) : sign ? (a->has_count ? a->count : 1) : 0;
-    const Pane *p = pane_focused();
+    const Pane *pane = pane_focused();
     if ((word && *word && *end) || n <= 0)
     {
         fail(width ? "vertical resize: N, +N or -N" : "resize: left, down, up or right, or N, +N or -N");
         return -1;
     }
     n = MIN(n, 10000); // (past any screen)
-    if (p)
+    if (pane)
     {
-        pane_grow_focused(width, sign ? (sign == '+' ? (s32)n : -(s32)n) : (s32)n - (width ? p->w : p->h));
+        pane_grow_focused(width, sign ? (sign == '+' ? (s32)n : -(s32)n) : (s32)n - (width ? pane->w : pane->h));
     }
     return 0;
 }

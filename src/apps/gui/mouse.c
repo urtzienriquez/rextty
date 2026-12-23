@@ -40,7 +40,7 @@ static bool gui_link_at(s32 cx, s32 cy, char *url, u64 size)
 // Dragging a pane's scrollbar
 
 // is the pointer (x, y: the window's points) on pane p's scrollbar?
-static bool gui_scrollbar_at(Pane *p, f64 x, f64 y)
+static bool gui_scrollbar_at(Pane *pane, f64 x, f64 y)
 {
     s32 pad_left, pad_top;
     gui_grid_padding(&pad_left, &pad_top);
@@ -50,16 +50,16 @@ static bool gui_scrollbar_at(Pane *p, f64 x, f64 y)
         return false; // (the minibuffer covers it)
     }
     GuiScrollbar bar;
-    return gui_scrollbar_of(p, &bar) && px >= bar.x - 4 && px <= bar.x + bar.w + 1; // (a little wider: it's thin)
+    return gui_scrollbar_of(pane, &bar) && px >= bar.x - 4 && px <= bar.x + bar.w + 1; // (a little wider: it's thin)
 }
 
 // the view where the pointer (y: the window's points) puts the scrollbar's middle
-static void gui_scrollbar_drag_to(Pane *p, f64 y)
+static void gui_scrollbar_drag_to(Pane *pane, f64 y)
 {
     s32 pad_left, pad_top;
     gui_grid_padding(&pad_left, &pad_top);
     GuiScrollbar bar;
-    if (!gui_scrollbar_of(p, &bar) || bar.track_h <= bar.thumb_h)
+    if (!gui_scrollbar_of(pane, &bar) || bar.track_h <= bar.thumb_h)
     {
         return;
     }
@@ -71,13 +71,13 @@ static void gui_scrollbar_drag_to(Pane *p, f64 y)
     {
         return;
     }
-    if (normal_on_pane(p))
+    if (normal_on_pane(pane))
     {
         normal_wheel(lines);
     }
     else
     {
-        pane_scroll(p, lines);
+        pane_scroll(pane, lines);
     }
 }
 
@@ -310,18 +310,12 @@ static void gui_menu_style(void)
     gtk_css_provider_load_from_string(gui.menu_css, css);
 }
 
-static bool gui_has_selection(void)
-{
-    GhosttySelection sel;
-    return gui.sel_pane && gui.sel_pane->term &&
-           ghostty_terminal_get(gui.sel_pane->term, GHOSTTY_TERMINAL_DATA_SELECTION, &sel) == GHOSTTY_SUCCESS;
-}
-
 // the menu at x, y (the window's points), for the cell cx, cy
 static void gui_menu_popup(s32 cx, s32 cy, f64 x, f64 y)
 {
     GMenu *menu = g_menu_new(), *text = g_menu_new(), *pane = g_menu_new();
-    if (gui_has_selection())
+    GhosttySelection sel;
+    if (gui_selection_get(&sel))
     {
         g_menu_append(text, "Copy", "menu.copy");
     }
@@ -369,7 +363,7 @@ static void gui_on_click(GtkGestureClick *g, s32 n, f64 x, f64 y, gpointer user_
     GhosttyMods mods = gui_mods_of(gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(g)));
     s32 cx, cy;
     gui_mouse_cell(x, y, &cx, &cy);
-    Pane *p = pane_at(cx, cy);
+    Pane *pane = pane_at(cx, cy);
     char url[LINK_MAX_BYTES + 1];
     if (button == 1 && (mods & GHOSTTY_MODS_CTRL) && gui_link_at(cx, cy, url, sizeof url))
     { // ctrl+click opens a link (as in Ghostty)
@@ -381,22 +375,22 @@ static void gui_on_click(GtkGestureClick *g, s32 n, f64 x, f64 y, gpointer user_
         gui_after_events();
         return;
     }
-    if (button == 1 && p && gui_scrollbar_at(p, x, y))
+    if (button == 1 && pane && gui_scrollbar_at(pane, x, y))
     {
-        gui.scrollbar_drag = p->gen;
+        gui.scrollbar_drag = pane->gen;
         gui_set_pointer(x, y, cx, cy, false);
-        gui_scrollbar_drag_to(p, y);
+        gui_scrollbar_drag_to(pane, y);
         gui_after_events();
         return;
     }
     // a program that reads the mouse gets it, unless shift is held (as in Ghostty)
-    bool local = p && (!pane_wants_mouse(p) || (mods & GHOSTTY_MODS_SHIFT));
+    bool local = pane && (!pane_wants_mouse(pane) || (mods & GHOSTTY_MODS_SHIFT));
     if (button == 1 && local)
     {
         gui_mouse_send(0, x, y, false, true);        // (focus the pane)
         app.click_plain = app.click_plain && n == 1; // (a double click selects a word; it doesn't move the cursor)
         GdkEvent *ev = gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(g));
-        gui_selection_press(p, x, y, ev ? gdk_event_get_time(ev) : 0, mods);
+        gui_selection_press(pane, x, y, ev ? gdk_event_get_time(ev) : 0, mods);
     }
     else if (button == 3 && local)
     {
@@ -462,8 +456,8 @@ static void gui_on_focus(GtkEventControllerFocus *c, gpointer in)
         gtk_im_context_focus_out(gui.im);
         memset(gui.keys_down, 0, sizeof gui.keys_down); // (released in another window: the next press isn't a repeat)
     }
-    Pane *p = gui.started ? pane_focused() : NULL;
-    if (p && pane_mode_on(p->term, GHOSTTY_MODE_FOCUS_EVENT))
+    Pane *pane = gui.started ? pane_focused() : NULL;
+    if (pane && pane_mode_on(pane->term, GHOSTTY_MODE_FOCUS_EVENT))
     {
         app_report((const u8 *)(gui.focused ? "\x1b[I" : "\x1b[O"), 3);
         gui_after_events();

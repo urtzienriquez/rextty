@@ -1,7 +1,7 @@
 // Fonts for the window: fontconfig finds them, FreeType draws the glyphs into atlases, HarfBuzz shapes runs, and
 // box drawing is drawn by hand.
 
-#define MAX_FACES 127 // (FallbackSlot.face is an s8. Text in every script needs more than 32)
+#define MAX_FACES 127 // (text in every script needs more than 32)
 #define ATLAS_START 1024
 #define MAX_ATLAS 8192
 
@@ -36,25 +36,16 @@ typedef struct
     ShapedGlyph *glyphs;
 } RunSlot;
 
-typedef struct
-{
-    u32 key; // codepoint << 2 | style, + 1 (0: empty)
-    s8 face;
-} FallbackSlot;
-
 static struct
 {
     FT_Library lib;
     Face faces[MAX_FACES];
     s32 face_count;
     f64 px; // pixels per em
-    f64 points, scale;
     Metrics m;
     Atlas atlas[2];
-    Slot *cache; // glyphs, open addressing
+    Slot *cache; // glyphs, and the faces of characters the font has not (KEY_FALLBACK), open addressing
     u64 cache_count, cache_capacity;
-    FallbackSlot *fallback; // codepoint and style -> face, open addressing (a screen of CJK asks for hundreds a frame)
-    u64 fallback_count, fallback_capacity;
     FcCharSet
         *installed[2]; // what the installed text and color fonts have (font_is_installed), from the first asked for
     hb_buffer_t *buf;
@@ -63,7 +54,7 @@ static struct
     RunSlot *runs;    // runs already shaped (font_shape), RUN_SLOTS of them, from the first shaping
     Arena *run_arena; // their keys and glyphs: until it is full, or the features change (font_runs_forget)
     u64 run_bytes;    // in it
-    Arena *arena;     // from font_init to font_free: the atlases, the glyph cache, the fallbacks
+    Arena *arena;     // from font_init to font_free: the atlases and the glyph cache
 } font_state;
 
 // ---------------------------------------------------------------------------
@@ -220,6 +211,8 @@ static void font_cache_put(u64 key, Glyph g)
 #define KEY_GLYPH(face, gid) ((1ULL << 56) | ((u64)(face) << 32) | (u64)(gid))
 #define KEY_SPRITE(cp, cells) ((2ULL << 56) | ((u64)(cells) << 32) | (u64)(cp))
 #define KEY_DECO(kind, cells) ((3ULL << 56) | ((u64)(cells) << 32) | (u64)(kind))
+#define KEY_FALLBACK(cp, emoji, style)                                                                                 \
+    ((4ULL << 56) | (u64)(cp) << 3 | (u64)(emoji) << 2 | (u64)(style)) // (its face: in left)
 
 // ---------------------------------------------------------------------------
 // faces
@@ -400,8 +393,6 @@ static s32 font_init(const char *family, f64 points, f64 scale)
         fail("can't start fontconfig");
         return -1;
     }
-    font_state.points = points;
-    font_state.scale = scale;
     font_state.px = points * 96.0 * scale / 72.0; // (Ghostty: 96 dpi on Linux, times the display's scale)
     for (s32 s = 0; s < 4; s++)
     {
@@ -655,34 +646,6 @@ static bool font_is_installed(u32 cp, bool emoji)
     return FcCharSetHasChar(font_state.installed[emoji], cp);
 }
 
-static void font_fallback_put(u32 key, s32 face)
-{
-    if ((font_state.fallback_count + 1) * 4 > font_state.fallback_capacity * 3)
-    { // keep it under 3/4 full
-        u64 capacity = font_state.fallback_capacity ? font_state.fallback_capacity * 2 : 1024;
-        FallbackSlot *old = font_state.fallback;
-        u64 old_capacity = font_state.fallback_capacity;
-        font_state.fallback = arena_push_array(font_state.arena, FallbackSlot, capacity);
-        font_state.fallback_capacity = capacity;
-        font_state.fallback_count = 0;
-        for (u64 i = 0; i < old_capacity; i++)
-        {
-            if (old[i].key)
-            {
-                font_fallback_put(old[i].key, old[i].face);
-            }
-        }
-    }
-    u64 i = font_hash64(key) & (font_state.fallback_capacity - 1);
-    while (font_state.fallback[i].key)
-    {
-        i = (i + 1) & (font_state.fallback_capacity - 1);
-    }
-    font_state.fallback[i].key = key;
-    font_state.fallback[i].face = (s8)face;
-    font_state.fallback_count++;
-}
-
 // the face that draws cp in a style, as text or as emoji (font_presentation_is_emoji). The configured font is asked
 // first, whatever the presentation, as Ghostty does, unless the cell asks for emoji itself (VS16: its faces have no
 // color glyphs); fallbacks must match it.
@@ -702,17 +665,11 @@ static s32 font_face_for(u32 cp, s32 style, bool emoji)
     {
         return 0;
     }
-    u32 key = ((cp << 1 | (u32)emoji) << 2 | (u32)style) + 1; // (21 bits of codepoint: it fits)
-    if (font_state.fallback_capacity)
+    u64 key = KEY_FALLBACK(cp, emoji, style);
+    const Glyph *known = font_cache_find(key);
+    if (known)
     {
-        for (u64 i = font_hash64(key) & (font_state.fallback_capacity - 1); font_state.fallback[i].key;
-             i = (i + 1) & (font_state.fallback_capacity - 1))
-        {
-            if (font_state.fallback[i].key == key)
-            {
-                return font_state.fallback[i].face;
-            }
-        }
+        return known->left;
     }
     s32 f = font_fallback_loaded(cp, emoji);
     s32 room = MAX_FACES - font_state.face_count - (emoji ? 0 : 1); // (the last place is for the emoji font)
@@ -724,7 +681,7 @@ static s32 font_face_for(u32 cp, s32 style, bool emoji)
     {
         f = style; // (nothing has it: the primary face draws its "missing" box)
     }
-    font_fallback_put(key, f);
+    font_cache_put(key, (Glyph){.left = (s16)f});
     return f;
 }
 
@@ -1038,19 +995,8 @@ static bool font_in_arc(f64 x, f64 y, const void *v)
     f64 oy = (k == 0 || k == 1) ? cy + r : cy - r;
     bool right = k == 0 || k == 3, down = k == 0 || k == 1;
     // the straight parts beyond the curve
-    if (down && y >= oy && fabs(x - cx) <= s->t / 2)
-    {
-        return true;
-    }
-    if (!down && y <= oy && fabs(x - cx) <= s->t / 2)
-    {
-        return true;
-    }
-    if (right && x >= ox && fabs(y - cy) <= s->t / 2)
-    {
-        return true;
-    }
-    if (!right && x <= ox && fabs(y - cy) <= s->t / 2)
+    if ((fabs(x - cx) <= s->t / 2 && (down ? y >= oy : y <= oy)) ||
+        (fabs(y - cy) <= s->t / 2 && (right ? x >= ox : x <= ox)))
     {
         return true;
     }
@@ -1152,7 +1098,8 @@ static void font_draw_box(Canvas *c, const char *spec)
         }
         return;
     }
-    s32 th = MAX(right == 2 || left == 2 ? t2 : t1, 0), tv = up == 2 || down == 2 ? t2 : t1;
+    s32 th = right == 2 || left == 2 ? t2 : t1;
+    bool crossed = up || down;
     bool dh = right == 3 || left == 3, dv = up == 3 || down == 3;
     s32 cx = (w - t1) / 2, cy = (h - t1) / 2; // light line's top/left edge through the center
     // horizontal arms, meeting the vertical ones in the middle
@@ -1163,16 +1110,8 @@ static void font_draw_box(Canvas *c, const char *spec)
         {
             continue;
         }
-        s32 x0 = side ? w / 2 - (tv + 1) / 2 : 0, x1 = side ? w : w / 2 + tv / 2 + (tv & 1);
-        if (!up && !down)
-        {
-            x0 = side ? w / 2 : 0, x1 = side ? w : w / 2 + (w & 1);
-        }
-        if (up || down)
-        {
-            x0 = side ? cx : 0;
-            x1 = side ? w : cx + t1;
-        }
+        s32 x0 = !side ? 0 : crossed ? cx : w / 2;
+        s32 x1 = side ? w : crossed ? cx + t1 : w / 2 + (w & 1);
         if (v == 3)
         { // two lines, t1 apart
             s32 y0 = cy - t1, y1 = cy + t1;
@@ -1185,8 +1124,7 @@ static void font_draw_box(Canvas *c, const char *spec)
             {
                 ix1 = cx - t1;
             }
-            font_rect(c, x0 == ix0 && dv ? (side ? cx - t1 : 0) : x0, y0,
-                      x1 == ix1 && dv ? (side ? w : cx + 2 * t1) : x1, y0 + t1, 255);
+            font_rect(c, x0, y0, x1, y0 + t1, 255);
             font_rect(c, ix0, y1, ix1, y1 + t1, 255);
         }
         else
@@ -1306,13 +1244,8 @@ static Glyph font_canvas_glyph(Canvas *c)
     return g;
 }
 
-static bool font_sprite(u32 cp, s32 cells, Glyph *g)
+static Glyph font_sprite(u32 cp, s32 cells)
 {
-    if (!font_is_sprite(cp))
-    {
-        return false;
-    }
-    cells = cells == 2 ? 2 : 1;
     if (cp < 0xE000)
     {
         cells = 1; // (box drawing is one cell, even in a wide cell)
@@ -1321,8 +1254,7 @@ static bool font_sprite(u32 cp, s32 cells, Glyph *g)
     Glyph *have = font_cache_find(key);
     if (have)
     {
-        *g = *have;
-        return true;
+        return *have;
     }
     Canvas c = {.w = font_state.m.cell_w * cells, .h = font_state.m.cell_h};
     ArenaTemp scratch = scratch_begin(NULL);
@@ -1353,10 +1285,10 @@ static bool font_sprite(u32 cp, s32 cells, Glyph *g)
         s.kind = (s32)cp;
         font_shape_text(&c, font_in_powerline, &s);
     }
-    *g = font_canvas_glyph(&c);
+    Glyph g = font_canvas_glyph(&c);
     scratch_end(scratch);
-    font_cache_put(key, *g);
-    return true;
+    font_cache_put(key, g);
+    return g;
 }
 
 static bool font_in_curl(f64 x, f64 y, const void *v)
@@ -1369,7 +1301,6 @@ static bool font_in_curl(f64 x, f64 y, const void *v)
 
 static Glyph font_deco(s32 kind, s32 cells)
 {
-    cells = cells == 2 ? 2 : 1;
     u64 key = KEY_DECO(kind, cells);
     Glyph *have = font_cache_find(key);
     if (have)

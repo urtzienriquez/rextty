@@ -280,23 +280,11 @@ static inline u64 key_next(const u8 *p, u64 n, InputKind *kind, Key *key, Mouse 
             case 'Z':
                 *key = (Key){KEY_TAB, MOD_SHIFT};
                 break;
-            case '~': {
-                s32 k = key_csi_tilde(pr[0][0]);
-                if (k < 0)
-                {
-                    *kind = IN_OTHER;
-                }
-                else
-                {
-                    *key = (Key){k, mods};
-                }
-                break;
-            }
             default: {
-                s32 cp = fin == 'R' ? -1 : key_of_letter(fin); // (R: a cursor report)
+                s32 cp = fin == '~' ? key_csi_tilde(pr[0][0]) : fin == 'R' ? -1 : key_of_letter(fin);
                 if (cp < 0)
                 {
-                    *kind = IN_OTHER; // (focus in/out, reports)
+                    *kind = IN_OTHER; // (focus in/out, reports: R is the cursor's)
                 }
                 else
                 {

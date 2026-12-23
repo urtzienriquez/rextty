@@ -2,7 +2,7 @@
 #ifndef REXTTY_HELP_TUTOR_H
 #define REXTTY_HELP_TUTOR_H
 
-static bool tutor_pane_is(const Pane *p);
+static bool tutor_pane_is(const Pane *pane);
 static HelpReader *tutor_reader(void);
 // something happened that an exercise may wait for: a command ran (its name), an event (session_changed), "yanked";
 // a NORMAL command ran (its name)

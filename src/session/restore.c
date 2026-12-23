@@ -31,8 +31,7 @@ static void restore_block(const Json *b, const char *dir, Buffer *j)
     buffer_append_text(j, "{\"block\":{\"flavor\":\"" SHELL_FLAVOR "\"");
     if (label && *label)
     {
-        buffer_append_text(j, ",\"label\":");
-        json_quote_str(j, label);
+        json_kv(j, "label", label);
     }
     buffer_append_text(j, ",\"options\":{");
     u64 start = j->len;
@@ -90,11 +89,22 @@ static void restore_block(const Json *b, const char *dir, Buffer *j)
     buffer_append_text(j, "}}}");
 }
 
+// one step of a restore; a failure is only logged (`what` it was), so that the rest of the session still comes back
+static Json *restore_call(const char *method, const Buffer *request, const char *what)
+{
+    Json *reply = rex_call_sync(&app.rex, method, (char *)request->p, MAX(saved_time_left(5000), 1));
+    if (!reply)
+    {
+        LOG("restore: %s: %s", what, error_message());
+        clear_error();
+    }
+    return reply;
+}
+
 // the hidden panes, in no tab
 static void restore_hidden(const Json *saved, const char *dir, const char *session_id)
 {
-    const Json *hidden = json_get(saved, "hidden");
-    for (const Json *pane = hidden ? hidden->child : NULL; pane; pane = pane->next)
+    for (const Json *pane = json_first(saved, "hidden"); pane; pane = pane->next)
     {
         Buffer block = {0}, request = {0};
         restore_block(json_get(pane, "block"), dir, &block);
@@ -103,12 +113,7 @@ static void restore_hidden(const Json *saved, const char *dir, const char *sessi
         buffer_append_byte(&request, ',');
         u64 start = strlen("{\"block\":{"); // (a layout's block: session.new_block takes what is in it)
         buffer_append(&request, block.p + start, block.len - start - 1);
-        Json *reply = rex_call_sync(&app.rex, "session.new_block", (char *)request.p, MAX(saved_time_left(5000), 1));
-        if (!reply)
-        {
-            LOG("restore: a hidden pane: %s", error_message());
-            clear_error(); // (only logged, as a float)
-        }
+        Json *reply = restore_call("session.new_block", &request, "a hidden pane");
         json_free(reply);
         buffer_free(&request);
         buffer_free(&block);
@@ -272,38 +277,29 @@ static s32 saved_restore_in(const char *name, char *label, u64 labellen, char *s
     for (const Json *w = tabs->child; w && mw; w = w->next, mw = mw->next, wi++)
     {
         s32 want = (s32)json_get_int(w, "focused", 0, 0, INT32_MAX), seen = 0;
-        const Json *ids = json_get(mw, "block_ids");
-        for (const Json *id = ids ? ids->child : NULL; id; id = id->next, seen++)
+        for (const Json *id = json_first(mw, "block_ids"); id; id = id->next, seen++)
         {
             if (seen == want && id->type == J_STR)
             {
                 copy_text(focus[wi], sizeof focus[wi], id->s);
             }
         }
-        const Json *fl = json_get(w, "floats");
-        for (const Json *f = fl ? fl->child : NULL; f; f = f->next)
+        for (const Json *f = json_first(w, "floats"); f; f = f->next)
         {
             f64 b[4];
             float_bounds(f, b);
             Buffer L = {0};
             buffer_append_text(&L, "{\"session_id\":");
             json_quote_str(&L, sid);
-            buffer_append_text(&L, ",\"window_id\":");
-            json_quote_str(&L, json_get_str(mw, "window_id", ""));
+            json_kv(&L, "window_id", json_get_str(mw, "window_id", ""));
             buffer_printf(&L,
                           ",\"bounds\":{\"x\":%.4f,\"y\":%.4f,\"w\":%.4f,\"h\":%.4f},\"focus\":false,\"layout\":", b[0],
                           b[1], b[2], b[3]);
             restore_layout(json_get(f, "layout"), dir, &L, 0);
             buffer_append_byte(&L, '}');
-            Json *lr = rex_call_sync(&app.rex, "session.new_layer", (char *)L.p, MAX(saved_time_left(5000), 1));
+            Json *lr = restore_call("session.new_layer", &L, "a float");
             buffer_free(&L);
-            if (!lr)
-            { // (a float that didn't come back: the rest of the session still does; only logged)
-                LOG("restore: a float: %s", error_message());
-                clear_error();
-            }
-            const Json *lids = json_get(lr, "block_ids");
-            for (const Json *id = lids ? lids->child : NULL; id; id = id->next, seen++)
+            for (const Json *id = json_first(lr, "block_ids"); id; id = id->next, seen++)
             {
                 if (seen == want && id->type == J_STR)
                 {
@@ -324,16 +320,9 @@ static s32 saved_restore_in(const char *name, char *label, u64 labellen, char *s
             Buffer request = {0};
             buffer_append_text(&request, "{\"session_id\":");
             json_quote_str(&request, sid);
-            buffer_append_text(&request, ",\"block_id\":");
-            json_quote_str(&request, focus[i]);
+            json_kv(&request, "block_id", focus[i]);
             buffer_append_byte(&request, '}');
-            Json *focused =
-                rex_call_sync(&app.rex, "session.focus_block", (char *)request.p, MAX(saved_time_left(5000), 1));
-            if (!focused)
-            {
-                LOG("restore: focus: %s", error_message());
-                clear_error(); // (only logged)
-            }
+            Json *focused = restore_call("session.focus_block", &request, "focus");
             json_free(focused);
             buffer_free(&request);
         }

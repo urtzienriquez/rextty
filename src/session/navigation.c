@@ -4,8 +4,7 @@
 
 static const Json *view_tab_json(const char *window_id)
 {
-    const Json *tabs = json_get(app.view, "windows");
-    for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
+    for (const Json *w = json_first(app.view, "windows"); w; w = w->next)
     {
         if (!strcmp(json_get_str(w, "window_id", ""), window_id))
         {
@@ -26,8 +25,7 @@ static const Json *view_layer_of(const char *block_id)
 static const Json *view_tiled_layer(void)
 {
     const Json *w = view_tab_json(app.active_tab);
-    const Json *layers = json_get(w, "layers");
-    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+    for (const Json *l = json_first(w, "layers"); l; l = l->next)
     {
         if (!strcmp(json_get_str(l, "kind", ""), "tiled"))
         {
@@ -50,16 +48,16 @@ static void navigation_defer_switch(const char *session_id, const char *block_id
 // how long a Neovim given alt+h/j/k/l may take to hand the focus back
 #define NAVIGATE_ANSWER_MS 1000
 
-static void navigation_may_hand_back(const Pane *p)
+static void navigation_may_hand_back(const Pane *pane)
 {
-    app.navigate_gen = p ? p->gen : 0;
+    app.navigate_gen = pane ? pane->gen : 0;
     app.navigate_until = time_now_ms() + NAVIGATE_ANSWER_MS;
 }
 
-static void navigation_hand_back(const Pane *p, s32 direction)
+static void navigation_hand_back(const Pane *pane, s32 direction)
 {
     // only an answer to a key just given to it, and once: what a program prints can't move the focus
-    if (p->gen == app.navigate_gen && time_now_ms() < app.navigate_until)
+    if (pane->gen == app.navigate_gen && time_now_ms() < app.navigate_until)
     {
         app.navigate_until = 0;
         app.hand_back = direction + 1;

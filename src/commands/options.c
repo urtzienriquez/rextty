@@ -171,6 +171,64 @@ static bool options_word(const char *words, s32 index, char *word, u64 size)
     return false;
 }
 
+// an option's value as :set shows it
+static void options_value_text(s32 index, char *text, u64 size)
+{
+    const Option *option = &options[index];
+    void *field = (char *)&app.opt + option->offset;
+    switch (option->kind)
+    {
+        case OPTION_BOOL: {
+            snprintf(text, size, "%s", *(bool *)field ? "true" : "false");
+            break;
+        }
+        case OPTION_INTEGER:
+        case OPTION_NUMBER: {
+            f64 value = option->kind == OPTION_INTEGER ? *(s32 *)field : *(f64 *)field;
+            if (option->false_is_min && value == option->min)
+            {
+                snprintf(text, size, "false");
+            }
+            else
+            {
+                snprintf(text, size, "%g", value);
+            }
+            break;
+        }
+        case OPTION_WORDS: {
+            options_word(option->words, *(s32 *)field, text, size);
+            break;
+        }
+        case OPTION_KEY: {
+            key_spelling_name(key_spelling_normalize(*(Key *)field), text, size);
+            break;
+        }
+        case OPTION_TEXT: {
+            snprintf(text, size, "%s", (char *)field);
+            break;
+        }
+        case OPTION_FUNCTION: {
+            snprintf(text, size, "%s", *(s32 *)field ? "a Lua function" : "none");
+            break;
+        }
+        case OPTION_THEME: {
+            if (!app.opt.theme_dark[0] && !app.opt.theme_light[0])
+            {
+                snprintf(text, size, "false");
+            }
+            else if (!strcmp(app.opt.theme_dark, app.opt.theme_light))
+            {
+                snprintf(text, size, "%s", app.opt.theme_dark);
+            }
+            else
+            {
+                snprintf(text, size, "{dark = %s, light = %s}", app.opt.theme_dark, app.opt.theme_light);
+            }
+            break;
+        }
+    }
+}
+
 static s32 options_get(lua_State *lua)
 {
     const char *name = luaL_checkstring(lua, 2);
@@ -194,20 +252,12 @@ static s32 options_get(lua_State *lua)
             lua_pushnumber(lua, *(f64 *)field);
             break;
         }
-        case OPTION_WORDS: {
-            char word[32] = "";
-            options_word(option->words, *(s32 *)field, word, sizeof word);
-            lua_pushstring(lua, word);
-            break;
-        }
-        case OPTION_KEY: {
-            char key[48];
-            key_spelling_name(key_spelling_normalize(*(Key *)field), key, sizeof key);
-            lua_pushstring(lua, key);
-            break;
-        }
+        case OPTION_WORDS:
+        case OPTION_KEY:
         case OPTION_TEXT: {
-            lua_pushstring(lua, (char *)field);
+            char text[300] = "";
+            options_value_text((s32)(option - options), text, sizeof text);
+            lua_pushstring(lua, text);
             break;
         }
         case OPTION_FUNCTION: {
@@ -333,12 +383,7 @@ static s32 options_set(lua_State *lua)
             }
             s32 *ref = field;
             config_unref(*ref);
-            *ref = 0;
-            if (lua_isfunction(lua, 3))
-            {
-                lua_pushvalue(lua, 3);
-                *ref = luaL_ref(lua, LUA_REGISTRYINDEX);
-            }
+            *ref = lua_api_function_ref(lua, 3);
             break;
         }
         case OPTION_THEME: {
@@ -405,74 +450,6 @@ static s32 options_set(lua_State *lua)
 // ---------------------------------------------------------------------------
 // :set, as Neovim's: `:set name?` shows it, `:set name=value` sets it, `:set name` turns it on (one that is true or
 // false; any other: shows it), `:set noname` turns it off. Values go through rextty.opt's own checks.
-
-static void options_value_text(s32 index, char *text, u64 size)
-{
-    const Option *option = &options[index];
-    void *field = (char *)&app.opt + option->offset;
-    switch (option->kind)
-    {
-        case OPTION_BOOL: {
-            snprintf(text, size, "%s", *(bool *)field ? "true" : "false");
-            break;
-        }
-        case OPTION_INTEGER: {
-            s32 value = *(s32 *)field;
-            if (option->false_is_min && value == (s32)option->min)
-            {
-                snprintf(text, size, "false");
-            }
-            else
-            {
-                snprintf(text, size, "%d", value);
-            }
-            break;
-        }
-        case OPTION_NUMBER: {
-            f64 value = *(f64 *)field;
-            if (option->false_is_min && value == option->min)
-            {
-                snprintf(text, size, "false");
-            }
-            else
-            {
-                snprintf(text, size, "%g", value);
-            }
-            break;
-        }
-        case OPTION_WORDS: {
-            options_word(option->words, *(s32 *)field, text, size);
-            break;
-        }
-        case OPTION_KEY: {
-            key_spelling_name(key_spelling_normalize(*(Key *)field), text, size);
-            break;
-        }
-        case OPTION_TEXT: {
-            snprintf(text, size, "%s", (char *)field);
-            break;
-        }
-        case OPTION_FUNCTION: {
-            snprintf(text, size, "%s", *(s32 *)field ? "a Lua function" : "none");
-            break;
-        }
-        case OPTION_THEME: {
-            if (!app.opt.theme_dark[0] && !app.opt.theme_light[0])
-            {
-                snprintf(text, size, "false");
-            }
-            else if (!strcmp(app.opt.theme_dark, app.opt.theme_light))
-            {
-                snprintf(text, size, "%s", app.opt.theme_dark);
-            }
-            else
-            {
-                snprintf(text, size, "{dark = %s, light = %s}", app.opt.theme_dark, app.opt.theme_light);
-            }
-            break;
-        }
-    }
-}
 
 // one option set from :set's text (NULL value: false), through rextty.opt's __newindex
 static s32 options_set_text(const Option *option, const char *value)

@@ -34,6 +34,10 @@ typedef struct
 } Title;
 
 static void view_side_limits(s32 usable, s32 min_a, s32 min_b, s32 *lo, s32 *hi);
+// in the active window of the session on screen
+static bool view_block_visible(const char *block_id);
+// the tab of a view that has the block, NULL: none (a hidden one)
+static const Json *view_tab_of(const Json *view, const char *block_id);
 static bool view_has_block(const Json *view, const char *id);
 // a block's entry in a tab's view, NULL if the tab hasn't it; its layer too (layer NULL: not wanted)
 static const Json *view_tab_block(const Json *tab, const char *block_id, const Json **layer);
@@ -48,8 +52,6 @@ static bool view_tab_zoomed(const char *window_id);
 // a tab's minimized floating panes
 static s32 view_tab_minimized_count(const char *window_id);
 static void view_relayout(void);
-static void title_set_program(const char *block_id, const Json *foreground);
-static void title_on_process(void *context, const Json *payload, const Json *error);
 static void view_apply(Json *view);
 // a stage of a focus or tab change, logged with the time since it was asked (app.switch_at)
 static void view_switch_note(const char *stage);

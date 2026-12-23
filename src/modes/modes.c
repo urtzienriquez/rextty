@@ -22,10 +22,6 @@ static ModeTrip mode_trip;
 
 static void mode_set(s32 mode)
 {
-    if (mode != app.mode)
-    {
-        mode_trip = (ModeTrip){0}; // (another mode ends the trip, whoever asked)
-    }
     if (mode == app.mode)
     {
         if (mode == MODE_NORMAL)
@@ -34,6 +30,7 @@ static void mode_set(s32 mode)
         }
         return;
     }
+    mode_trip = (ModeTrip){0}; // (another mode ends the trip, whoever asked)
     app.mode = mode;
     if (mode == MODE_TERMINAL)
     {
@@ -274,9 +271,7 @@ static bool clue_lhs_labels(const char *lhs, char *out, u64 n)
         }
         else
         {
-            u8 c = (u8)*p;
-            len = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
-            len = strnlen(p, len); // (a broken character at the end: not past it)
+            len = strnlen(p, (u64)utf8_len((u8)*p)); // (a broken character at the end: not past it)
         }
         char tok[64], lab[32];
         snprintf(tok, sizeof tok, "%.*s", (s32)MIN(len, sizeof tok - 1), p);
@@ -469,37 +464,21 @@ static void clue_add(void *context, const Key *keys, s32 n, const char *desc)
 static bool clue_context(bool *keymap_side)
 {
     Key keys[MAX_PREFIX];
-    char m = 'n';
-    s32 n;
-    clue_box.np = 0;
-    if (keymap_waiting())
+    char mode = app.mode == MODE_NORMAL ? 'n' : 't';
+    s32 count = app.mode == MODE_NORMAL ? normal_pending(keys, MAX_PREFIX, &mode) : 0;
+    *keymap_side = keymap_waiting();
+    if (*keymap_side)
     {
-        n = keymap_pending(keys, MAX_PREFIX);
-        for (s32 i = 0; i < n; i++)
-        {
-            clue_label_keymap(keys[i], clue_box.prefix[i], sizeof clue_box.prefix[i]);
-        }
-        clue_box.np = n;
-        if (app.mode == MODE_NORMAL)
-        {
-            normal_pending(keys, 0, &m);
-        }
-        clue_box.mode = app.mode == MODE_NORMAL ? m : 't';
-        *keymap_side = true;
-        return n > 0;
+        count = keymap_pending(keys, MAX_PREFIX);
     }
-    if (app.mode != MODE_NORMAL || (n = normal_pending(keys, MAX_PREFIX, &m)) <= 0)
+    for (s32 i = 0; i < count; i++)
     {
-        return false;
+        key_name(*keymap_side ? key_spelling_denormalize(keys[i]) : keys[i], clue_box.prefix[i],
+                 sizeof clue_box.prefix[i]);
     }
-    for (s32 i = 0; i < n; i++)
-    {
-        key_name(keys[i], clue_box.prefix[i], sizeof clue_box.prefix[i]);
-    }
-    clue_box.np = n;
-    clue_box.mode = m;
-    *keymap_side = false;
-    return true;
+    clue_box.np = count;
+    clue_box.mode = mode;
+    return count > 0;
 }
 
 // After m, ' or `: the marks there are, as mini.clue shows them: each with its line and its text (another pane's:
@@ -511,17 +490,17 @@ static bool clue_marks(void)
     {
         return false;
     }
-    Pane *p = pane_focused();
+    Pane *pane = pane_focused();
     ArenaTemp scratch = scratch_begin(NULL);
     MarkInfo *items;
-    s32 count = mark_list(scratch.arena, p ? p->buffer_id : "", &items);
+    s32 count = mark_list(scratch.arena, pane ? pane->buffer_id : "", &items);
     for (s32 i = 0; i < count && clue_box.n < (s32)array_count(clue_box.list) - 2; i++)
     {
         const MarkInfo *info = &items[i];
         Clue *c = &clue_box.list[clue_box.n++];
         snprintf(c->key, sizeof c->key, "%c", info->name);
         c->more = 0;
-        bool elsewhere = !p || strcmp(info->block_id, p->buffer_id);
+        bool elsewhere = !pane || strcmp(info->block_id, pane->buffer_id);
         const char *title = elsewhere ? title_get(info->block_id) : NULL;
         if (!info->line)
         { // (its pane isn't in the session shown)

@@ -22,7 +22,7 @@ static void shell_new_tab(const char *members, const char *before_tab);
 #define SHELL_PLACE_ID 8
 // a program that took a window's place ended (OSC 7701;Q=ID;CODE in its pane; mark: from ID on): noted, and done from
 // app_tick
-static void shell_on_place_back(const Pane *p, const u8 *mark, u64 size);
+static void shell_on_place_back(const Pane *pane, const u8 *mark, u64 size);
 static void shell_give_place_back(void);
 
 #endif

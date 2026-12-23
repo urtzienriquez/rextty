@@ -1,75 +1,5 @@
 // Rex's events: titles and processes of the panes, and every other change the server reports.
 
-static Title *title_find(const char *block_id)
-{
-    for (s32 i = 0; i < app.title_count; i++)
-    {
-        if (!strcmp(app.titles[i].block_id, block_id))
-        {
-            return &app.titles[i];
-        }
-    }
-    return NULL;
-}
-
-static Title *title_entry(const char *block_id)
-{
-    Title *t = title_find(block_id);
-    if (!t)
-    {
-        t = arena_array_push(app_arena(), app.titles, app.title_count, app.title_capacity);
-        *t = (Title){0};
-        copy_text(t->block_id, sizeof t->block_id, block_id);
-    }
-    return t;
-}
-
-static void title_set(const char *block_id, const char *title)
-{
-    Title *t = title_entry(block_id);
-    copy_text(t->title, sizeof t->title, title);
-}
-
-static const char *title_own(const char *block_id)
-{
-    const Title *t = title_find(block_id);
-    return t ? t->own : "";
-}
-
-// A tab's name: what runs in its focused pane, and the title that program set. Asked
-// once per pane (events keep them current); a tab in the background has no Pane.
-static void title_ask_names(const char *block_id)
-{
-    if (!*block_id || title_find(block_id))
-    {
-        return; // (asked already, or known from events)
-    }
-    title_entry(block_id);
-    pane_block_method_with(block_id, "process", "{}", title_on_process, block_id, strlen(block_id) + 1);
-    pane_block_method_with(block_id, "title", "{}", title_on_reply, block_id, strlen(block_id) + 1);
-}
-
-// the title a pane's program had already set (later ones come as title_changed)
-static void title_on_reply(void *context, const Json *payload, const Json *error)
-{
-    const char *title = json_get_str(payload, "title", NULL);
-    if (title && !error)
-    {
-        Title *t = title_entry(context);
-        if (!t->own[0])
-        {
-            copy_text(t->own, sizeof t->own, title); // (an event may have come first: it's newer)
-        }
-        app_on_title();
-    }
-}
-
-static const char *title_get(const char *block_id)
-{
-    const Title *t = title_find(block_id);
-    return t ? t->title : NULL;
-}
-
 // a call another client asks rextty to make (client_call_requested): rextty makes none, and says so at once, so the
 // caller doesn't wait for it to time out
 static void event_decline_call(const Json *payload)
@@ -146,7 +76,7 @@ static bool event_on_name(const Json *event)
     { // the program set its title
         Title *t = title_entry(block_id);
         copy_text(t->own, sizeof t->own, json_get_str(json_get(event, "payload"), "title", ""));
-        app_on_title();
+        app_title_mark_dirty();
         return true;
     }
     return false;
@@ -294,14 +224,14 @@ static void event_on_rex(void *context, const Json *ev)
     else if (!strcmp(et, "block_owner_changed"))
     {
         // another client took a pane: it's theirs until this one is used (app_claim)
-        Pane *p = pane_by_id(json_get_str(ep, "block_id", ""));
+        Pane *pane = pane_by_id(json_get_str(ep, "block_id", ""));
         const char *owner = json_get_str(ep, "owner", "");
-        if (p && *owner && strcmp(owner, app.rex.client_id) != 0) // (no owner: this one's, given up in session_keep)
+        if (pane && *owner && strcmp(owner, app.rex.client_id) != 0) // (no owner: this one's, given up in session_keep)
         {
-            p->owned = false;
-            p->lost = true;
-            p->asked_w = p->asked_h = 0;
-            p->resize_redraw_until = 0, p->resize_applied = false; // (claimed again: its size goes at once)
+            pane->owned = false;
+            pane->lost = true;
+            pane->asked_w = pane->asked_h = 0;
+            pane->resize_redraw_until = 0, pane->resize_applied = false; // (claimed again: its size goes at once)
         }
     }
 }

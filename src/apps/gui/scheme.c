@@ -67,17 +67,15 @@ static bool scheme_is_dark(s32 portal)
     return dark;
 }
 
-static s32 scheme_last_dark = -1;
-
 static void scheme_changed_to(bool dark)
 {
-    if (dark == scheme_last_dark)
+    s32 scheme = dark ? 1 : 2;
+    if (scheme == app.scheme)
     {
         return; // (the portal and GSettings both say it: once)
     }
-    scheme_last_dark = dark;
     LOG("the desktop went %s", dark ? "dark" : "light");
-    theme_set_scheme(dark ? 1 : 2); // (rextty.opt.theme's for it, at once)
+    theme_set_scheme(scheme); // (rextty.opt.theme's for it, at once)
 }
 
 // (the new value is in the signal: no call back to the portal, which would wait on the main loop)
@@ -105,8 +103,7 @@ static void scheme_on_gsettings(GSettings *s, const char *key, gpointer user_dat
 
 static void scheme_watch(void)
 {
-    scheme_last_dark = scheme_is_dark(scheme_portal());
-    app.scheme = scheme_last_dark ? 1 : 2; // (at the start: no theme shown yet to change)
+    app.scheme = scheme_is_dark(scheme_portal()) ? 1 : 2; // (at the start: no theme shown yet to change)
     GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
     if (bus) // (kept for the life of the program)
     {

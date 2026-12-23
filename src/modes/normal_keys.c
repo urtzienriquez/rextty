@@ -15,29 +15,19 @@ static void normal_lookup_in(const char *pane, const Bind **exact, bool *longer)
     for (s32 i = normal_bind_count - 1; i >= 0; i--)
     { // (later ones win: the user's)
         const Bind *b = &normal_binds[i];
-        if (!strchr(b->modes, m) || b->key_count < normal_state.sequence_count || strcmp(b->pane, pane))
+        s32 count = normal_state.sequence_count;
+        if (!strchr(b->modes, m) || b->key_count < count || strcmp(b->pane, pane) ||
+            !keys_equal(b->keys, normal_state.seq, count))
         {
             continue;
         }
-        bool same = true;
-        for (s32 k = 0; k < normal_state.sequence_count && same; k++)
-        {
-            same = key_eq(b->keys[k], normal_state.seq[k]);
-        }
-        if (!same)
-        {
-            continue;
-        }
-        if (b->key_count == normal_state.sequence_count)
-        {
-            if (!*exact)
-            {
-                *exact = b;
-            }
-        }
-        else
+        if (b->key_count > count)
         {
             *longer = true;
+        }
+        else if (!*exact)
+        {
+            *exact = b;
         }
     }
 }
@@ -98,7 +88,7 @@ static void normal_run_bind(const Bind *b)
     { // a Lua function
         normal_state.op = OP_NONE;
         mode_trip_done();
-        config_call_ref(b->lua_ref, NULL);
+        config_call_ref(b->lua_ref);
         app.bar_dirty = true;
         return;
     }
@@ -326,14 +316,7 @@ static void normal_wheel(s32 lines)
         return;
     }
     normal_row_text.valid = false;
-    s64 off = (s64)view_off + lines;
-    normal_scroll_to((u64)MAX(off, 0));
-    normal_cursor_into_view();
-    if (normal_state.vmode)
-    {
-        normal_update_selection();
-    }
-    app.bar_dirty = true;
+    normal_scroll_by(lines);
     normal_state.follow = normal_state.follow_bottom = false;
     // entered by scrolling back, and scrolled to the bottom again: done
     if (normal_state.by_wheel && !normal_state.vmode && !normal_state.match_count &&
@@ -343,9 +326,9 @@ static void normal_wheel(s32 lines)
     }
 }
 
-static bool normal_on_pane(const Pane *p)
+static bool normal_on_pane(const Pane *pane)
 {
-    return normal_state.on && p && p->gen == normal_state.gen;
+    return normal_state.on && pane && pane->gen == normal_state.gen;
 }
 
 // The focused pane's program was given a key that may move its cursor (alt+h/j/k/l: Neovim goes to another of its
@@ -366,9 +349,9 @@ static void normal_follow_answer(f64 until)
 // Claude Code does when it draws itself again, and `clear`: the screen and the scrollback together), there are fewer
 // rows than before, and the text the cursor was on is gone or blank: it goes back on the program's cursor. So it does
 // when the program moves its cursor for a key it was just given (normal_follow_answer).
-static void normal_on_output_here(Pane *p, bool done)
+static void normal_on_output_here(Pane *pane, bool done)
 {
-    if (!normal_on_pane(p) || !normal_begin())
+    if (!normal_on_pane(pane) || !normal_begin())
     {
         normal_hold_drop();
         return;
@@ -448,16 +431,16 @@ static void normal_on_output_here(Pane *p, bool done)
     normal_hold.held = false;
 }
 
-static void normal_on_output(Pane *p, bool done)
+static void normal_on_output(Pane *pane, bool done)
 {
     if (!done)
     {
-        normal_place_before_output(p);
+        normal_place_before_output(pane);
     }
-    normal_on_output_here(p, done);
+    normal_on_output_here(pane, done);
     if (done)
     {
-        normal_place_after_output(p);
+        normal_place_after_output(pane);
     }
 }
 

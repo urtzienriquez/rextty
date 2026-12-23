@@ -25,6 +25,6 @@ static bool action_title(const char *name, const char *args, char *buf, u64 n);
 // a Rex action asks a question (rex.ui.input / pick)
 static void action_on_prompt(const Json *pl);
 static void action_on_prompt_ended(const Json *pl);
-static void action_free_all(void);
+static void action_ask_free_items(void);
 
 #endif

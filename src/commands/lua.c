@@ -55,7 +55,7 @@ static s32 config_pcall(s32 nargs, s32 nresults)
         const char *msg = lua_tostring(config_lua, -1);
         LOG("lua: %s", msg ? msg : "?");
         // the first line on the bar; the whole traceback in the log
-        char first[256];
+        char first[512];
         snprintf(first, sizeof first, "%s", msg ? msg : "lua error");
         char *nl = strchr(first, '\n');
         if (nl)
@@ -78,7 +78,7 @@ static void config_unref(s32 ref)
     }
 }
 
-static s32 config_call_ref(s32 ref, const char *arg)
+static s32 config_call_ref(s32 ref)
 {
     if (!config_lua || ref <= 0)
     {
@@ -86,12 +86,7 @@ static s32 config_call_ref(s32 ref, const char *arg)
         return -1;
     }
     lua_rawgeti(config_lua, LUA_REGISTRYINDEX, ref);
-    s32 n = 0;
-    if (arg)
-    {
-        lua_pushstring(config_lua, arg), n = 1;
-    }
-    return config_pcall(n, 0);
+    return config_pcall(0, 0);
 }
 
 static void config_push_tab(s32 i)

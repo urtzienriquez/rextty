@@ -53,10 +53,15 @@ static const struct
               "end\n"},
 };
 
-static void buffertype_of(const Pane *p, char *out, u64 size)
+static void buffertype_of(const Pane *pane, char *out, u64 size)
 {
-    const char *program = p ? title_get(p->buffer_id) : NULL;
-    copy_text(out, size, !p ? "" : help_pane_is(p) ? "help" : tutor_pane_is(p) ? "tutor" : program ? program : "");
+    const char *program = pane ? title_get(pane->buffer_id) : NULL;
+    copy_text(out, size,
+              !pane                 ? ""
+              : help_pane_is(pane)  ? "help"
+              : tutor_pane_is(pane) ? "tutor"
+              : program             ? program
+                                    : "");
 }
 
 // rextty's bufferplugin for the buffertype, then the user's file, then the autocmds (errors are notified: the next
@@ -122,17 +127,17 @@ static void bufferplugin_update(void)
         }
     }
     bufferplugin_state.run_count = kept;
-    Pane *p = pane_focused();
-    if (!p)
+    Pane *pane = pane_focused();
+    if (!pane)
     {
         return;
     }
     char buffertype[64];
-    buffertype_of(p, buffertype, sizeof buffertype);
+    buffertype_of(pane, buffertype, sizeof buffertype);
     PanePluginRun *run = NULL;
     for (s32 i = 0; i < bufferplugin_state.run_count && !run; i++)
     {
-        run = !strcmp(bufferplugin_state.runs[i].block_id, p->buffer_id) ? &bufferplugin_state.runs[i] : NULL;
+        run = !strcmp(bufferplugin_state.runs[i].block_id, pane->buffer_id) ? &bufferplugin_state.runs[i] : NULL;
     }
     if (run ? !strcmp(run->buffertype, buffertype) : !buffertype[0])
     {
@@ -142,14 +147,14 @@ static void bufferplugin_update(void)
     {
         run = arena_array_push(app_arena(), bufferplugin_state.runs, bufferplugin_state.run_count,
                                bufferplugin_state.run_capacity);
-        copy_text(run->block_id, sizeof run->block_id, p->buffer_id);
+        copy_text(run->block_id, sizeof run->block_id, pane->buffer_id);
     }
     copy_text(run->buffertype, sizeof run->buffertype, buffertype);
-    normal_map_clear_pane(p->buffer_id);
+    normal_map_clear_pane(pane->buffer_id);
     if (buffertype[0])
     {
         bufferplugin_state.running = true; // (what it does may change the focus: that is looked at after)
-        bufferplugin_run(p->buffer_id, buffertype);
+        bufferplugin_run(pane->buffer_id, buffertype);
         bufferplugin_state.running = false;
         app.bar_dirty = true;
     }

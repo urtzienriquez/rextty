@@ -56,11 +56,11 @@ static void pane_number_new(void)
         Pane *first = NULL;
         for (s32 i = 0; i < app.pane_count; i++)
         {
-            Pane *p = app.panes[i];
-            if (!p->number && !pane_is_second(p) &&
-                (!first || strcmp(p->block_id, first->block_id) < 0)) // (Rex's ids grow with time)
+            Pane *pane = app.panes[i];
+            if (!pane->number && !pane_is_second(pane) &&
+                (!first || strcmp(pane->block_id, first->block_id) < 0)) // (Rex's ids grow with time)
             {
-                first = p;
+                first = pane;
             }
         }
         if (!first)
@@ -111,68 +111,68 @@ static s32 pane_float_at(s32 x, s32 y)
 
 static void pane_on_ticket(void *context, const Json *payload, const Json *error)
 {
-    Pane *p = pane_by_gen((u64)(uintptr_t)context);
-    if (!p)
+    Pane *pane = pane_by_gen((u64)(uintptr_t)context);
+    if (!pane)
     {
         return; // (gone meanwhile)
     }
-    p->ticket_pending = false;
+    pane->ticket_pending = false;
     view_switch_note("ticket");
     const char *ticket = json_get_str(payload, "ticket", NULL);
     if (!ticket)
     {
-        LOG("data.connect %s: %s", p->block_id, json_get_str(error, "message", "no ticket"));
-        p->retry_at = time_now_ms() + 2000;
+        LOG("data.connect %s: %s", pane->block_id, json_get_str(error, "message", "no ticket"));
+        pane->retry_at = time_now_ms() + 2000;
         return;
     }
-    if (pane_open(p, &app.rex.address, ticket))
+    if (pane_open(pane, &app.rex.address, ticket))
     {
-        LOG("pane %s: %s", p->block_id, error_message());
+        LOG("pane %s: %s", pane->block_id, error_message());
         clear_error();
-        p->retry_at = time_now_ms() + 2000;
+        pane->retry_at = time_now_ms() + 2000;
     }
 }
 
-static bool pane_needs_stream(const Pane *p);
+static bool pane_needs_stream(const Pane *pane);
 
-static void pane_request_ticket(Pane *p)
+static void pane_request_ticket(Pane *pane)
 {
     if (app.reconnecting || app.attaching)
     {
         return; // (asked again once reattached, or for the panes bootstrap brought no ticket for)
     }
-    if (pane_is_second(p))
+    if (pane_is_second(pane))
     {
-        Pane *own = pane_by_id(p->buffer_id);
+        Pane *own = pane_by_id(pane->buffer_id);
         if (own && pane_needs_stream(own))
         {
             pane_request_ticket(own);
         }
         else if (own)
         {
-            pane_follow(p, own);
+            pane_follow(pane, own);
         }
         return;
     }
-    if (p->ticket_pending)
+    if (pane->ticket_pending)
     {
         return;
     }
     Buffer b = {0};
     buffer_append_text(&b, "{\"data_ref_id\":\"terminal\",\"subprotocol\":\"rex.data.terminal.v1\"");
     json_kv(&b, "session_id", app.session_id);
-    json_kv(&b, "block_id", p->block_id);
+    json_kv(&b, "block_id", pane->block_id);
     buffer_append_byte(&b, '}');
-    if (!rex_call(&app.rex, "data.connect", (char *)b.p, pane_on_ticket, (void *)(uintptr_t)p->gen))
+    if (!rex_call(&app.rex, "data.connect", (char *)b.p, pane_on_ticket, (void *)(uintptr_t)pane->gen))
     {
-        p->ticket_pending = true;
+        pane->ticket_pending = true;
     }
     buffer_free(&b);
 }
 
-static bool pane_needs_stream(const Pane *p)
+static bool pane_needs_stream(const Pane *pane)
 {
-    return p->state == PANE_CLOSED && !p->exited && !p->ticket_pending && time_now_ms() >= p->retry_at;
+    return pane->state == PANE_CLOSED && !pane->exited && !pane->ticket_pending && time_now_ms() >= pane->retry_at;
 }
 
 // a shown pane's terminal is on its way
@@ -180,8 +180,8 @@ static bool pane_shown_is_coming(void)
 {
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        const Pane *p = app.panes[i];
-        if (!p->in_other_tab && !p->term && (p->ticket_pending || p->state != PANE_CLOSED))
+        const Pane *pane = app.panes[i];
+        if (!pane->in_other_tab && !pane->term && (pane->ticket_pending || pane->state != PANE_CLOSED))
         {
             return true;
         }
@@ -198,10 +198,10 @@ static void pane_open_all(void)
     }
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        Pane *p = app.panes[i];
-        if (!p->in_other_tab && pane_needs_stream(p))
+        Pane *pane = app.panes[i];
+        if (!pane->in_other_tab && pane_needs_stream(pane))
         {
-            pane_request_ticket(p);
+            pane_request_ticket(pane);
         }
     }
     for (s32 i = 0; i < app.pane_count; i++)
@@ -218,21 +218,21 @@ static void pane_open_next(void)
     }
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        Pane *p = app.panes[i];
-        if (p->ticket_pending || (p->state != PANE_CLOSED && p->state != PANE_LIVE))
+        Pane *pane = app.panes[i];
+        if (pane->ticket_pending || (pane->state != PANE_CLOSED && pane->state != PANE_LIVE))
         {
             return; // (one at a time: each is a handshake, and all of its history)
         }
     }
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        Pane *p = app.panes[i];
-        if (p->opens_later)
+        Pane *pane = app.panes[i];
+        if (pane->opens_later)
         {
-            p->opens_later = false;
-            if (pane_needs_stream(p))
+            pane->opens_later = false;
+            if (pane_needs_stream(pane))
             {
-                pane_request_ticket(p);
+                pane_request_ticket(pane);
                 return;
             }
         }
@@ -305,15 +305,6 @@ static s32 pane_text(const char *session_id, const char *block_id, bool scrollba
     return 0;
 }
 
-static void pane_block_method(const char *block_id, const char *method, const char *args_json, RexReply cb,
-                              void *context)
-{
-    Buffer b = {0};
-    pane_block_method_payload(&b, app.session_id, block_id, method, args_json);
-    rex_call(&app.rex, "block.method", (char *)b.p, cb, context);
-    buffer_free(&b);
-}
-
 static void pane_block_method_with(const char *block_id, const char *method, const char *args_json, RexReply cb,
                                    const void *context, u64 context_size)
 {
@@ -356,12 +347,12 @@ enum
     PANE_MAX_PROMPT_COLUMNS = 255
 };
 
-static s32 pane_columns_wanted(Pane *p)
+static s32 pane_columns_wanted(Pane *pane)
 {
-    s32 columns = MAX(p->w, MIN_TERM_COLS);
-    if (time_now_ms() - p->resized_at < PANE_RESIZE_REST_MS)
+    s32 columns = MAX(pane->w, MIN_TERM_COLS);
+    if (time_now_ms() - pane->resized_at < PANE_RESIZE_REST_MS)
     {
-        s32 prompt_columns = MIN(pane_prompt_columns(p), PANE_MAX_PROMPT_COLUMNS);
+        s32 prompt_columns = MIN(pane_prompt_columns(pane), PANE_MAX_PROMPT_COLUMNS);
         columns = MAX(columns, prompt_columns ? prompt_columns + 1 : 0);
     }
     return columns;
@@ -376,12 +367,13 @@ static bool pane_size_wanted(Pane *own, s32 *columns, s32 *rows)
     *columns = *rows = 0;
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        Pane *p = app.panes[i];
-        if (p->w > 0 && p->h > 0 && (p == own || (app.second_view_count && !strcmp(p->buffer_id, own->block_id))))
+        Pane *pane = app.panes[i];
+        if (pane->w > 0 && pane->h > 0 &&
+            (pane == own || (app.second_view_count && !strcmp(pane->buffer_id, own->block_id))))
         {
-            s32 wanted = pane_columns_wanted(p);
+            s32 wanted = pane_columns_wanted(pane);
             *columns = MAX(*columns, wanted), least_columns = MIN(least_columns, wanted);
-            *rows = MAX(*rows, p->h), least_rows = MIN(least_rows, p->h);
+            *rows = MAX(*rows, pane->h), least_rows = MIN(least_rows, pane->h);
             window_count++;
         }
     }
@@ -389,21 +381,23 @@ static bool pane_size_wanted(Pane *own, s32 *columns, s32 *rows)
     *rows = *rows - least_rows == 1 ? least_rows : *rows;
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        Pane *p = app.panes[i];
-        if (p == own || (app.second_view_count && !strcmp(p->buffer_id, own->block_id)))
+        Pane *pane = app.panes[i];
+        if (pane == own || (app.second_view_count && !strcmp(pane->buffer_id, own->block_id)))
         {
-            bool shares = window_count > 1 && p->w > 0 && p->h > 0; // (alone, its terminal can be the wider one too)
-            p->rows_cut = shares ? *rows - p->h : 0, p->columns_cut = shares ? *columns - p->w : 0;
+            bool shares =
+                window_count > 1 && pane->w > 0 && pane->h > 0; // (alone, its terminal can be the wider one too)
+            pane->rows_cut = shares ? *rows - pane->h : 0, pane->columns_cut = shares ? *columns - pane->w : 0;
         }
     }
     return window_count > 0;
 }
 
-static void pane_send_resize(Pane *p)
+static void pane_send_resize(Pane *pane)
 {
     f64 now = time_now_ms();
-    p = pane_is_second(p) ? pane_by_id(p->buffer_id) : p; // (the size is the buffer's: one request for its windows)
-    if (!p)
+    pane = pane_is_second(pane) ? pane_by_id(pane->buffer_id)
+                                : pane; // (the size is the buffer's: one request for its windows)
+    if (!pane)
     {
         return;
     }
@@ -412,21 +406,22 @@ static void pane_send_resize(Pane *p)
         return; // (the window may not have its own size yet: app_tick sends them)
     }
     s32 cols, rows;
-    if (!pane_size_wanted(p, &cols, &rows) || p->lost || now < p->resize_redraw_until)
+    if (!pane_size_wanted(pane, &cols, &rows) || pane->lost || now < pane->resize_redraw_until)
     {
         return; // (lost: another client's size, app_claim)
     }
-    if (cols == p->asked_w && rows == p->asked_h && app.cell_w == p->asked_cell_w && app.cell_h == p->asked_cell_h)
+    if (cols == pane->asked_w && rows == pane->asked_h && app.cell_w == pane->asked_cell_w &&
+        app.cell_h == pane->asked_cell_h)
     {
         return;
     }
-    p->resize_redraw_until = p->at_prompt && p->prompt_redraw_last ? now + PANE_RESIZE_REDRAW_MS : 0;
-    p->resize_applied = false;
-    watch_on_touched(p->block_id); // (it draws itself again: not work)
-    p->asked_w = cols;
-    p->asked_h = rows;
-    LOG("pane %s: size %dx%d", p->block_id, cols, rows);
-    p->asked_cell_w = app.cell_w, p->asked_cell_h = app.cell_h;
+    pane->resize_redraw_until = pane->at_prompt && pane->prompt_redraw_last ? now + PANE_RESIZE_REDRAW_MS : 0;
+    pane->resize_applied = false;
+    watch_on_touched(pane->block_id); // (it draws itself again: not work)
+    pane->asked_w = cols;
+    pane->asked_h = rows;
+    LOG("pane %s: size %dx%d", pane->block_id, cols, rows);
+    pane->asked_cell_w = app.cell_w, pane->asked_cell_h = app.cell_h;
     char args[160];
     if (app.cell_w > 0 && app.cell_h > 0)
     {
@@ -437,7 +432,7 @@ static void pane_send_resize(Pane *p)
     {
         snprintf(args, sizeof args, "{\"columns\":%d,\"rows\":%d}", cols, rows);
     }
-    pane_block_method(p->block_id, "resize", args, NULL, NULL);
+    pane_block_method_with(pane->block_id, "resize", args, NULL, NULL, 0);
 }
 
 // Panes another client took come back when this one is used (a key, the mouse, a
@@ -477,17 +472,17 @@ static void pane_own_blocks(void)
         {
             continue; // (taken when it is shown, so a client showing it keeps its size)
         }
-        Pane *p = pane_is_second(app.panes[i]) ? pane_by_id(app.panes[i]->buffer_id) : app.panes[i];
-        if (!p || p->owned || p->lost)
+        Pane *pane = pane_is_second(app.panes[i]) ? pane_by_id(app.panes[i]->buffer_id) : app.panes[i];
+        if (!pane || pane->owned || pane->lost)
         {
             continue;
         }
-        p->owned = true;
+        pane->owned = true;
         if (n++)
         {
             buffer_append_byte(&b, ',');
         }
-        json_quote_str(&b, p->block_id);
+        json_quote_str(&b, pane->block_id);
     }
     buffer_append_text(&b, "]}");
     if (n)
@@ -500,12 +495,12 @@ static void pane_own_blocks(void)
 // The pane's directory: what its shell last said (OSC 7: file://host/path, its bytes %-encoded, or
 // kitty-shell-cwd://host/path as rextty's bash integration sends it, not encoded), else what Rex last said about its
 // program. "" if neither.
-static void pane_cwd(Pane *p, char *buf, u64 n)
+static void pane_cwd(Pane *pane, char *buf, u64 n)
 {
     buf[0] = 0;
     GhosttyString pwd = {0};
-    if (p && p->term && ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_PWD, &pwd) == GHOSTTY_SUCCESS && pwd.ptr &&
-        pwd.len)
+    if (pane && pane->term && ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_PWD, &pwd) == GHOSTTY_SUCCESS &&
+        pwd.ptr && pwd.len)
     {
         const char *s = (const char *)pwd.ptr, *end = s + pwd.len;
         const char *scheme_end = memmem(s, pwd.len, "://", 3);
@@ -548,7 +543,7 @@ static void pane_cwd(Pane *p, char *buf, u64 n)
         }
         buf[0] = 0; // (not a path, or a %00 in it)
     }
-    const Activity *a = p ? activity_get(p->buffer_id) : NULL; // (what Rex last said about its program)
+    const Activity *a = pane ? activity_get(pane->buffer_id) : NULL; // (what Rex last said about its program)
     if (a && a->cwd[0] == '/')
     {
         copy_text(buf, n, a->cwd);

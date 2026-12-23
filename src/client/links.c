@@ -227,15 +227,15 @@ static void link_redraw(u64 gen)
 
 // the link at cell x, y of pane p's view into *shown (gen 0: none, or not one that counts: any_text, a URL in the
 // text counts too); true if it changed
-static bool link_find_into(LinkShown *shown, Pane *p, s32 x, s32 y, bool any_text)
+static bool link_find_into(LinkShown *shown, Pane *pane, s32 x, s32 y, bool any_text)
 {
     ArenaTemp scratch = scratch_begin(NULL);
     char *url = arena_push(scratch.arena, LINK_MAX_BYTES + 1);
     PaneLinkSpan span = {0};
-    bool found = p && p->term &&
-                 pane_link_find(p->term, GHOSTTY_POINT_TAG_VIEWPORT, x, y, url, LINK_MAX_BYTES + 1, &span) &&
+    bool found = pane && pane->term &&
+                 pane_link_find(pane->term, GHOSTTY_POINT_TAG_VIEWPORT, x, y, url, LINK_MAX_BYTES + 1, &span) &&
                  (span.is_osc8 || any_text);
-    u64 gen = found ? p->gen : 0;
+    u64 gen = found ? pane->gen : 0;
     bool changed = gen != shown->gen || (gen && (!link_span_same(&span, &shown->span) || strcmp(url, shown->url)));
     if (changed)
     {
@@ -244,7 +244,7 @@ static bool link_find_into(LinkShown *shown, Pane *p, s32 x, s32 y, bool any_tex
         copy_text(shown->url, sizeof shown->url, gen ? url : "");
         link_redraw(gen);
     }
-    if (p)
+    if (pane)
     {
         shown->x = x, shown->y = y;
     }
@@ -269,8 +269,8 @@ static bool link_box_at_cursor(void)
 {
     u64 gen = 0;
     s32 x = 0, y = 0;
-    Pane *p = normal_cursor_in_view(&gen, &x, &y) ? pane_by_gen(gen) : NULL;
-    link_find_into(&links.cursor, p, x, y, true);
+    Pane *pane = normal_cursor_in_view(&gen, &x, &y) ? pane_by_gen(gen) : NULL;
+    link_find_into(&links.cursor, pane, x, y, true);
     if (!links.cursor.gen || !strncmp(links.cursor.url, HELP_LINK_SCHEME, strlen(HELP_LINK_SCHEME)))
     {
         return false; // (the help's own links: K looks up their word)
@@ -293,14 +293,14 @@ static const LinkShown *link_boxed(void)
 static void link_check(void)
 {
     // the pointer's: the text under it may have moved
-    Pane *p = links.pointer.gen ? pane_by_gen(links.pointer.gen) : NULL;
-    if (links.pointer.gen && !p)
+    Pane *pane = links.pointer.gen ? pane_by_gen(links.pointer.gen) : NULL;
+    if (links.pointer.gen && !pane)
     {
         links.pointer.gen = 0;
     }
-    else if (p && p->dirty)
+    else if (pane && pane->dirty)
     {
-        link_find_into(&links.pointer, p, links.pointer.x, links.pointer.y, links.ctrl);
+        link_find_into(&links.pointer, pane, links.pointer.x, links.pointer.y, links.ctrl);
     }
     // NORMAL's cursor: wherever it is now (a box from K goes when it leaves the link)
     u64 gen = 0;
@@ -321,21 +321,21 @@ static void link_check(void)
 }
 
 // underline a link in pane p's view
-static void link_underline(Pane *p, const LinkShown *link)
+static void link_underline(Pane *pane, const LinkShown *link)
 {
     const PaneLinkSpan *span = &link->span;
     bool has_gaps = span->is_osc8 && span->y1 > span->y0;
-    s32 first, last, columns = p->view_row_count ? p->view_columns : p->w;
-    viewport_visible(p, &first, &last);
+    s32 first, last, columns = pane->view_row_count ? pane->view_columns : pane->w;
+    viewport_visible(pane, &first, &last);
     for (s32 y = MAX(span->y0, first); y <= MIN(span->y1, last); y++)
     {
         s32 from = y == span->y0 ? span->x0 : 0, to = y == span->y1 ? span->x1 : columns - 1;
         for (s32 x = MAX(from, 0); x <= to && x < columns; x++)
         {
             s32 sx = x, sy = y;
-            bool shown = viewport_to_window(p, &sx, &sy) &&
-                         (!has_gaps || pane_cell_has_uri(p->term, GHOSTTY_POINT_TAG_VIEWPORT, x, y, link->url));
-            sx += p->x, sy += p->y;
+            bool shown = viewport_to_window(pane, &sx, &sy) &&
+                         (!has_gaps || pane_cell_has_uri(pane->term, GHOSTTY_POINT_TAG_VIEWPORT, x, y, link->url));
+            sx += pane->x, sy += pane->y;
             if (shown && sx >= 0 && sy >= 0 && sx < app.scr.cols && sy < app.scr.rows)
             {
                 ScreenCell *c = &app.scr.cur[(u64)sy * (u64)app.scr.cols + (u64)sx];
@@ -346,15 +346,15 @@ static void link_underline(Pane *p, const LinkShown *link)
     }
 }
 
-static void link_after_draw(Pane *p)
+static void link_after_draw(Pane *pane)
 {
-    if (links.pointer.gen == p->gen)
+    if (links.pointer.gen == pane->gen)
     {
-        link_underline(p, &links.pointer);
+        link_underline(pane, &links.pointer);
     }
-    if (links.cursor.gen == p->gen)
+    if (links.cursor.gen == pane->gen)
     {
-        link_underline(p, &links.cursor);
+        link_underline(pane, &links.cursor);
     }
 }
 
@@ -362,8 +362,6 @@ static void link_after_draw(Pane *p)
 #define LINK_BOX_WIDTH 72 // (columns of the address at most, as a hover's)
 #define LINK_BOX_USER 24  // (of what is before an @, at most)
 
-// The address (text_drop_controls' text: every character whole, at most 4 bytes) in lines of at most width columns (a
-// link has no spaces to break at: it breaks anywhere); how many.
 // The address as the box shows it, in ASCII, so that nothing in it can hide where it goes: other characters as %XX
 // (some are as wide as none or two, turn the text around, or look like others), and a long user name before the host as
 // ...
@@ -386,37 +384,18 @@ static void link_box_text(const char *url, char *out, u64 size)
     out[length] = 0;
 }
 
-static s32 link_box_lines(const char *url, s32 width, char lines[][LINK_BOX_WIDTH * 4 + 4])
+// that address in lines of width columns, at most LINK_BOX_WIDTH (a link has no spaces to break at: it breaks
+// anywhere); how many
+static s32 link_box_lines(const char *url, s32 width, char lines[][LINK_BOX_WIDTH + 4])
 {
     s32 count = 0;
-    const char *c = url;
-    while (*c && count < LINK_BOX_LINES)
+    for (; *url && count < LINK_BOX_LINES; count++)
     {
-        s32 columns = 0;
-        u64 length = 0;
-        while (c[length] && columns < width)
-        {
-            length += (u64)utf8_len((u8)c[length]);
-            columns++;
-        }
-        memcpy(lines[count], c, length);
-        lines[count][length] = 0;
-        c += length;
-        count++;
+        url += snprintf(lines[count], (u64)width + 1, "%s", url) > width ? (u64)width : strlen(url);
     }
-    if (*c && count)
-    { // (cut: the last line's last character is …)
-        char *last = lines[count - 1];
-        u64 length = strlen(last);
-        while (length && ((u8)last[length - 1] & 0xC0) == 0x80)
-        {
-            length--;
-        }
-        if (length)
-        {
-            length--;
-        }
-        snprintf(last + length, LINK_BOX_WIDTH * 4 + 4 - length, "…");
+    if (*url)
+    { // (cut: the last line, a full one, ends in …)
+        snprintf(lines[count - 1] + width - 1, sizeof "…", "…");
     }
     return count;
 }
@@ -424,14 +403,14 @@ static s32 link_box_lines(const char *url, s32 width, char lines[][LINK_BOX_WIDT
 static void link_box_draw(void)
 {
     const LinkShown *shown = link_boxed();
-    Pane *p = shown ? pane_by_gen(shown->gen) : NULL;
+    Pane *pane = shown ? pane_by_gen(shown->gen) : NULL;
     Screen *s = &app.scr;
     s32 width = MIN(LINK_BOX_WIDTH, s->cols - 4);
-    if (!p || width < 8)
+    if (!pane || width < 8)
     {
         return;
     }
-    char lines[LINK_BOX_LINES][LINK_BOX_WIDTH * 4 + 4], url[sizeof shown->url * 3];
+    char lines[LINK_BOX_LINES][LINK_BOX_WIDTH + 4], url[sizeof shown->url * 3];
     link_box_text(shown->url, url, sizeof url);
     s32 count = link_box_lines(url, width, lines);
     s32 text_w = 0;
@@ -442,12 +421,12 @@ static void link_box_draw(void)
     // a frame around the address with a space on each side, under the link (over it at the bottom of the screen)
     s32 w = text_w + 4, h = count + 2;
     s32 first_x = shown->span.x0, first_y = shown->span.y0, last_x = shown->span.x1, last_y = shown->span.y1;
-    viewport_place(p, &first_x, &first_y);
-    viewport_place(p, &last_x, &last_y);
-    s32 x = MIN(MAX(p->x + first_x, 0), MAX(s->cols - w, 0)), y = p->y + last_y + 1;
+    viewport_place(pane, &first_x, &first_y);
+    viewport_place(pane, &last_x, &last_y);
+    s32 x = MIN(MAX(pane->x + first_x, 0), MAX(s->cols - w, 0)), y = pane->y + last_y + 1;
     if (y + h > s->rows)
     {
-        y = MAX(p->y + first_y - h, 0);
+        y = MAX(pane->y + first_y - h, 0);
     }
     const Options *o = &app.opt;
     u32 bg = o->c_bar_bg, border = o->c_border;

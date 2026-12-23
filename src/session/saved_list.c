@@ -65,8 +65,7 @@ static s32 saved_list(Arena *arena, SavedInfo **out)
         for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
         {
             panes += saved_count_panes(json_get(w, "layout"), 0, progs, sizeof progs);
-            const Json *fl = json_get(w, "floats");
-            for (const Json *f = fl ? fl->child : NULL; f; f = f->next)
+            for (const Json *f = json_first(w, "floats"); f; f = f->next)
             {
                 panes += saved_count_panes(json_get(f, "layout"), 0, progs, sizeof progs);
             }

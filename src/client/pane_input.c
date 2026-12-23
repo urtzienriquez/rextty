@@ -141,30 +141,30 @@ static bool pane_input_is_full(const PaneInputQueue *queue)
     return !queue || queue->parts.len > (8u << 20); // (the server isn't keeping up)
 }
 
-static void pane_scroll_to_bottom(Pane *p)
+static void pane_scroll_to_bottom(Pane *pane)
 {
-    if (!p || !p->term)
+    if (!pane || !pane->term)
     {
         return;
     }
     bool active = true;
-    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_VIEWPORT_ACTIVE, &active);
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_VIEWPORT_ACTIVE, &active);
     if (active)
     {
         return;
     }
     GhosttyTerminalScrollViewport s = {.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM};
-    ghostty_terminal_scroll_viewport(p->term, s);
-    p->dirty = true;
+    ghostty_terminal_scroll_viewport(pane->term, s);
+    pane->dirty = true;
 }
 
-static void pane_input_send_to(Pane *p, const void *data, u64 n)
+static void pane_input_send_to(Pane *pane, const void *data, u64 n)
 {
-    if (!p || !n)
+    if (!pane || !n)
     {
         return;
     }
-    PaneInputQueue *queue = pane_input_queue(app.session_id, p->buffer_id);
+    PaneInputQueue *queue = pane_input_queue(app.session_id, pane->buffer_id);
     if (pane_input_is_full(queue))
     {
         return;
@@ -175,9 +175,9 @@ static void pane_input_send_to(Pane *p, const void *data, u64 n)
 
 static void pane_input_send(const void *data, u64 n)
 {
-    Pane *p = pane_focused();
-    pane_scroll_to_bottom(p);
-    pane_input_send_to(p, data, n);
+    Pane *pane = pane_focused();
+    pane_scroll_to_bottom(pane);
+    pane_input_send_to(pane, data, n);
 }
 
 // a key, encoded by Rex for the program's keyboard modes; a character without modifiers (<lt>, <Bar>) is text
@@ -195,9 +195,9 @@ static void pane_input_add_key(PaneInputQueue *queue, Key key)
 }
 
 // a key count times, encoded by Rex for the program's keyboard modes (arrows: its cursor keys' mode)
-static void pane_input_send_key(Pane *p, Key key, s32 count)
+static void pane_input_send_key(Pane *pane, Key key, s32 count)
 {
-    PaneInputQueue *queue = p ? pane_input_queue(app.session_id, p->buffer_id) : NULL;
+    PaneInputQueue *queue = pane ? pane_input_queue(app.session_id, pane->buffer_id) : NULL;
     if (!queue || pane_input_is_full(queue))
     {
         return;
@@ -209,18 +209,18 @@ static void pane_input_send_key(Pane *p, Key key, s32 count)
     pane_input_flush(queue);
 }
 
-static bool pane_takes_paste(const Pane *p)
+static bool pane_takes_paste(const Pane *pane)
 {
     static const char *const without[] = {"sh", "dash", "ash", "busybox", "ksh", "ksh93", "mksh", "csh", "tcsh"};
-    return p->term && pane_mode_on(p->term, GHOSTTY_MODE_BRACKETED_PASTE) &&
-           !normal_walk_program_is(p, without, array_count(without));
+    return pane->term && pane_mode_on(pane->term, GHOSTTY_MODE_BRACKETED_PASTE) &&
+           !normal_walk_program_is(pane, without, array_count(without));
 }
 
 // Text typed into a line editor (a shell's): a line break in it is pasted (bracketed: it doesn't run the line), or a
 // space where the program can't take a paste.
-static void pane_input_type(Pane *p, const char *text, u64 n)
+static void pane_input_type(Pane *pane, const char *text, u64 n)
 {
-    PaneInputQueue *queue = p && n ? pane_input_queue(app.session_id, p->buffer_id) : NULL;
+    PaneInputQueue *queue = pane && n ? pane_input_queue(app.session_id, pane->buffer_id) : NULL;
     if (!queue || pane_input_is_full(queue))
     {
         return;
@@ -229,7 +229,7 @@ static void pane_input_type(Pane *p, const char *text, u64 n)
     {
         pane_input_add_part(queue, "text", text, n);
     }
-    else if (pane_takes_paste(p))
+    else if (pane_takes_paste(pane))
     {
         pane_input_add_part(queue, "paste", text, n);
     }

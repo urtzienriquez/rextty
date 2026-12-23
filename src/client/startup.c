@@ -85,20 +85,20 @@ static s32 app_attach(const char *name, s32 depth)
     app.attaching = true;
     hidden_fetch();
     view_apply(json_clone(view));
-    const Json *tickets = json_get(r, "data_tickets");
-    for (const Json *t = tickets ? tickets->child : NULL; t; t = t->next)
+    for (const Json *t = json_first(r, "data_tickets"); t; t = t->next)
     {
-        Pane *p = pane_by_id(json_get_str(t, "block_id", ""));
+        Pane *pane = pane_by_id(json_get_str(t, "block_id", ""));
         const char *ticket = json_get_str(t, "ticket", NULL);
-        if (!p || pane_is_second(p) || !ticket || p->state != PANE_CLOSED || p->ticket_pending || p->in_other_tab)
+        if (!pane || pane_is_second(pane) || !ticket || pane->state != PANE_CLOSED || pane->ticket_pending ||
+            pane->in_other_tab)
         {
             continue; // (the other tabs' streams open after the shown ones have come: pane_open_next)
         }
-        if (pane_open(p, &app.rex.address, ticket))
+        if (pane_open(pane, &app.rex.address, ticket))
         {
-            LOG("pane %s: %s", p->block_id, error_message());
+            LOG("pane %s: %s", pane->block_id, error_message());
             clear_error();
-            p->retry_at = time_now_ms() + 2000; // (app_tick asks for another ticket)
+            pane->retry_at = time_now_ms() + 2000; // (app_tick asks for another ticket)
         }
     }
     app.attaching = false;
@@ -189,7 +189,7 @@ static void app_finish(void)
     keymap_free();
     activity_free();
     hidden_free();
-    action_free_all();
+    action_ask_free_items();
     picker_close();
     normal_free();
     picker_free_history();
@@ -244,35 +244,29 @@ static void app_resize(s32 cols, s32 rows, s32 cell_w, s32 cell_h)
 }
 
 // a program set its title (OSC 0/2): tabs and the host window's title show it
-static void app_on_title(void)
-{
-    app.bar_dirty = true;
-    app_title_mark_dirty();
-}
-
 // a pane's terminal reflows to a new size (before: true, then false): what points into its text follows it
-static void app_on_pane_resize(Pane *p, bool before)
+static void app_on_pane_resize(Pane *pane, bool before)
 {
     if (before)
     {
-        normal_resize_begin(p);
+        normal_resize_begin(pane);
     }
     else
     {
-        normal_resize_end(p);
+        normal_resize_end(pane);
     }
 }
 
 // rows of a pane's history were put above the ones it had: what counts rows from the top follows its text
-static void app_on_pane_history(Pane *p, s32 rows)
+static void app_on_pane_history(Pane *pane, s32 rows)
 {
-    normal_history_grew(p, rows);
+    normal_history_grew(pane, rows);
 }
 
 // a pane's terminal is going: nothing may keep pointers into it
-static void app_on_pane_unmirror(Pane *p)
+static void app_on_pane_unmirror(Pane *pane)
 {
-    normal_pane_gone(p);    // (NORMAL mode's search and selection)
-    mark_pane_gone(p);      // (marks and jumps keep their line's text, to find it in the next terminal)
-    frontend_pane_freed(p); // (the GUI's mouse selection)
+    normal_pane_gone(pane);    // (NORMAL mode's search and selection)
+    mark_pane_gone(pane);      // (marks and jumps keep their line's text, to find it in the next terminal)
+    frontend_pane_freed(pane); // (the GUI's mouse selection)
 }

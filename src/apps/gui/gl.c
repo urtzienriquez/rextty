@@ -284,38 +284,17 @@ static s32 gl_init(void)
 }
 
 static void gl_free(void)
-{
-    if (gl_state.bg_prog)
-    {
-        glDeleteProgram(gl_state.bg_prog);
-    }
-    if (gl_state.text_prog)
-    {
-        glDeleteProgram(gl_state.text_prog);
-    }
-    if (gl_state.img_prog)
-    {
-        glDeleteProgram(gl_state.img_prog);
-    }
-    if (gl_state.empty_vao)
-    {
-        glDeleteVertexArrays(1, &gl_state.empty_vao);
-    }
-    if (gl_state.text_vao)
-    {
-        glDeleteVertexArrays(1, &gl_state.text_vao);
-    }
+{ // (GL ignores the names that are 0: what was never made)
+    glDeleteProgram(gl_state.bg_prog);
+    glDeleteProgram(gl_state.text_prog);
+    glDeleteProgram(gl_state.img_prog);
+    glDeleteVertexArrays(1, &gl_state.empty_vao);
+    glDeleteVertexArrays(1, &gl_state.text_vao);
     GLuint bufs[3] = {gl_state.text_vbo, gl_state.bg_ssbo, gl_state.ubo};
     glDeleteBuffers(3, bufs);
     glDeleteTextures(2, gl_state.tex);
-    if (gl_state.fbo)
-    {
-        glDeleteFramebuffers(1, &gl_state.fbo);
-    }
-    if (gl_state.fbo_tex)
-    {
-        glDeleteTextures(1, &gl_state.fbo_tex);
-    }
+    glDeleteFramebuffers(1, &gl_state.fbo);
+    glDeleteTextures(1, &gl_state.fbo_tex);
     memset(&gl_state, 0, sizeof gl_state);
 }
 
@@ -404,10 +383,7 @@ static u32 gl_image_texture(const u8 *rgba, s32 w, s32 h)
 static void gl_image_delete(u32 tex)
 {
     GLuint t = tex;
-    if (t)
-    {
-        glDeleteTextures(1, &t);
-    }
+    glDeleteTextures(1, &t);
 }
 
 static void gl_draw_images(const Frame *f, bool above)

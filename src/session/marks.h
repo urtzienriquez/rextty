@@ -41,9 +41,9 @@ typedef struct
 } MarkInfo;
 
 // a pane goes (closed, or its session left): its places keep their line by its text
-static void mark_pane_gone(Pane *p);
+static void mark_pane_gone(Pane *pane);
 // mark name at a cell of a pane (m's, and NORMAL mode's own: " < > [ ]); -1 and fail if it can't be one
-static s32 mark_set_at(u32 name, Pane *p, Point at);
+static s32 mark_set_at(u32 name, Pane *pane, Point at);
 // m{name}: the mark at NORMAL mode's cursor; -1 and fail
 static s32 mark_set(u32 name);
 // where mark name is for NORMAL mode's cursor (' and `: where the last jump came from)

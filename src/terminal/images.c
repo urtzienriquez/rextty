@@ -127,39 +127,37 @@ static void pane_images_update(Pane *p)
     }
 }
 
-static void pane_images_free(Pane *p)
+static void pane_images_free(Pane *pane)
 {
-    if (p->img_it)
-    {
-        ghostty_render_state_image_iterator_free(p->img_it);
-    }
-    if (p->image_count)
+    ghostty_render_state_image_iterator_free(pane->img_it);
+    if (pane->image_count)
     {
         images_serial++;
     }
-    p->img_it = NULL;
-    p->image_count = 0; // (the room stays for the next list)
-    p->imgs_read = false;
+    pane->img_it = NULL;
+    pane->image_count = 0; // (the room stays for the next list)
+    pane->imgs_read = false;
 }
 
-static GhosttyKittyGraphicsImage images_find(Pane *p, u32 id)
+static GhosttyKittyGraphicsImage images_find(Pane *pane, u32 id)
 {
     GhosttyKittyGraphics g = NULL;
-    if (!p->term || ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &g) != GHOSTTY_SUCCESS || !g)
+    if (!pane->term || ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &g) != GHOSTTY_SUCCESS ||
+        !g)
     {
         return NULL;
     }
     return ghostty_kitty_graphics_image(g, id);
 }
 
-static inline bool pane_image_exists(Pane *p, u32 id)
+static inline bool pane_image_exists(Pane *pane, u32 id)
 {
-    return images_find(p, id) != NULL;
+    return images_find(pane, id) != NULL;
 }
 
-static u64 pane_image_gen(Pane *p, u32 id)
+static u64 pane_image_gen(Pane *pane, u32 id)
 {
-    GhosttyKittyGraphicsImage img = images_find(p, id);
+    GhosttyKittyGraphicsImage img = images_find(pane, id);
     u64 gen = 0;
     if (img)
     {
@@ -168,9 +166,9 @@ static u64 pane_image_gen(Pane *p, u32 id)
     return gen;
 }
 
-static bool pane_image_pixels(Pane *p, u32 id, ImagePixels *out)
+static bool pane_image_pixels(Pane *pane, u32 id, ImagePixels *out)
 {
-    GhosttyKittyGraphicsImage img = images_find(p, id);
+    GhosttyKittyGraphicsImage img = images_find(pane, id);
     if (!img)
     {
         return false;

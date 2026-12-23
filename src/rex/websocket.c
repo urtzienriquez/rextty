@@ -419,23 +419,11 @@ static s32 websocket_send(WebSocket *ws, s32 opcode, const void *data, u64 len)
     u8 hdr[14];
     u64 h = 0;
     hdr[h++] = (u8)(0x80 | opcode);
-    if (len < 126)
+    s32 size_bytes = len < 126 ? 0 : len < 65536 ? 2 : 8; // (a length over 125 follows, in 2 or 8 bytes)
+    hdr[h++] = (u8)(0x80 | (size_bytes == 0 ? len : size_bytes == 2 ? 126 : 127));
+    for (s32 i = size_bytes - 1; i >= 0; i--)
     {
-        hdr[h++] = (u8)(0x80 | len);
-    }
-    else if (len < 65536)
-    {
-        hdr[h++] = 0x80 | 126;
-        hdr[h++] = (u8)(len >> 8);
-        hdr[h++] = (u8)len;
-    }
-    else
-    {
-        hdr[h++] = 0x80 | 127;
-        for (s32 i = 7; i >= 0; i--)
-        {
-            hdr[h++] = (u8)((u64)len >> (8 * i));
-        }
+        hdr[h++] = (u8)(len >> (8 * i));
     }
     u8 mask[4];
     if (!random_fill(mask, 4))
@@ -525,30 +513,16 @@ static s32 websocket_next(WebSocket *ws, s32 *op, const u8 **data, u64 *len)
         s32 opcode = p[0] & 0x0F;
         bool masked = p[1] & 0x80;
         u64 plen = p[1] & 0x7F;
-        u64 h = 2;
-        if (plen == 126)
+        s32 size_bytes = plen == 126 ? 2 : plen == 127 ? 8 : 0;
+        u64 h = 2 + (u64)size_bytes;
+        if (n < h)
         {
-            if (n < 4)
-            {
-                websocket_compact(ws);
-                return 0;
-            }
-            plen = (u64)p[2] << 8 | p[3];
-            h = 4;
+            websocket_compact(ws);
+            return 0;
         }
-        else if (plen == 127)
+        for (s32 i = 0; i < size_bytes; i++)
         {
-            if (n < 10)
-            {
-                websocket_compact(ws);
-                return 0;
-            }
-            plen = 0;
-            for (s32 i = 0; i < 8; i++)
-            {
-                plen = plen << 8 | p[2 + i];
-            }
-            h = 10;
+            plen = (i ? plen << 8 : 0) | p[2 + i];
         }
         if (masked)
         {

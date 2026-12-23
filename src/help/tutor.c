@@ -70,9 +70,9 @@ static struct
     char path[1024]; // the lessons as shown, in the data folder (written again when a mark changes)
 } tutor_state;
 
-static bool tutor_pane_is(const Pane *p)
+static bool tutor_pane_is(const Pane *pane)
 {
-    return help_reader_is(&tutor_state.reader, p);
+    return help_reader_is(&tutor_state.reader, pane);
 }
 
 static HelpReader *tutor_reader(void)
@@ -168,18 +168,18 @@ static void tutor_redraw(void)
 {
     const char *path = tutor_file();
     HelpReader *reader = &tutor_state.reader;
-    Pane *p = path ? help_reader_pane(reader, TUTOR_LABEL, path) : NULL;
-    if (!p)
+    Pane *pane = path ? help_reader_pane(reader, TUTOR_LABEL, path) : NULL;
+    if (!pane)
     {
         clear_error();
         return;
     }
     if (!reader->pending[0] && !reader->place_pending)
     {
-        reader->pending_place = help_reader_place(reader, p);
+        reader->pending_place = help_reader_place(reader, pane);
         reader->place_pending = true;
     }
-    help_reader_send(reader, p, path);
+    help_reader_send(reader, pane, path);
 }
 
 // Something happened (the file's comment says what an event is): the next exercise of each lesson that it does is
@@ -290,17 +290,17 @@ static s32 command_tutor(Args *a)
             reader->block_id[0] = 0; // (found again in its view)
             return session_switch(id);
         }
-        Pane *p = help_reader_pane(reader, TUTOR_LABEL, path);
-        if (!p && reader->opening)
+        Pane *pane = help_reader_pane(reader, TUTOR_LABEL, path);
+        if (!pane && reader->opening)
         {
             return 0; // (another run's pane, being replaced: the new one shows the lesson)
         }
-        if (!p)
+        if (!pane)
         {
             fail("tutor: the session has no tutor window (:sessionclose tutor, then :tutor, makes a new one)");
             return -1;
         }
-        help_focus(p);
+        help_focus(pane);
         help_reader_try_jump(reader);
         return 0;
     }

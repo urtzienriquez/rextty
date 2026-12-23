@@ -91,14 +91,14 @@ static struct
 } normal_row_text;
 
 // the text read next is this pane's (it has a terminal)
-static void normal_read_pane(Pane *p)
+static void normal_read_pane(Pane *pane)
 {
-    if (normal_pane != p)
+    if (normal_pane != pane)
     {
         normal_row_text.valid = false;
     }
-    normal_pane = p;
-    normal_term = p->term;
+    normal_pane = pane;
+    normal_term = pane->term;
     u16 cols = 0;
     ghostty_terminal_get(normal_term, GHOSTTY_TERMINAL_DATA_COLS, &cols);
     normal_width = MAX(cols, 1);
@@ -111,12 +111,12 @@ static void normal_read_pane(Pane *p)
 
 static bool normal_begin(void)
 {
-    Pane *p = normal_state.on ? app_pane_by_gen(normal_state.gen) : NULL;
-    if (!p || !p->term)
+    Pane *pane = normal_state.on ? app_pane_by_gen(normal_state.gen) : NULL;
+    if (!pane || !pane->term)
     {
         return false;
     }
-    normal_read_pane(p);
+    normal_read_pane(pane);
     return true;
 }
 
@@ -455,9 +455,9 @@ static void normal_hold_drop(void)
     normal_hold.cursor = normal_hold.anchor = normal_hold.top = NULL;
 }
 
-static void normal_history_grew(Pane *p, s32 rows)
+static void normal_history_grew(Pane *pane, s32 rows)
 {
-    if (!normal_state.on || p->gen != normal_state.gen)
+    if (!normal_state.on || pane->gen != normal_state.gen)
     {
         return;
     }
@@ -472,10 +472,10 @@ static void normal_history_grew(Pane *p, s32 rows)
     app.bar_dirty = true; // (the bar's line and count)
 }
 
-static void normal_resize_begin(Pane *p)
+static void normal_resize_begin(Pane *pane)
 {
-    normal_place_resize_begin(p);
-    if (!normal_state.on || p->gen != normal_state.gen || !normal_begin())
+    normal_place_resize_begin(pane);
+    if (!normal_state.on || pane->gen != normal_state.gen || !normal_begin())
     {
         return;
     }
@@ -497,14 +497,14 @@ static void normal_resize_begin(Pane *p)
     }
 }
 
-static void normal_resize_end(Pane *p)
+static void normal_resize_end(Pane *pane)
 {
-    normal_place_resize_end(p);
+    normal_place_resize_end(pane);
     Point top = {0, -1};
     normal_track_take(&normal_reflow.cursor, &normal_state.cur);
     normal_track_take(&normal_reflow.anchor, &normal_state.anchor);
     normal_track_take(&normal_reflow.top, &top);
-    if (!normal_state.on || p->gen != normal_state.gen || !normal_begin())
+    if (!normal_state.on || pane->gen != normal_state.gen || !normal_begin())
     {
         return;
     }
@@ -537,9 +537,9 @@ static void normal_resize_end(Pane *p)
 
 // A pane's text from row top at the top of its view, with NORMAL mode's cursor there when NORMAL mode is on the pane
 // (help jumping to a tag)
-static void normal_view_row(Pane *p, s32 top, Point cursor)
+static void normal_view_row(Pane *pane, s32 top, Point cursor)
 {
-    if (normal_state.on && p->gen == normal_state.gen && normal_begin())
+    if (normal_state.on && pane->gen == normal_state.gen && normal_begin())
     {
         normal_state.cur = cursor;
         normal_clamp(&normal_state.cur);
@@ -552,8 +552,8 @@ static void normal_view_row(Pane *p, s32 top, Point cursor)
     }
     GhosttyTerminalScrollViewport row = {.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_ROW};
     row.value.row = (u64)MAX(top, 0);
-    ghostty_terminal_scroll_viewport(p->term, row);
-    p->dirty = true;
+    ghostty_terminal_scroll_viewport(pane->term, row);
+    pane->dirty = true;
 }
 
 // the visual block goes to each line's own end: $ in it, and j or k after (Neovim's curswant at MAXCOL)

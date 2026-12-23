@@ -22,6 +22,7 @@
 #include "client/panes.c"
 #include "client/pane_input.c"
 #include "client/view.c"
+#include "client/titles.c"
 #include "client/sessions.c"
 #include "client/events.c"
 #include "client/keyboard.c"

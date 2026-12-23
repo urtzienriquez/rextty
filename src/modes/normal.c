@@ -534,12 +534,7 @@ static Bind *normal_bind_add(const char *modes, const Key *keys, s32 n, s32 cmd,
 // a binding of these keys, and of this pane ("": every pane's)
 static bool normal_bind_is(const Bind *b, const Key *k, s32 n, const char *pane)
 {
-    bool same = b->key_count == n && !strcmp(b->pane, pane);
-    for (s32 m = 0; same && m < n; m++)
-    {
-        same = key_eq(b->keys[m], k[m]);
-    }
-    return same;
+    return b->key_count == n && !strcmp(b->pane, pane) && keys_equal(b->keys, k, n);
 }
 
 static void normal_binds_default(void)

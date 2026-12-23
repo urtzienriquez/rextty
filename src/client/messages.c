@@ -177,7 +177,7 @@ static void toast_draw(void)
     }
 }
 
-static void overlay_draw(const char *status, bool error)
+static void overlay_draw(const char *status)
 {
     Screen *s = &app.scr;
     const Options *o = &app.opt;

@@ -21,8 +21,8 @@ static u8 tui_pane_kitty_flags(void);
 // mode, the minibuffer; a program that didn't ask gets the text alone)
 static bool tui_pane_wants_brackets(void)
 {
-    Pane *p = pane_focused();
-    return p && p->term && pane_mode_on(p->term, GHOSTTY_MODE_BRACKETED_PASTE);
+    Pane *pane = pane_focused();
+    return pane && pane->term && pane_mode_on(pane->term, GHOSTTY_MODE_BRACKETED_PASTE);
 }
 
 static void tui_on_stdin(const u8 *data, u64 n)
@@ -169,10 +169,10 @@ static void tui_flush_pending_input(void)
 static u8 tui_pane_kitty_flags(void)
 {
     u8 f = 0;
-    Pane *p = pane_focused();
-    if (p && p->term)
+    Pane *pane = pane_focused();
+    if (pane && pane->term)
     {
-        ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &f);
+        ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &f);
     }
     return f;
 }
@@ -180,14 +180,14 @@ static u8 tui_pane_kitty_flags(void)
 static void host_sync_modes(void)
 {
     HostModes m = {0};
-    Pane *p = pane_focused();
-    if (p && p->term)
+    Pane *pane = pane_focused();
+    if (pane && pane->term)
     {
-        m.cursor_keys = pane_mode_on(p->term, GHOSTTY_MODE_CURSOR_KEYS);
-        m.keypad = pane_mode_on(p->term, GHOSTTY_MODE_KEYPAD_KEYS);
-        m.bracketed_paste = pane_mode_on(p->term, GHOSTTY_MODE_BRACKETED_PASTE);
-        m.focus_events = pane_mode_on(p->term, GHOSTTY_MODE_FOCUS_EVENT);
-        ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &m.kitty_flags);
+        m.cursor_keys = pane_mode_on(pane->term, GHOSTTY_MODE_CURSOR_KEYS);
+        m.keypad = pane_mode_on(pane->term, GHOSTTY_MODE_KEYPAD_KEYS);
+        m.bracketed_paste = pane_mode_on(pane->term, GHOSTTY_MODE_BRACKETED_PASTE);
+        m.focus_events = pane_mode_on(pane->term, GHOSTTY_MODE_FOCUS_EVENT);
+        ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &m.kitty_flags);
     }
     // the kitty keyboard protocol from the host: at least disambiguate (1), so ctrl+[
     // isn't escape, and alternate keys (4), so alt+shift+5 is alt+% (for the legacy form)
@@ -340,18 +340,18 @@ static bool host_parse_rgb(const char *s, u64 n, GhosttyColorRgb *c)
 
 // the host's colors in a pane's own terminal too (the 256 of them: its 16, then xterm's
 // cube and grays), so what rextty works tui_output from it (dimming) is what the host shows
-static void host_mirror(Pane *p)
+static void host_mirror(Pane *pane)
 {
-    if (!p || !p->term || !host.fg_ok || !host.bg_ok)
+    if (!pane || !pane->term || !host.fg_ok || !host.bg_ok)
     {
         return;
     }
     GhosttyColorRgb pal[256];
     theme_default_palette(pal);
     memcpy(pal, host.pal, sizeof host.pal);
-    ghostty_terminal_set(p->term, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &host.fg);
-    ghostty_terminal_set(p->term, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &host.bg);
-    ghostty_terminal_set(p->term, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, pal);
+    ghostty_terminal_set(pane->term, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &host.fg);
+    ghostty_terminal_set(pane->term, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &host.bg);
+    ghostty_terminal_set(pane->term, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, pal);
 }
 
 // light or dark: what the host says, else what its background looks like
@@ -466,21 +466,17 @@ static bool host_reply(const u8 *r, u64 n)
 }
 
 // (the frontend.h functions: a terminal has no font, no defaults and nothing in a pane of its own)
-static void tui_pane_created(Pane *p)
+static void tui_pane_created(Pane *pane)
 {
     if (app.theme_on)
     {
-        theme_mirror_pane(p);
+        theme_mirror_pane(pane);
     }
     else
     {
-        host_mirror(p); // (the host terminal's colors, once it has said them)
+        host_mirror(pane); // (the host terminal's colors, once it has said them)
     }
-    app_theme_pane(p);
-}
-
-static void tui_option_defaults(Options *defaults)
-{
+    app_theme_pane(pane);
 }
 
 static void tui_theme_changed(const Theme *theme)
@@ -550,11 +546,11 @@ static s32 tui_run(const char *name)
         fds[fd_count++] = (struct pollfd){app.reconnecting ? -1 : app.rex.ws.fd, POLLIN, 0};
         for (s32 i = 0; i < pane_count_streams(); i++)
         {
-            Pane *p = pane_stream_at(i);
-            if (p->ws.fd >= 0 && p->state != PANE_CLOSED)
+            Pane *pane = pane_stream_at(i);
+            if (pane->ws.fd >= 0 && pane->state != PANE_CLOSED)
             {
-                gens[fd_count] = p->gen;
-                fds[fd_count++] = (struct pollfd){p->ws.fd, POLLIN, 0};
+                gens[fd_count] = pane->gen;
+                fds[fd_count++] = (struct pollfd){pane->ws.fd, POLLIN, 0};
             }
         }
         s32 first_async = fd_count; // (the pipes of Lua's programs, after the panes')
@@ -618,10 +614,10 @@ static s32 tui_run(const char *name)
             {
                 continue;
             }
-            Pane *p = app_pane_by_gen(gens[i]);
-            if (p)
+            Pane *pane = app_pane_by_gen(gens[i]);
+            if (pane)
             {
-                app_pane_readable(p);
+                app_pane_readable(pane);
             }
         }
         if (fds[0].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))

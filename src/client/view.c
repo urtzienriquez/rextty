@@ -37,37 +37,37 @@ static void view_place_block(const char *id, s32 x, s32 y, s32 w, s32 h)
     {
         at++;
     }
-    Pane *p = at < app.pane_count ? app.panes[at] : NULL;
-    if (!p || strcmp(p->buffer_id, buffer_id) != 0)
+    Pane *pane = at < app.pane_count ? app.panes[at] : NULL;
+    if (!pane || strcmp(pane->buffer_id, buffer_id) != 0)
     { // (new, or a window that shows another buffer now)
-        if (p)
+        if (pane)
         {
-            pane_free(p);
+            pane_free(pane);
         }
         else
         {
             arena_array_push(app_arena(), app.panes, app.pane_count, app.pane_capacity);
         }
-        p = pane_new(id, buffer_id);
-        p->gen = ++app.next_gen;
-        app.panes[at] = p;
+        pane = pane_new(id, buffer_id);
+        pane->gen = ++app.next_gen;
+        app.panes[at] = pane;
         if (!activity_get(buffer_id))
         {
             pane_block_method_with(buffer_id, "process", "{}", title_on_process, buffer_id,
                                    strlen(buffer_id) + 1); // (its program and directory)
         }
     }
-    p->seen = true;
-    p->z = view_placing_z;
-    p->in_other_tab = view_placing_other_tab;
-    p->x = x;
-    p->y = y;
-    if (p->w && p->w != MAX(w, 0))
+    pane->seen = true;
+    pane->z = view_placing_z;
+    pane->in_other_tab = view_placing_other_tab;
+    pane->x = x;
+    pane->y = y;
+    if (pane->w && pane->w != MAX(w, 0))
     {
-        p->resized_at = time_now_ms();
+        pane->resized_at = time_now_ms();
     }
-    p->w = MAX(w, 0);
-    p->h = MAX(h, 0);
+    pane->w = MAX(w, 0);
+    pane->h = MAX(h, 0);
 }
 
 // the smallest a pane may get (nested splits add theirs up)
@@ -195,11 +195,9 @@ static void view_layout_node(const Json *node, s32 x, s32 y, s32 w, s32 h, s32 d
 
 static const Json *view_tab_block(const Json *tab, const char *block_id, const Json **layer)
 {
-    const Json *layers = json_get(tab, "layers");
-    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+    for (const Json *l = json_first(tab, "layers"); l; l = l->next)
     {
-        const Json *blocks = json_get(l, "blocks");
-        for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+        for (const Json *b = json_first(l, "blocks"); b; b = b->next)
         {
             if (!strcmp(json_get_str(b, "block_id", ""), block_id))
             {
@@ -250,8 +248,7 @@ static const char *view_label_of(const Json *block)
 // a pane's own name, from the shown session's view
 static const char *view_block_label(const char *block_id)
 {
-    const Json *tabs = json_get(app.view, "windows");
-    for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
+    for (const Json *w = json_first(app.view, "windows"); w; w = w->next)
     {
         const Json *block = view_tab_block(w, block_id, NULL);
         if (block)
@@ -294,9 +291,8 @@ static bool view_tab_zoomed(const char *window_id)
 // the tab's floating panes that are minimized (their programs still running)
 static s32 view_tab_minimized_count(const char *window_id)
 {
-    const Json *layers = json_get(view_tab_json(window_id), "layers");
     s32 count = 0;
-    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+    for (const Json *l = json_first(view_tab_json(window_id), "layers"); l; l = l->next)
     {
         count += !strcmp(json_get_str(l, "state", "normal"), "minimized");
     }
@@ -393,9 +389,8 @@ static void view_relayout(void)
     }
     // the other tabs' panes stay too, at no size: going back to a tab shows terminals already there, with no new
     // stream and no snapshot of their scrollback to wait for (a long one takes a moment)
-    const Json *tabs = json_get(app.view, "windows");
     view_placing_other_tab = true;
-    for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
+    for (const Json *w = json_first(app.view, "windows"); w; w = w->next)
     {
         const Json *layers = w != win ? json_get(w, "layers") : NULL;
         for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
@@ -405,8 +400,8 @@ static void view_relayout(void)
     }
     for (s32 i = 0; i < app.hidden_count; i++)
     { // (the hidden panes' too, for the same reason; one that a view from before still has in a tab is there)
-        const Pane *p = pane_by_id(app.hidden[i].block_id);
-        if (!p || !p->seen)
+        const Pane *pane = pane_by_id(app.hidden[i].block_id);
+        if (!pane || !pane->seen)
         {
             view_place_block(app.hidden[i].block_id, 0, 0, 0, 0);
         }
@@ -435,53 +430,13 @@ static void view_relayout(void)
     app.layout_dirty = true;
 }
 
-// A program named like a version ("2.1.345": Claude Code runs from a file named
-// after its version) says nothing; the program's own title does better.
-static bool title_version_like(const char *s)
+static bool view_block_visible(const char *block_id)
 {
-    bool digit = false;
-    for (; *s; s++)
+    // (another tab's panes are here too, and one behind a zoom or minimized: at no size)
+    for (s32 i = 0; i < app.pane_count; i++)
     {
-        if (*s >= '0' && *s <= '9')
-        {
-            digit = true;
-        }
-        else if (!strchr(".-+_", *s))
-        {
-            return false;
-        }
-    }
-    return digit;
-}
-
-// the tab's name from the foreground program, as the lists name it ("claude"); "" when that is only a version: the
-// program's own title instead
-static void title_set_program(const char *block_id, const Json *foreground)
-{
-    char program[64] = "";
-    activity_program_name(foreground, program, sizeof program);
-    title_set(block_id, title_version_like(program) ? "" : program);
-    bufferplugin_update(); // (the buffertype is the program's)
-}
-
-static void title_on_process(void *context, const Json *payload, const Json *error)
-{
-    char *id = context;
-    const Json *foreground = json_get(payload, "foreground");
-    if (json_get_str(foreground, "name", NULL) && !error)
-    {
-        title_set_program(id, foreground);
-        activity_event(app.session_id, id, "process_changed", payload); // (its directory, for new shells)
-        app.bar_dirty = true;
-    }
-}
-
-static bool view_has_block(const Json *view, const char *id)
-{
-    const Json *tabs = json_get(view, "windows");
-    for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
-    {
-        if (view_tab_has_block(w, id))
+        const Pane *pane = app.panes[i];
+        if (!pane->in_other_tab && pane->w > 0 && !strcmp(pane->buffer_id, block_id))
         {
             return true;
         }
@@ -489,23 +444,19 @@ static bool view_has_block(const Json *view, const char *id)
     return false;
 }
 
-// the names of closed panes go (else they pile up for as long as the session lives)
-static void title_forget(const Json *view)
+static const Json *view_tab_of(const Json *view, const char *block_id)
 {
-    s32 k = 0;
-    for (s32 i = 0; i < app.title_count; i++)
+    const Json *tab = json_first(view, "windows");
+    while (tab && !view_tab_has_block(tab, block_id))
     {
-        bool keep = view_has_block(view, app.titles[i].block_id) || hidden_has(app.titles[i].block_id);
-        for (s32 j = 0; j < app.kept_count && !keep; j++)
-        { // (the session gone back to has its names at once)
-            keep = !strcmp(app.kept_panes[j]->block_id, app.titles[i].block_id);
-        }
-        if (keep)
-        {
-            app.titles[k++] = app.titles[i];
-        }
+        tab = tab->next;
     }
-    app.title_count = k;
+    return tab;
+}
+
+static bool view_has_block(const Json *view, const char *id)
+{
+    return view_tab_of(view, id) != NULL;
 }
 
 // The panes a new view of the same session has that the old one hadn't, and those it lost: buffer_opened and
@@ -520,14 +471,11 @@ static void view_emit_opened_closed(const Json *old_view, const Json *new_view)
     const Json *views[2] = {new_view, old_view};
     for (s32 k = 0; k < 2; k++)
     {
-        const Json *tabs = json_get(views[k], "windows");
-        for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
+        for (const Json *w = json_first(views[k], "windows"); w; w = w->next)
         {
-            const Json *layers = json_get(w, "layers");
-            for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+            for (const Json *l = json_first(w, "layers"); l; l = l->next)
             {
-                const Json *blocks = json_get(l, "blocks");
-                for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+                for (const Json *b = json_first(l, "blocks"); b; b = b->next)
                 {
                     const char *block_id = json_get_str(b, "block_id", "");
                     if (view_label_buffer(json_get_str(b, "label", "")))
@@ -633,10 +581,11 @@ static u64 view_layout_hash(void)
     VIEW_HASH(app.float_count), VIEW_HASH(app.divider_count);
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        const Pane *p = app.panes[i];
-        if (!p->in_other_tab)
+        const Pane *pane = app.panes[i];
+        if (!pane->in_other_tab)
         {
-            VIEW_HASH(p->gen), VIEW_HASH(p->x), VIEW_HASH(p->y), VIEW_HASH(p->w), VIEW_HASH(p->h), VIEW_HASH(p->z);
+            VIEW_HASH(pane->gen), VIEW_HASH(pane->x), VIEW_HASH(pane->y), VIEW_HASH(pane->w), VIEW_HASH(pane->h),
+                VIEW_HASH(pane->z);
         }
     }
     for (s32 i = 0; i < app.divider_count; i++)
@@ -878,8 +827,7 @@ static void view_focus_forget(void)
 // a tab with a layer that isn't its layout: a floating pane (its focus can raise it or end its zoom, as Rex decides)
 static bool view_tab_has_floats(const Json *tab)
 {
-    const Json *layers = json_get(tab, "layers");
-    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+    for (const Json *l = json_first(tab, "layers"); l; l = l->next)
     {
         if (strcmp(json_get_str(l, "kind", ""), "tiled"))
         {

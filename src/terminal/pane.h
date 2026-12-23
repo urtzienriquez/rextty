@@ -163,26 +163,26 @@ typedef struct Pane
 
 // a window on a buffer (the same id twice, or a second view's)
 static Pane *pane_new(const char *block_id, const char *buffer_id);
-static bool pane_is_second(const Pane *p);
+static bool pane_is_second(const Pane *pane);
 // a second window on a buffer shows what the buffer's own window has, and goes on with it
-static void pane_follow(Pane *p, const Pane *own);
-static void pane_live(Pane *p, const u8 *d, u64 n);
-static void pane_free(Pane *p);
+static void pane_follow(Pane *pane, const Pane *own);
+static void pane_live(Pane *pane, const u8 *d, u64 n);
+static void pane_free(Pane *pane);
 // open the data stream with a ticket (base64url). 0, or -1 with err.
-static s32 pane_open(Pane *p, RexAddress *address, const char *ticket);
+static s32 pane_open(Pane *pane, RexAddress *address, const char *ticket);
 // whether row y (counted as tag says) continues on the row under it
 static bool pane_row_wraps(GhosttyTerminal term, GhosttyPointTag tag, s32 y);
-static f64 pane_compress(Pane *p, f64 now, f64 stop, bool *finished);
+static f64 pane_compress(Pane *pane, f64 now, f64 stop, bool *finished);
 // the history still to be restored goes (all of it is in, the stream was cut short, or the mirror is going)
-static void pane_history_drop(Pane *p);
+static void pane_history_drop(Pane *pane);
 // its history is still coming, or being restored
-static bool pane_history_pending(const Pane *p);
+static bool pane_history_pending(const Pane *pane);
 // restore more of it until the time is `stop`; true when there is more to do now
-static bool pane_history_restore(Pane *p, f64 stop);
+static bool pane_history_restore(Pane *pane, f64 stop);
 // restore all that has come (before something that needs it)
-static void pane_history_finish(Pane *p);
+static void pane_history_finish(Pane *pane);
 // the stream is readable: read and apply what arrived. -1 when it ended.
-static s32 pane_on_readable(Pane *p);
+static s32 pane_on_readable(Pane *pane);
 // the link at a cell (its OSC 8 link, or an http(s) link in the text around it); false if none
 // The link at a cell of a terminal (y counted as tag says): the cell's OSC 8 link, or else an http or https link in
 // the text around it, followed across wrapped rows. False if none.

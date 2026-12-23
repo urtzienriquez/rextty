@@ -11,8 +11,8 @@ static void normal_reset_keys(void)
 
 static void normal_enter(bool by_wheel)
 {
-    Pane *p = pane_focused();
-    if (!p || !p->term)
+    Pane *pane = pane_focused();
+    if (!pane || !pane->term)
     {
         notify(true, "NORMAL mode: no window");
         return;
@@ -23,7 +23,7 @@ static void normal_enter(bool by_wheel)
     }
     normal_binds_default();
     normal_state.on = true;
-    normal_state.gen = p->gen;
+    normal_state.gen = pane->gen;
     normal_state.by_wheel = by_wheel;
     normal_state.follow = !by_wheel;
     normal_state.follow_output = false;
@@ -38,7 +38,7 @@ static void normal_enter(bool by_wheel)
     normal_begin();
     if (by_wheel)
     {
-        normal_place_drop(p);
+        normal_place_drop(pane);
     }
     normal_state.entered = normal_program_cursor();
     if (by_wheel || !normal_place_restore()) // (back on a pane it left: where it was)
@@ -99,10 +99,10 @@ static void normal_exit(void)
     normal_leave(false);
 }
 
-static void normal_pane_gone(Pane *p)
+static void normal_pane_gone(Pane *pane)
 {
-    normal_place_drop(p);
-    if (!normal_state.on || p->gen != normal_state.gen)
+    normal_place_drop(pane);
+    if (!normal_state.on || pane->gen != normal_state.gen)
     {
         return;
     }
@@ -120,10 +120,10 @@ static void normal_free(void)
 {
     if (normal_state.on)
     {
-        Pane *p = app_pane_by_gen(normal_state.gen);
-        if (p)
+        Pane *pane = app_pane_by_gen(normal_state.gen);
+        if (pane)
         {
-            normal_pane_gone(p);
+            normal_pane_gone(pane);
         }
     }
     normal_state.on = false;
@@ -209,6 +209,18 @@ static void normal_go_to(Point at, bool first_char)
     normal_state.want_x = at.x;
     normal_state.follow = normal_state.follow_bottom = false;
     normal_moved();
+}
+
+// the view by lines, the cursor kept in it
+static void normal_scroll_by(s32 lines)
+{
+    normal_scroll_to((u64)MAX((s64)view_off + lines, 0));
+    normal_cursor_into_view();
+    if (normal_state.vmode)
+    {
+        normal_update_selection();
+    }
+    app.bar_dirty = true;
 }
 
 static void normal_run_command(s32 cmd, s32 count, u32 ch)
@@ -329,17 +341,9 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
     switch (cmd)
     {
         case A_SCROLL_UP:
-        case A_SCROLL_DOWN: {
-            s64 off = (s64)view_off + (cmd == A_SCROLL_UP ? -n : n);
-            normal_scroll_to((u64)MAX(off, 0));
-            normal_cursor_into_view();
-            if (normal_state.vmode)
-            {
-                normal_update_selection();
-            }
-            app.bar_dirty = true;
+        case A_SCROLL_DOWN:
+            normal_scroll_by(cmd == A_SCROLL_UP ? -n : n);
             break;
-        }
         case A_CENTER:
             normal_scroll_to((u64)MAX((s64)normal_state.cur.y - (s64)view_len / 2, 0));
             normal_pane->view_put = VIEWPORT_MIDDLE;

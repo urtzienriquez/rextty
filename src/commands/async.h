@@ -27,7 +27,7 @@ typedef struct
 // a timer: its id
 static s32 async_timer_set(f64 ms, f64 every_ms, s32 ref);
 // false if there is no such timer
-static bool async_timer_del(s32 id);
+static void async_timer_del(s32 id);
 // the timers, as they are
 static const AsyncTimer *async_timers(s32 *count);
 // a program, run without a shell, its input (stdin_size bytes, at most a pipe's 64 KiB) written at once: its id, or

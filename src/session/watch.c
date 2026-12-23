@@ -347,10 +347,10 @@ static const Pane *watch_pane(const char *block_id)
 {
     for (s32 i = 0; i < pane_count_streams(); i++)
     {
-        const Pane *p = pane_stream_at(i);
-        if (p->state == PANE_LIVE && !strcmp(p->block_id, block_id))
+        const Pane *pane = pane_stream_at(i);
+        if (pane->state == PANE_LIVE && !strcmp(pane->block_id, block_id))
         {
-            return p;
+            return pane;
         }
     }
     return NULL;
@@ -371,8 +371,8 @@ static void watch_tick(f64 now, f64 *wake)
             *wake = MIN(*wake, w->asked_at + WATCH_REPLY_MS);
             continue;
         }
-        const Pane *p = watch_pane(a->block_id);
-        bool same = p && w->has_screen && p->output_count == w->output_count;
+        const Pane *pane = watch_pane(a->block_id);
+        bool same = pane && w->has_screen && pane->output_count == w->output_count;
         bool rests = !w->unsettled && a->state != ACT_WORKING;
         if (same && rests && !(w->title_asks && a->state != ACT_BLOCKED))
         {
@@ -383,14 +383,14 @@ static void watch_tick(f64 now, f64 *wake)
             *wake = MIN(*wake, w->look_at);
             continue;
         }
-        w->look_at = now + (rests && !p ? WATCH_REST_MS : w->looks++ % 2 ? WATCH_LOOK_LONG_MS : WATCH_LOOK_MS);
+        w->look_at = now + (rests && !pane ? WATCH_REST_MS : w->looks++ % 2 ? WATCH_LOOK_LONG_MS : WATCH_LOOK_MS);
         *wake = MIN(*wake, w->look_at);
         if (same)
         {
             watch_look(a, false);
             continue;
         }
-        w->output_count = p ? p->output_count : 0;
+        w->output_count = pane ? pane->output_count : 0;
         w->asked_at = now;
         Buffer request = {0};
         pane_block_method_payload(&request, a->session_id, a->block_id, "format",
@@ -406,8 +406,7 @@ static void watch_on_process(Activity *a, const Json *payload)
 {
     char agent[sizeof a->agent] = "";
     bool found = watch_agent_name(json_get(payload, "foreground"), agent, sizeof agent);
-    const Json *ancestors = json_get(payload, "ancestors");
-    for (const Json *process = ancestors ? ancestors->child : NULL; process && !found; process = process->next)
+    for (const Json *process = json_first(payload, "ancestors"); process && !found; process = process->next)
     { // (a command or an editor it started is in front)
         found = watch_agent_name(process, agent, sizeof agent);
     }

@@ -411,8 +411,7 @@ static void shell_block(Buffer *b, const char *cwd, const char *program)
         buffer_append_byte(b, ']');
         if (app.opt.shell[0])
         {
-            buffer_append_text(b, ",\"shell\":");
-            json_quote_str(b, app.opt.shell);
+            json_kv(b, "shell", app.opt.shell);
         }
     }
     else
@@ -483,7 +482,7 @@ static void shell_send_new(const char *method, const char *extra, const char *cw
     buffer_free(&b);
 }
 
-static void shell_on_place_back(const Pane *p, const u8 *mark, u64 size)
+static void shell_on_place_back(const Pane *pane, const u8 *mark, u64 size)
 {
     u64 end = SHELL_PLACE_ID + 1;
     s32 code = 0;
@@ -491,9 +490,9 @@ static void shell_on_place_back(const Pane *p, const u8 *mark, u64 size)
     {
         code = MIN(code * 10 + (mark[end] - '0'), 255);
     }
-    if (end < size && mark[SHELL_PLACE_ID] == ';' && mark[end] == 0x07 && !p->kept && !pane_is_second(p))
+    if (end < size && mark[SHELL_PLACE_ID] == ';' && mark[end] == 0x07 && !pane->kept && !pane_is_second(pane))
     {
-        app.ended_gen = p->gen;
+        app.ended_gen = pane->gen;
         app.ended_code = code;
         snprintf(app.ended_for, sizeof app.ended_for, "%.*s", SHELL_PLACE_ID, (const char *)mark);
     }

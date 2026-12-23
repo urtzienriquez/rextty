@@ -3,7 +3,7 @@
 #define REXTTY_MODES_NORMAL_SEARCH_H
 
 static void normal_matches_clear(void);
-static s32 normal_match_from(Point p, bool backward, bool include_here);
+static s32 normal_match_from(Point p, bool backward);
 static void normal_search_open(bool backward);
 static void normal_search_word(bool backward);
 // where needle first appears in a terminal's text, as it is (a search of its own)

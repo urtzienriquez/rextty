@@ -150,8 +150,7 @@ static void action_declarations_json(Buffer *b)
         json_quote_str(b, actions[i].name);
         buffer_append_text(b, ",\"kind\":\"client\",\"title\":");
         json_quote_str(b, actions[i].title);
-        buffer_append_text(b, ",\"category\":");
-        json_quote_str(b, actions[i].category);
+        json_kv(b, "category", actions[i].category);
         if (actions[i].repeats)
         {
             buffer_append_text(b, ",\"repeats\":true");
@@ -321,12 +320,10 @@ static void action_server_action(const char *name, const char *args_json, const 
     {
         buffer_printf(&b, ",\"args\":%s", args_json);
     }
-    buffer_append_text(&b, ",\"session_id\":");
-    json_quote_str(&b, app.session_id);
+    json_kv(&b, "session_id", app.session_id);
     if (app.focused[0] && !strncmp(name, "com.", 4))
     { // (a block's action: the focused block)
-        buffer_append_text(&b, ",\"block_id\":");
-        json_quote_str(&b, app.focused_buffer);
+        json_kv(&b, "block_id", app.focused_buffer);
     }
     buffer_printf(&b, ",\"origin\":\"%s\"}", !strcmp(origin, "key") || !strcmp(origin, "palette") ? origin : "api");
     rex_call_with(&app.rex, "client.action", (char *)b.p, action_on_server_action, NULL, name, strlen(name) + 1);
@@ -377,7 +374,7 @@ static s32 action_execute(const char *name, const Json *args, const char *origin
         }
         if (!strcmp(name, "rextty.lua"))
         {
-            return config_call_ref((s32)json_get_int(args, "ref", 0, 0, INT32_MAX), NULL);
+            return config_call_ref((s32)json_get_int(args, "ref", 0, 0, INT32_MAX));
         }
         if (!strcmp(name, "client.mode.enter"))
         {
@@ -556,18 +553,10 @@ static bool action_url_open_is_allowed(const char *name, const Json *payload)
 // a link (`rex open`, checked again) and muting a tab; not making, closing or typing anything.
 static bool action_changes_only_the_view(const char *name)
 {
-    static const char *const names[] = {
-        "session.select",      "client.tab.goto",  "client.tab.next", "client.tab.previous", "pane.focus",
-        "pane.focus.left",     "pane.focus.right", "pane.focus.up",   "pane.focus.down",     "pane.focus_next",
-        "pane.focus_previous", "pane.zoom",        "client.url.open", "client.tab.mute",     "client.tab.unread"};
-    for (u64 i = 0; i < array_count(names); i++)
-    {
-        if (!strcmp(name, names[i]))
-        {
-            return true;
-        }
-    }
-    return false;
+    return text_list_has("session.select client.tab.goto client.tab.next client.tab.previous pane.focus "
+                         "pane.focus.left pane.focus.right pane.focus.up pane.focus.down pane.focus_next "
+                         "pane.focus_previous pane.zoom client.url.open client.tab.mute client.tab.unread",
+                         name);
 }
 
 // the answer to a call: its result (JSON), or an error (error_code not NULL)
@@ -918,9 +907,4 @@ static void action_on_prompt_ended(const Json *pl)
     {
         picker_close();
     }
-}
-
-static void action_free_all(void)
-{
-    action_ask_free_items();
 }

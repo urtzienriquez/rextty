@@ -345,8 +345,7 @@ static void key_spelling_event_json(Buffer *b, Key k, const char *action)
     }
     buffer_append_text(b, "{\"key\":");
     json_quote_str(b, code);
-    buffer_append_text(b, ",\"mods\":");
-    json_quote_str(b, mods[0] ? mods + 1 : "");
+    json_kv(b, "mods", mods[0] ? mods + 1 : "");
     buffer_printf(b, ",\"consumed_mods\":\"%s\",\"text\":", text[0] && (k.mods & MOD_SHIFT) ? "shift" : "");
     json_quote_str(b, text);
     buffer_printf(b, ",\"unshifted_codepoint\":%d,\"composing\":false,\"action\":\"%s\"}", printable ? k.cp : 0,

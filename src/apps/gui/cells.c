@@ -18,27 +18,26 @@ static GhosttyColorRgb gui_cells_rgb(u32 c, GhosttyColorRgb def)
     return def;
 }
 
-static CellText *gui_cells_row_push(Row *r)
-{
-    CellText *t = arena_array_push(gui.grid_arena, r->text, r->n, r->cap); // (emptied each build: grows only once)
-    memset(t, 0, sizeof *t);
-    return t;
-}
-
 static void gui_cells_put_glyph(Row *r, Glyph g, s32 x, s32 y, s32 x_off, GhosttyColorRgb fg, u8 alpha, u8 flags)
 {
     if (!g.w)
     {
         return;
     }
-    CellText *t = gui_cells_row_push(r);
-    t->glyph_x = g.x, t->glyph_y = g.y, t->glyph_w = g.w, t->glyph_h = g.h;
-    t->left = (s16)(g.left + x_off);
-    t->top = g.top;
-    t->col = (u16)x, t->row = (u16)y;
-    t->color[0] = fg.r, t->color[1] = fg.g, t->color[2] = fg.b, t->color[3] = alpha;
-    t->atlas = g.atlas;
-    t->flags = flags;
+    // (emptied each build: grows only once)
+    *arena_array_push(gui.grid_arena, r->text, r->n, r->cap) = (CellText){
+        .glyph_x = g.x,
+        .glyph_y = g.y,
+        .glyph_w = g.w,
+        .glyph_h = g.h,
+        .left = (s16)(g.left + x_off),
+        .top = g.top,
+        .col = (u16)x,
+        .row = (u16)y,
+        .color = {fg.r, fg.g, fg.b, alpha},
+        .atlas = g.atlas,
+        .flags = flags,
+    };
 }
 
 #define MAX_CPS 8
@@ -157,11 +156,7 @@ static void gui_cells_build_row(s32 y, s32 cursor_x, Row *r)
         }
         if (c->face == FACE_SPRITE)
         {
-            Glyph g;
-            if (font_sprite(c->cp[0], c->cells, &g))
-            {
-                gui_cells_put_glyph(r, g, x, y, 0, c->fg, c->alpha, 0);
-            }
+            gui_cells_put_glyph(r, font_sprite(c->cp[0], c->cells), x, y, 0, c->fg, c->alpha, 0);
             x += c->cells;
             continue;
         }
@@ -204,9 +199,6 @@ static void gui_cells_build_row(s32 y, s32 cursor_x, Row *r)
     }
     scratch_end(scratch);
 }
-
-// where the grid sits in the window: Ghostty's window-padding-balance = true
-// (centered, but at most half a cell above the first row)
 
 // Output that scrolled: a row that changed into what another changed row was built from takes that row's glyphs and
 // backgrounds, with its row number changed, instead of being shaped again (the GUI's side of screen_flush_scroll).

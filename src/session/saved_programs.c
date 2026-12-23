@@ -32,8 +32,7 @@ static bool saved_resume_record(const char *sid, const char *bid, s32 pid, Buffe
 {
     Json *r = saved_block_sync(sid, bid, "program_resume_records", "{}");
     bool ok = false;
-    const Json *recs = json_get(r, "records");
-    for (const Json *rec = recs ? recs->child : NULL; rec && !ok; rec = rec->next)
+    for (const Json *rec = json_first(r, "records"); rec && !ok; rec = rec->next)
     {
         const Json *owner = json_get(rec, "owner"), *cmd = json_get(rec, "command");
         if (!cmd || cmd->type != J_ARR || !cmd->child)
@@ -163,13 +162,6 @@ static bool saved_claude_conversation(SaveContext *c, s32 pid, const char *cwd, 
     {
         return false;
     }
-    for (const char *p = id; *p; p++) // (it goes on a command line)
-    {
-        if (!isalnum((u8)*p) && *p != '-' && *p != '_')
-        {
-            return false;
-        }
-    }
     if (c->used_count < (s32)array_count(c->used))
     {
         copy_text(c->used[c->used_count++], sizeof c->used[0], id);
@@ -216,8 +208,7 @@ static void nvim_terminals(SaveContext *c, char *exe, char *sock, const char *fi
             buffer_append_text(&want, n++ ? "," : "[");
             buffer_append_text(&want, "{\"name\":");
             json_quote_str(&want, json_get_str(t, "name", ""));
-            buffer_append_text(&want, ",\"run\":");
-            json_quote_str(&want, (char *)run.p);
+            json_kv(&want, "run", (char *)run.p);
             buffer_append_byte(&want, '}');
             if (*program)
             {

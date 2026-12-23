@@ -48,8 +48,7 @@ static bool hidden_from_block(const Json *block, HiddenPane *out)
 static void hidden_set(const Json *reply)
 {
     app.hidden_count = 0;
-    const Json *blocks = json_get(reply, "blocks");
-    for (const Json *block = blocks ? blocks->child : NULL; block; block = block->next)
+    for (const Json *block = json_first(reply, "blocks"); block; block = block->next)
     {
         HiddenPane hidden;
         if (hidden_from_block(block, &hidden))
@@ -94,10 +93,10 @@ static const char *hidden_recent(void)
     u64 order = 0;
     for (s32 i = 0; i < app.hidden_count; i++)
     {
-        const Pane *p = pane_by_id(app.hidden[i].block_id);
-        if (!recent || (p && p->focus_order >= order))
+        const Pane *pane = pane_by_id(app.hidden[i].block_id);
+        if (!recent || (pane && pane->focus_order >= order))
         {
-            recent = app.hidden[i].block_id, order = p ? p->focus_order : 0;
+            recent = app.hidden[i].block_id, order = pane ? pane->focus_order : 0;
         }
     }
     return recent;
@@ -319,11 +318,10 @@ static void hidden_run_moves(HiddenPlan *plan)
 // the panes that are hidden go back in the tab as it was; plan has those in it now, one at least
 static void hidden_place_tab(HiddenPlan *plan, const Json *tab)
 {
-    const Json *layers = json_get(tab, "layers");
     const char *focused = json_get_str(tab, "focused_block_id", "");
     bool focus = hidden_has(focused);
     const char *tiled = plan->placed[0];
-    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+    for (const Json *l = json_first(tab, "layers"); l; l = l->next)
     {
         const Json *layout = json_get(l, "layout");
         bool floating = strcmp(json_get_str(l, "kind", ""), "tiled") != 0;
@@ -476,11 +474,9 @@ static void hidden_free(void)
 static s32 hidden_count_visible(void)
 {
     s32 count = 0;
-    const Json *tabs = json_get(app.view, "windows");
-    for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
+    for (const Json *w = json_first(app.view, "windows"); w; w = w->next)
     {
-        const Json *layers = json_get(w, "layers");
-        for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+        for (const Json *l = json_first(w, "layers"); l; l = l->next)
         {
             count += json_len(json_get(l, "blocks"));
         }
@@ -514,8 +510,7 @@ static void hidden_take_out_layers(const Json *first, const Json *end, const cha
     {
         for (const Json *l = first; l && l != end; l = l->next)
         {
-            const Json *blocks = json_get(l, "blocks");
-            for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+            for (const Json *b = json_first(l, "blocks"); b; b = b->next)
             {
                 const char *block_id = json_get_str(b, "block_id", "");
                 if (view_is_second(block_id) == (pass == 0) && (!stays || strcmp(block_id, stays) != 0))
@@ -579,17 +574,6 @@ static void hidden_show_beside(const char *hidden_id, const char *direction, con
     view_change_end();
 }
 
-static const Json *hidden_tab_of(const char *block_id)
-{
-    const Json *tabs = json_get(app.view, "windows");
-    const Json *tab = tabs ? tabs->child : NULL;
-    while (tab && !view_tab_has_block(tab, block_id))
-    {
-        tab = tab->next;
-    }
-    return tab;
-}
-
 // the pane really ends; the session's last visible one leaves its place to a hidden one
 static void hidden_end_visible(const char *block_id)
 {
@@ -612,7 +596,7 @@ static void hidden_close_pane(const char *block_id)
         return;
     }
     view_change_begin();
-    hidden_note_tab(hidden_tab_of(block_id));
+    hidden_note_tab(view_tab_of(app.view, block_id));
     hidden_take_out(block_id);
     view_change_end();
 }
@@ -621,7 +605,7 @@ static void hidden_close_others(void)
 {
     if (app.opt.hidden && pane_count_in_tab() > 1)
     {
-        hidden_note_tab(hidden_tab_of(app.focused));
+        hidden_note_tab(view_tab_of(app.view, app.focused));
     }
     const Json *layers = json_get(view_tab_json(app.active_tab), "layers");
     view_change_begin();
@@ -632,7 +616,8 @@ static void hidden_close_others(void)
 static void hidden_close_layer(const Json *layer)
 {
     const Json *blocks = json_get(layer, "blocks");
-    hidden_note_tab(blocks && blocks->child ? hidden_tab_of(json_get_str(blocks->child, "block_id", "")) : NULL);
+    hidden_note_tab(blocks && blocks->child ? view_tab_of(app.view, json_get_str(blocks->child, "block_id", ""))
+                                            : NULL);
     view_change_begin();
     hidden_take_out_layers(layer, layer->next, NULL);
     view_change_end();
@@ -779,19 +764,19 @@ static const char *hidden_step(const char *from, s32 step)
     s32 number = here ? here->number : 0;
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        const Pane *p = app.panes[i];
-        const char *name = view_block_label(p->block_id);
-        if (p == here || pane_is_second(p) || (name && help_block_is_unsaved(name)))
+        const Pane *pane = app.panes[i];
+        const char *name = view_block_label(pane->block_id);
+        if (pane == here || pane_is_second(pane) || (name && help_block_is_unsaved(name)))
         {
             continue;
         }
-        if ((p->number - number) * step > 0 && (!next || (p->number - next->number) * step < 0))
+        if ((pane->number - number) * step > 0 && (!next || (pane->number - next->number) * step < 0))
         {
-            next = p;
+            next = pane;
         }
-        if (!end || (p->number - end->number) * step < 0)
+        if (!end || (pane->number - end->number) * step < 0)
         {
-            end = p;
+            end = pane;
         }
     }
     next = next ? next : end;

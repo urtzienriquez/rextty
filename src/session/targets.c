@@ -48,15 +48,12 @@ static void target_add_view(Arena *arena, PaneInfo **items, s32 *count, s32 *cap
                             const Json *view)
 {
     const char *session_id = json_get_str(view, "session_id", "");
-    const Json *tabs = json_get(view, "windows");
     s32 tab_index = app.opt.tab_base_index;
-    for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next, tab_index++)
+    for (const Json *w = json_first(view, "windows"); w; w = w->next, tab_index++)
     {
-        const Json *layers = json_get(w, "layers");
-        for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+        for (const Json *l = json_first(w, "layers"); l; l = l->next)
         {
-            const Json *blocks = json_get(l, "blocks");
-            for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+            for (const Json *b = json_first(l, "blocks"); b; b = b->next)
             {
                 if (view_label_buffer(json_get_str(b, "label", "")))
                 {
@@ -145,8 +142,7 @@ static s32 target_pane_list(Arena *arena, const char *session_id, PaneInfo **out
             if (views[i]) // (a session that can't answer is left out)
             {
                 target_add_view(arena, &items, &count, &capacity, labels[i], views[i]);
-                const Json *blocks = json_get(lists[i], "blocks");
-                for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+                for (const Json *b = json_first(lists[i], "blocks"); b; b = b->next)
                 {
                     HiddenPane hidden;
                     if (hidden_from_block(b, &hidden))

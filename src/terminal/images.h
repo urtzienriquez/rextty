@@ -31,11 +31,11 @@ static u64 images_serial; // changes when any pane's images do
 // the PNG decoder (programs send PNGs, Neovim always does)
 static void images_init(void);
 // after the pane's render state update: re-read its images if they changed
-static void pane_images_update(Pane *p);
-static void pane_images_free(Pane *p);
-static inline bool pane_image_exists(Pane *p, u32 id);
+static void pane_images_update(Pane *pane);
+static void pane_images_free(Pane *pane);
+static inline bool pane_image_exists(Pane *pane, u32 id);
 // 0 if it's gone
-static u64 pane_image_gen(Pane *p, u32 id);
-static bool pane_image_pixels(Pane *p, u32 id, ImagePixels *out);
+static u64 pane_image_gen(Pane *pane, u32 id);
+static bool pane_image_pixels(Pane *pane, u32 id, ImagePixels *out);
 
 #endif

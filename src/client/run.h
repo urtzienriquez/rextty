@@ -13,7 +13,7 @@ static bool app_clean;
 // connect, read init.lua, attach
 static s32 app_start(const char *name);
 static void app_rex_readable(void);
-static void app_pane_readable(Pane *p);
+static void app_pane_readable(Pane *pane);
 static Pane *app_pane_by_gen(u64 gen);
 // ms until it's due again
 static s32 app_tick(void);

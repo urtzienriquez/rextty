@@ -146,28 +146,28 @@ static void session_send(const char *method, const char *session_id)
 }
 
 // a pane put away with its session: out of sight as another tab's, without the mouse's selection
-static void session_keep_pane(Pane *p)
+static void session_keep_pane(Pane *pane)
 {
-    if (p->term)
+    if (pane->term)
     {
-        ghostty_terminal_set(p->term, GHOSTTY_TERMINAL_OPT_SELECTION, NULL);
+        ghostty_terminal_set(pane->term, GHOSTTY_TERMINAL_OPT_SELECTION, NULL);
     }
-    frontend_pane_freed(p); // (the mouse's selection)
-    p->kept = p->in_other_tab = true;
-    p->w = p->h = 0;
-    p->owned = p->lost = false; // (whoever shows it now sets its size)
-    p->asked_w = p->asked_h = 0;
-    p->resize_redraw_until = 0, p->resize_applied = false;
+    frontend_pane_freed(pane); // (the mouse's selection)
+    pane->kept = pane->in_other_tab = true;
+    pane->w = pane->h = 0;
+    pane->owned = pane->lost = false; // (whoever shows it now sets its size)
+    pane->asked_w = pane->asked_h = 0;
+    pane->resize_redraw_until = 0, pane->resize_applied = false;
 }
 
 // a pane of the session gone back to, as it is now; view_apply places it, or drops it if it was closed meanwhile
-static void session_restore_pane(Pane *p)
+static void session_restore_pane(Pane *pane)
 {
-    p->kept = false;
-    p->dirty = p->redraw = true;
-    p->retry_at = 0;          // (its stream ended meanwhile: another at once)
-    frontend_pane_created(p); // (the colours may have changed)
-    help_on_output(p);
+    pane->kept = false;
+    pane->dirty = pane->redraw = true;
+    pane->retry_at = 0;          // (its stream ended meanwhile: another at once)
+    frontend_pane_created(pane); // (the colours may have changed)
+    help_on_output(pane);
 }
 
 // The panes shown change places with the kept ones: `id`'s come back if they are those, and this session's are kept

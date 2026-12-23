@@ -36,10 +36,10 @@ static inline s64 help_tag_line_offset(const char *text, const char *tag);
 // the tag a topic finds (-1: fail()), and its name
 static s32 help_lookup(const char *topic);
 static inline const char *help_tag_name(s32 tag);
-static bool help_pane_is(const Pane *p);
+static bool help_pane_is(const Pane *pane);
 static bool help_block_is_unsaved(const char *label);
 // output reached a pane; the focus moved
-static void help_on_output(Pane *p);
+static void help_on_output(Pane *pane);
 static void help_on_focus(void);
 // NORMAL's help-follow, help-back (-1) and help-forward (1): the help's own keys (its bufferplugin)
 static s32 help_follow(void);
@@ -49,12 +49,12 @@ static void help_complete(void);
 // the reader (the tutor's too)
 static void help_reader_command(Buffer *b, u64 generation, const char *path, const char *label);
 static Pane *help_reader_pane(HelpReader *reader, const char *label, const char *path);
-static void help_reader_send(HelpReader *reader, Pane *p, const char *path);
+static void help_reader_send(HelpReader *reader, Pane *pane, const char *path);
 static u64 help_reader_next(HelpReader *reader);
 static void help_reader_try_jump(HelpReader *reader);
-static HelpPlace help_reader_place(const HelpReader *reader, Pane *p);
-static s32 help_view_row(Pane *p);
-static void help_focus(Pane *p);
+static HelpPlace help_reader_place(const HelpReader *reader, Pane *pane);
+static s32 help_view_row(Pane *pane);
+static void help_focus(Pane *pane);
 // help.c's text, for the tutor's
 static void help_render_page(Buffer *out, const char *text, bool ansi);
 

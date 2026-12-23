@@ -4,6 +4,6 @@
 
 static bool toast_wanted(void);
 static void toast_draw(void);
-static void overlay_draw(const char *status, bool error);
+static void overlay_draw(const char *status);
 
 #endif

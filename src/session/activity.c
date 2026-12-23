@@ -87,8 +87,7 @@ static bool activity_any_muted(void)
 // that tab's place, 1 for the first (0 if none)
 static const char *activity_window_in(const Json *view, const char *block_id, s32 *position)
 {
-    const Json *tabs = json_get(view, "windows");
-    const Json *tab = tabs ? tabs->child : NULL;
+    const Json *tab = json_first(view, "windows");
     s32 tab_position = 1;
     for (; tab && !view_tab_has_block(tab, block_id); tab = tab->next)
     {
@@ -385,15 +384,15 @@ static void activity_on_progress(Activity *a, const Json *payload)
     }
 }
 
-static void activity_command_finished(const Pane *p, f64 took_ms, bool has_exit_code, s32 exit_code)
+static void activity_command_finished(const Pane *pane, f64 took_ms, bool has_exit_code, s32 exit_code)
 {
     s32 seconds = app.opt.notify_command_seconds;
-    bool in_sight = !strcmp(p->block_id, app.focused_buffer) && frontend_has_focus();
-    if (!seconds || took_ms < seconds * 1000.0 || in_sight || activity_is_muted(p->block_id))
+    bool in_sight = !strcmp(pane->block_id, app.focused_buffer) && frontend_has_focus();
+    if (!seconds || took_ms < seconds * 1000.0 || in_sight || activity_is_muted(pane->block_id))
     {
         return;
     }
-    const Activity *a = activity_find(p->block_id, false);
+    const Activity *a = activity_find(pane->block_id, false);
     const char *program = a && a->program[0] ? a->program : "a command";
     char title[160], took[32], body[256];
     s32 total = (s32)(took_ms / 1000);
@@ -704,8 +703,7 @@ static void activity_event(const char *session_id, const char *block_id, const c
     s32 before = a->state;
     if (removed)
     { // (the records' ids: a shell back at its prompt takes its program's, Rex's "reason": "prompt")
-        const Json *ids = json_get(pl, "ids");
-        for (const Json *id = ids ? ids->child : NULL; id; id = id->next)
+        for (const Json *id = json_first(pl, "ids"); id; id = id->next)
         {
             for (s32 i = 0; i < a->record_count; i++)
             {
@@ -903,11 +901,9 @@ static s32 activity_urgency(s32 state)
 static s32 activity_tab_state(const char *window_id)
 {
     s32 state = ACT_IDLE;
-    const Json *layers = json_get(view_tab_json(window_id), "layers");
-    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+    for (const Json *l = json_first(view_tab_json(window_id), "layers"); l; l = l->next)
     {
-        const Json *blocks = json_get(l, "blocks");
-        for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+        for (const Json *b = json_first(l, "blocks"); b; b = b->next)
         {
             const Activity *a = activity_get(view_buffer_of(json_get_str(b, "block_id", "")));
             s32 shown = a ? activity_shown_state(a) : ACT_IDLE;
@@ -1107,9 +1103,7 @@ static void activity_on_front(void *context, const Json *payload, const Json *er
     const ActivityAsked *asked = context;
     char agent[32];
     bool found = !error && watch_agent_name(json_get(payload, "foreground"), agent, sizeof agent);
-    const Json *ancestors = json_get(payload, "ancestors");
-    for (const Json *process = ancestors ? ancestors->child : NULL; process && !error && !found;
-         process = process->next)
+    for (const Json *process = json_first(payload, "ancestors"); process && !error && !found; process = process->next)
     {
         found = watch_agent_name(process, agent, sizeof agent);
     }
@@ -1195,18 +1189,14 @@ static void activity_free(void)
 }
 
 // the activity picker: terminals that are doing something, most urgent first
-static void activity_on_pick(void *context, s32 idx, const char *query, const char *key)
+static void activity_on_pick(s32 index)
 {
-    if (idx >= 0 && idx < choice.count)
+    char *sep = strchr(choice.ids[index], ' '); // "session block"
+    if (sep)
     {
-        char *sep = strchr(choice.ids[idx], ' '); // "session block"
-        if (sep)
-        {
-            *sep = 0;
-            navigation_defer_switch(choice.ids[idx], sep + 1);
-        }
+        *sep = 0;
+        navigation_defer_switch(choice.ids[index], sep + 1);
     }
-    choice_free();
 }
 
 static s32 activity_compare(const void *x, const void *y)
@@ -1271,9 +1261,5 @@ static s32 command_activity(Args *a)
         choice_add(id, line);
     }
     scratch_end(scratch);
-    if (choice_open("activity ", activity_on_pick, NULL))
-    {
-        notify(false, "no program is doing anything");
-    }
-    return 0;
+    return choice_open("activity ", activity_on_pick, NULL, "no program is doing anything");
 }

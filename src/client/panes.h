@@ -15,7 +15,7 @@ static void pane_number_new(void);
 static Pane *pane_focused(void);
 static Pane *pane_at(s32 x, s32 y);
 static s32 pane_float_at(s32 x, s32 y);
-static void pane_request_ticket(Pane *p);
+static void pane_request_ticket(Pane *pane);
 // streams for the panes that have none: the shown panes' now, the other tabs' after them (pane_open_next)
 static void pane_open_all(void);
 // (from app_tick) the next stream that waited for the shown panes'
@@ -30,12 +30,10 @@ static Json *pane_block_method_sync(const char *session_id, const char *block_id
                                     const char *args_json, s32 timeout_ms);
 // a pane's text, the screen or (scrollback) all of it, in out: 0, or -1 with an error
 static s32 pane_text(const char *session_id, const char *block_id, bool scrollback, Buffer *out);
-static void pane_block_method(const char *block_id, const char *method, const char *args_json, RexReply cb,
-                              void *context);
-static void pane_send_resize(Pane *p);
+static void pane_send_resize(Pane *pane);
 // this client is in use: take back the panes another one took
 static void app_claim(void);
 static void pane_own_blocks(void);
-static void pane_cwd(Pane *p, char *buf, u64 n);
+static void pane_cwd(Pane *pane, char *buf, u64 n);
 
 #endif

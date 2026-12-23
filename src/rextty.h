@@ -69,6 +69,7 @@
 #include "client/panes.h"
 #include "client/pane_input.h"
 #include "client/view.h"
+#include "client/titles.h"
 #include "client/sessions.h"
 #include "client/events.h"
 #include "client/keyboard.h"

@@ -19,76 +19,64 @@
 static Pane *pane_new(const char *block_id, const char *buffer_id)
 {
     Arena *arena = arena_create(16 * 1024);
-    Pane *p = arena_push_struct(arena, Pane);
-    p->arena = arena;
-    copy_text(p->block_id, sizeof p->block_id, block_id);
-    copy_text(p->buffer_id, sizeof p->buffer_id, buffer_id);
-    p->ws.fd = -1;
-    p->state = PANE_CLOSED;
-    return p;
+    Pane *pane = arena_push_struct(arena, Pane);
+    pane->arena = arena;
+    copy_text(pane->block_id, sizeof pane->block_id, block_id);
+    copy_text(pane->buffer_id, sizeof pane->buffer_id, buffer_id);
+    pane->ws.fd = -1;
+    pane->state = PANE_CLOSED;
+    return pane;
 }
 
-static bool pane_is_second(const Pane *p)
+static bool pane_is_second(const Pane *pane)
 {
-    return strcmp(p->block_id, p->buffer_id) != 0;
+    return strcmp(pane->block_id, pane->buffer_id) != 0;
 }
 
 static void pane_title_changed(GhosttyTerminal t, void *context)
 {
     (void)t, (void)context;
-    app_on_title();
+    app_title_mark_dirty();
 }
 
-static void pane_history_drop(Pane *p)
+static void pane_history_drop(Pane *pane)
 {
-    ghostty_snapshot_decoder_free(p->snapshot_decoder); // (NULL: nothing)
-    p->snapshot_decoder = NULL;
-    buffer_free(&p->snapshot);
-    p->snapshot_whole = p->snapshot_read = 0;
-    p->snapshot_ready = p->snapshot_finished = false;
+    ghostty_snapshot_decoder_free(pane->snapshot_decoder); // (NULL: nothing)
+    pane->snapshot_decoder = NULL;
+    buffer_free(&pane->snapshot);
+    pane->snapshot_whole = pane->snapshot_read = 0;
+    pane->snapshot_ready = pane->snapshot_finished = false;
 }
 
-static void pane_free_mirror(Pane *p)
+static void pane_free_mirror(Pane *pane)
 {
-    if (p->term)
+    if (pane->term)
     {
-        app_on_pane_unmirror(p);
+        app_on_pane_unmirror(pane);
     }
-    pane_history_drop(p);
-    pane_images_free(p);
-    if (p->cells)
-    {
-        ghostty_render_state_row_cells_free(p->cells);
-    }
-    if (p->rows)
-    {
-        ghostty_render_state_row_iterator_free(p->rows);
-    }
-    if (p->rs)
-    {
-        ghostty_render_state_free(p->rs);
-    }
-    if (p->term)
-    {
-        ghostty_terminal_free(p->term);
-    }
-    p->cells = NULL;
-    p->rows = NULL;
-    p->rs = NULL;
-    p->term = NULL;
+    pane_history_drop(pane);
+    pane_images_free(pane);
+    ghostty_render_state_row_cells_free(pane->cells); // (each takes NULL)
+    ghostty_render_state_row_iterator_free(pane->rows);
+    ghostty_render_state_free(pane->rs);
+    ghostty_terminal_free(pane->term);
+    pane->cells = NULL;
+    pane->rows = NULL;
+    pane->rs = NULL;
+    pane->term = NULL;
 }
 
-static void pane_free(Pane *p)
+static void pane_free(Pane *pane)
 {
-    if (!p)
+    if (!pane)
     {
         return;
     }
-    frontend_pane_freed(p);
-    websocket_close(&p->ws);
-    pane_free_mirror(p);
-    buffer_free(&p->pre);
-    arena_release(p->arena); // (the Pane too)
+    frontend_pane_freed(pane);
+    websocket_close(&pane->ws);
+    pane_free_mirror(pane);
+    buffer_free(&pane->pre);
+    arena_release(pane->arena); // (the Pane too)
 }
 
 static s32 base64url_decode(const char *s, u8 *out, u64 cap)
@@ -139,7 +127,7 @@ static s32 base64url_decode(const char *s, u8 *out, u64 cap)
     return (s32)n;
 }
 
-static s32 pane_open(Pane *p, RexAddress *address, const char *ticket)
+static s32 pane_open(Pane *pane, RexAddress *address, const char *ticket)
 {
     u8 t[16];
     if (base64url_decode(ticket, t, sizeof t) != 16)
@@ -147,25 +135,25 @@ static s32 pane_open(Pane *p, RexAddress *address, const char *ticket)
         fail("bad data ticket");
         return -1;
     }
-    websocket_close(&p->ws);
-    if (websocket_connect(&p->ws, address, "/api/data", "rex.data.terminal.v1"))
+    websocket_close(&pane->ws);
+    if (websocket_connect(&pane->ws, address, "/api/data", "rex.data.terminal.v1"))
     {
         return -1;
     }
     u8 hello[17] = {0x01};
     memcpy(hello + 1, t, 16);
-    if (websocket_send(&p->ws, WS_BINARY, hello, sizeof hello))
+    if (websocket_send(&pane->ws, WS_BINARY, hello, sizeof hello))
     {
         fail("can't send the data hello");
         return -1;
     }
-    pane_free_mirror(p);
-    buffer_clear(&p->pre);
-    p->state = PANE_CONNECTING;
-    p->output_count++; // (what it wrote meanwhile is in the snapshot)
-    p->exited = false;
-    p->at_prompt = p->prompt_redraw_last = false; // (a snapshot doesn't say: known again at the next mark)
-    p->mark_tail_size = 0;
+    pane_free_mirror(pane);
+    buffer_clear(&pane->pre);
+    pane->state = PANE_CONNECTING;
+    pane->output_count++; // (what it wrote meanwhile is in the snapshot)
+    pane->exited = false;
+    pane->at_prompt = pane->prompt_redraw_last = false; // (a snapshot doesn't say: known again at the next mark)
+    pane->mark_tail_size = 0;
     return 0;
 }
 
@@ -177,7 +165,7 @@ static s32 pane_open(Pane *p, RexAddress *address, const char *ticket)
 // too, but not the command's). A new prompt or a command forgets them (pane_note_prompt_marks). "F=left": the focus
 // goes left from the program (Neovim's edge). "Q=ID;CODE": a program that took a window's place ended (shells.c).
 // value: after "7701;".
-static void pane_note_shell_line(Pane *p, const u8 *value, u64 rest)
+static void pane_note_shell_line(Pane *pane, const u8 *value, u64 rest)
 {
     static const char *const directions[] = {"left", "down", "up", "right"};
     for (s32 i = 0; i < 4 && rest > 2 && value[0] == 'F' && value[1] == '='; i++)
@@ -186,18 +174,18 @@ static void pane_note_shell_line(Pane *p, const u8 *value, u64 rest)
         if (rest > 2 + size && !memcmp(value + 2, directions[i], size) &&
             (value[2 + size] == 0x07 || value[2 + size] == 0x1b))
         {
-            navigation_hand_back(p, i);
+            navigation_hand_back(pane, i);
             return;
         }
     }
     if (rest > 2 && value[0] == 'Q' && value[1] == '=')
     {
-        shell_on_place_back(p, value + 2, rest - 2);
+        shell_on_place_back(pane, value + 2, rest - 2);
         return;
     }
     if (rest >= 2 && value[0] == 'E' && value[1] == 0x07)
     {
-        p->shell_edits = true;
+        pane->shell_edits = true;
         return;
     }
     s32 chars = 0, cursor = 0;
@@ -213,7 +201,7 @@ static void pane_note_shell_line(Pane *p, const u8 *value, u64 rest)
     }
     if (has_cursor && i < rest && value[i] == 0x07)
     {
-        p->line_chars = chars, p->line_cursor = cursor, p->line_known = true;
+        pane->line_chars = chars, pane->line_cursor = cursor, pane->line_known = true;
     }
 }
 
@@ -221,7 +209,7 @@ static void pane_note_shell_line(Pane *p, const u8 *value, u64 rest)
 // prompt's last line (prompt_redraw_last). A command's end (D, with its status) is the command_finished event, once
 // the mark's own end has come. seam: 0, or where the last read's end joins this one's start (see pane_vt_write):
 // then only a mark across it is an event (the others are each read's own).
-static void pane_note_prompt_marks(Pane *p, const u8 *data, u64 size, u64 seam)
+static void pane_note_prompt_marks(Pane *pane, const u8 *data, u64 size, u64 seam)
 {
     static const char mark[] = "\x1b]133;", line[] = "\x1b]7701;";
     u64 mark_size = sizeof mark - 1, line_size = sizeof line - 1;
@@ -239,7 +227,7 @@ static void pane_note_prompt_marks(Pane *p, const u8 *data, u64 size, u64 seam)
         }
         if (left >= line_size && !memcmp(at, line, line_size))
         {
-            pane_note_shell_line(p, at + line_size, left - line_size);
+            pane_note_shell_line(pane, at + line_size, left - line_size);
             continue;
         }
         if (left < mark_size || memcmp(at, mark, mark_size))
@@ -250,7 +238,7 @@ static void pane_note_prompt_marks(Pane *p, const u8 *data, u64 size, u64 seam)
         const u8 *letter = at + mark_size;
         if (rest > 0)
         {
-            p->at_prompt = *letter == 'A' || *letter == 'B' || *letter == 'P';
+            pane->at_prompt = *letter == 'A' || *letter == 'B' || *letter == 'P';
             u64 options = 0; // (up to BEL or ST's ESC: what follows is another sequence's)
             while (options < rest && letter[options] != 0x07 && letter[options] != 0x1b)
             {
@@ -258,40 +246,41 @@ static void pane_note_prompt_marks(Pane *p, const u8 *data, u64 size, u64 seam)
             }
             if (*letter == 'A')
             {
-                p->prompt_redraw_last = memmem(letter, options, "redraw=last", 11) != NULL;
+                pane->prompt_redraw_last = memmem(letter, options, "redraw=last", 11) != NULL;
             }
             if (*letter == 'C')
             {
-                p->commands_run++;
+                pane->commands_run++;
             }
             if (*letter == 'A' || *letter == 'C')
             { // (until the shell says them again: bash never says the line; another shell run in it, neither)
-                p->line_known = p->shell_edits = false;
+                pane->line_known = pane->shell_edits = false;
             }
-            if (*letter == 'C' && !p->command_at)
+            if (*letter == 'C' && !pane->command_at)
             {
-                p->command_at = time_now_ms(); // (a mark seen again across a seam: the first time stays)
+                pane->command_at = time_now_ms(); // (a mark seen again across a seam: the first time stays)
             }
             u64 start = (u64)(at - data), end = start + mark_size + options;
-            if (*letter == 'D' && (p->kept || pane_is_second(p)))
+            if (*letter == 'D' && (pane->kept || pane_is_second(pane)))
             { // (another session's: nothing here hears of it; or the buffer's own window tells it)
-                p->command_at = 0;
+                pane->command_at = 0;
             }
             else if (*letter == 'D' && options < rest && (!seam || (start < seam && end >= seam)))
             {
                 AutocmdArgs args = {0};
-                copy_text(args.pane, sizeof args.pane, p->block_id);
+                copy_text(args.pane, sizeof args.pane, pane->block_id);
                 args.has_exit_code = options > 2 && letter[1] == ';' && isdigit(letter[2]);
                 for (u64 i = 2; args.has_exit_code && i < options && isdigit(letter[i]); i++)
                 {
                     args.exit_code = MIN(args.exit_code * 10 + (letter[i] - '0'), 1 << 20);
                 }
                 config_emit_later("command_finished", &args);
-                if (p->command_at)
+                if (pane->command_at)
                 {
-                    activity_command_finished(p, time_now_ms() - p->command_at, args.has_exit_code, args.exit_code);
+                    activity_command_finished(pane, time_now_ms() - pane->command_at, args.has_exit_code,
+                                              args.exit_code);
                 }
-                p->command_at = 0;
+                pane->command_at = 0;
             }
         }
     }
@@ -299,35 +288,35 @@ static void pane_note_prompt_marks(Pane *p, const u8 *data, u64 size, u64 seam)
 
 // Output to the mirror, noting the shell's prompt marks on the way. A mark cut between two reads is seen in the end
 // of the last one put before the start of this one.
-static void pane_vt_write(Pane *p, const u8 *data, u64 size)
+static void pane_vt_write(Pane *pane, const u8 *data, u64 size)
 {
-    if (p->resize_applied && size)
+    if (pane->resize_applied && size)
     {
-        p->resize_applied = false, p->resize_redraw_until = 0;
+        pane->resize_applied = false, pane->resize_redraw_until = 0;
     }
-    if (p->mark_tail_size && size)
+    if (pane->mark_tail_size && size)
     {
-        u8 joined[sizeof p->mark_tail + 32];
-        u64 take = MIN(size, sizeof joined - p->mark_tail_size);
-        memcpy(joined, p->mark_tail, p->mark_tail_size);
-        memcpy(joined + p->mark_tail_size, data, take);
-        pane_note_prompt_marks(p, joined, p->mark_tail_size + take, p->mark_tail_size);
+        u8 joined[sizeof pane->mark_tail + 32];
+        u64 take = MIN(size, sizeof joined - pane->mark_tail_size);
+        memcpy(joined, pane->mark_tail, pane->mark_tail_size);
+        memcpy(joined + pane->mark_tail_size, data, take);
+        pane_note_prompt_marks(pane, joined, pane->mark_tail_size + take, pane->mark_tail_size);
     }
-    pane_note_prompt_marks(p, data, size, 0); // (after: the last mark is the one that counts)
-    if (size >= sizeof p->mark_tail)
+    pane_note_prompt_marks(pane, data, size, 0); // (after: the last mark is the one that counts)
+    if (size >= sizeof pane->mark_tail)
     {
-        memcpy(p->mark_tail, data + size - sizeof p->mark_tail, sizeof p->mark_tail);
-        p->mark_tail_size = sizeof p->mark_tail;
+        memcpy(pane->mark_tail, data + size - sizeof pane->mark_tail, sizeof pane->mark_tail);
+        pane->mark_tail_size = sizeof pane->mark_tail;
     }
     else if (size)
     { // (a short read: what it ends with is the old tail's end and it)
-        u64 keep = MIN(p->mark_tail_size, sizeof p->mark_tail - size);
-        memmove(p->mark_tail, p->mark_tail + p->mark_tail_size - keep, keep);
-        memcpy(p->mark_tail + keep, data, size);
-        p->mark_tail_size = keep + size;
+        u64 keep = MIN(pane->mark_tail_size, sizeof pane->mark_tail - size);
+        memmove(pane->mark_tail, pane->mark_tail + pane->mark_tail_size - keep, keep);
+        memcpy(pane->mark_tail + keep, data, size);
+        pane->mark_tail_size = keep + size;
     }
-    p->output_count++;
-    ghostty_terminal_vt_write(p->term, data, size);
+    pane->output_count++;
+    ghostty_terminal_vt_write(pane->term, data, size);
 }
 
 // whether row y (counted as tag says) continues on the row under it
@@ -402,22 +391,22 @@ static s32 pane_prompt_first_row(GhosttyTerminal term, s32 cursor_y)
 // The columns bash's prompt takes (its last line), or 0 when the pane isn't at bash's prompt. Below that width
 // readline miscounts its own rows (a prompt that fills a row exactly, or wraps), and its redraw after a resize leaves
 // a copy whatever the terminal does: so while at its prompt, its terminal is kept wider (pane_columns_wanted).
-static s32 pane_prompt_columns(Pane *p)
+static s32 pane_prompt_columns(Pane *pane)
 {
-    if (!p->term || !p->at_prompt || !p->prompt_redraw_last)
+    if (!pane->term || !pane->at_prompt || !pane->prompt_redraw_last)
     {
         return 0;
     }
     u16 cursor_y = 0, rows = 0, columns = 0;
-    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cursor_y);
-    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_ROWS, &rows);
-    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_COLS, &columns);
-    s32 first = cursor_y < rows ? pane_prompt_first_row(p->term, cursor_y) : -1, count = 0;
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cursor_y);
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_ROWS, &rows);
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_COLS, &columns);
+    s32 first = cursor_y < rows ? pane_prompt_first_row(pane->term, cursor_y) : -1, count = 0;
     for (s32 y = first; y >= 0 && y < rows; y++)
     {
         GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_ACTIVE, .value = {.coordinate = {.x = 0, .y = (u32)y}}};
         GhosttyGridRef ref = {0};
-        if (ghostty_terminal_grid_ref(p->term, point, &ref) != GHOSTTY_SUCCESS)
+        if (ghostty_terminal_grid_ref(pane->term, point, &ref) != GHOSTTY_SUCCESS)
         {
             break;
         }
@@ -436,7 +425,7 @@ static s32 pane_prompt_columns(Pane *p)
             }
             count++;
         }
-        if (!pane_row_wraps(p->term, GHOSTTY_POINT_TAG_ACTIVE, y))
+        if (!pane_row_wraps(pane->term, GHOSTTY_POINT_TAG_ACTIVE, y))
         {
             break;
         }
@@ -454,17 +443,17 @@ static s32 pane_prompt_columns(Pane *p)
 // rows that don't wrap (deleted, then as many inserted: IL's rows carry no wrap), which the resize keeps as they are,
 // and bash's climb lands on the first. The rows are found by the prompt's marks, not by wrapping: readline also
 // moves to a new row with a newline (when a row fills exactly), which leaves a row unwrapped.
-static void pane_prompt_clear_line(Pane *p, s32 columns)
+static void pane_prompt_clear_line(Pane *pane, s32 columns)
 {
     u16 old_columns = 0, cursor_y = 0, rows = 0;
-    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_COLS, &old_columns);
-    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cursor_y);
-    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_ROWS, &rows);
-    if (!p->at_prompt || !p->prompt_redraw_last || columns == old_columns || cursor_y >= rows)
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_COLS, &old_columns);
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cursor_y);
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_ROWS, &rows);
+    if (!pane->at_prompt || !pane->prompt_redraw_last || columns == old_columns || cursor_y >= rows)
     {
         return;
     }
-    s32 first = pane_prompt_first_row(p->term, cursor_y);
+    s32 first = pane_prompt_first_row(pane->term, cursor_y);
     if (first < 0)
     {
         return;
@@ -481,7 +470,7 @@ static void pane_prompt_clear_line(Pane *p, s32 columns)
     {
         length += snprintf(sequence + length, sizeof sequence - (u64)length, "\x1b[%dB", above); // (CUD)
     }
-    ghostty_terminal_vt_write(p->term, (const u8 *)sequence, (u64)length);
+    ghostty_terminal_vt_write(pane->term, (const u8 *)sequence, (u64)length);
 }
 
 // A screen this big takes 64 MB (8 bytes a cell), and is far more than any display shows: only a server that means
@@ -493,7 +482,7 @@ static bool pane_size_is_sane(s32 cols, s32 rows)
     return cols > 0 && rows > 0 && cols < 65536 && rows < 65536 && (s64)cols * rows <= PANE_MAX_CELLS;
 }
 
-static void pane_apply_record(Pane *p, const char *json, u64 len)
+static void pane_apply_record(Pane *pane, const char *json, u64 len)
 {
     Json *r = json_parse(json, len);
     if (!r)
@@ -501,37 +490,37 @@ static void pane_apply_record(Pane *p, const char *json, u64 len)
         return;
     }
     const char *type = json_get_str(r, "type", "");
-    if (!strcmp(type, "resize") && p->term)
+    if (!strcmp(type, "resize") && pane->term)
     {
         s32 cols = (s32)json_get_int(r, "cols", 0, 0, 65535), rows = (s32)json_get_int(r, "rows", 0, 0, 65535);
         s32 cw = (s32)json_get_int(r, "cell_width_px", 0, 0, 65535),
             ch = (s32)json_get_int(r, "cell_height_px", 0, 0, 65535);
         if (pane_size_is_sane(cols, rows))
         {
-            pane_history_finish(p); // (it is of the old width: it can't join a terminal of another)
-            pane_prompt_clear_line(p, cols);
-            p->resize_applied = p->resize_redraw_until > 0;
-            app_on_pane_resize(p, true);
-            if (ghostty_terminal_resize(p->term, (u16)cols, (u16)rows, (u32)MAX(cw, 0), (u32)MAX(ch, 0)) !=
+            pane_history_finish(pane); // (it is of the old width: it can't join a terminal of another)
+            pane_prompt_clear_line(pane, cols);
+            pane->resize_applied = pane->resize_redraw_until > 0;
+            app_on_pane_resize(pane, true);
+            if (ghostty_terminal_resize(pane->term, (u16)cols, (u16)rows, (u32)MAX(cw, 0), (u32)MAX(ch, 0)) !=
                 GHOSTTY_SUCCESS)
             { // (the terminal can't be used after)
                 die("out of memory");
             }
-            app_on_pane_resize(p, false);
-            p->dirty = true;
+            app_on_pane_resize(pane, false);
+            pane->dirty = true;
         }
     }
     else if (!strcmp(type, "child_exited"))
     {
-        p->exited = true;
-        p->exit_code = (s32)json_get_int(r, "exit_code", 0, INT32_MIN, INT32_MAX);
+        pane->exited = true;
+        pane->exit_code = (s32)json_get_int(r, "exit_code", 0, INT32_MIN, INT32_MAX);
     }
     json_free(r);
 }
 
 // a record "ESC _ rex1;<nonce>;<json> ESC \" starting at s (len n): its total
 // length and its JSON, 0 if incomplete, -1 if it isn't one of ours (pass it through)
-static s64 pane_parse_apc(const Pane *p, const u8 *s, u64 n, const char **json, u64 *json_length)
+static s64 pane_parse_apc(const Pane *pane, const u8 *s, u64 n, const char **json, u64 *json_length)
 {
     if (n < APC_PREFIX_LEN)
     {
@@ -559,8 +548,8 @@ static s64 pane_parse_apc(const Pane *p, const u8 *s, u64 n, const char **json, 
     }
     nb[k] = 0;
     char want_dec[24], want_hex[24];
-    snprintf(want_dec, sizeof want_dec, "%" PRIu64, p->nonce);
-    snprintf(want_hex, sizeof want_hex, "%016" PRIx64, p->nonce);
+    snprintf(want_dec, sizeof want_dec, "%" PRIu64, pane->nonce);
+    snprintf(want_hex, sizeof want_hex, "%016" PRIx64, pane->nonce);
     if (strcmp(nb, want_dec) && strcasecmp(nb, want_hex))
     {
         return -1;
@@ -593,54 +582,54 @@ static s64 pane_parse_apc(const Pane *p, const u8 *s, u64 n, const char **json, 
     return 0;
 }
 
-static void pane_live_write(Pane *p, const u8 *d, u64 n);
+static void pane_live_write(Pane *pane, const u8 *d, u64 n);
 
 // the buffer's other windows get what came for its own
 static void pane_live_followers(const Pane *own, const u8 *d, u64 n) // (n 0: those not started yet start)
 {
     for (s32 i = 0; i < pane_count_streams(); i++)
     {
-        Pane *p = pane_stream_at(i);
+        Pane *pane = pane_stream_at(i);
         // (a second window, not the block itself: moved to the session kept, it can be here twice for a moment)
-        if (p != own && pane_is_second(p) && !strcmp(p->buffer_id, own->block_id))
+        if (pane != own && pane_is_second(pane) && !strcmp(pane->buffer_id, own->block_id))
         {
-            if (p->state != PANE_LIVE)
+            if (pane->state != PANE_LIVE)
             {
-                pane_follow(p, own);
+                pane_follow(pane, own);
             }
             else if (n)
             {
-                pane_live(p, d, n);
+                pane_live(pane, d, n);
             }
         }
     }
 }
 
 // output bytes: to the mirror, minus our records
-static void pane_live(Pane *p, const u8 *d, u64 n)
+static void pane_live(Pane *pane, const u8 *d, u64 n)
 {
-    normal_on_output(p, false);
-    if (p->pre.len || memmem(d, n, APC_PREFIX, APC_PREFIX_LEN))
+    normal_on_output(pane, false);
+    if (pane->pre.len || memmem(d, n, APC_PREFIX, APC_PREFIX_LEN))
     { // (a resize needs the history, and that starts the buffer's other windows as copies: before any of this is in)
-        pane_history_finish(p);
+        pane_history_finish(pane);
     }
-    pane_live_write(p, d, n);
-    normal_on_output(p, true);
-    help_on_output(p); // (after NORMAL's: a jump to a tag wins over holding the view still)
-    if (!pane_is_second(p))
+    pane_live_write(pane, d, n);
+    normal_on_output(pane, true);
+    help_on_output(pane); // (after NORMAL's: a jump to a tag wins over holding the view still)
+    if (!pane_is_second(pane))
     {
-        pane_live_followers(p, d, n);
+        pane_live_followers(pane, d, n);
     }
 }
 
-static void pane_live_write(Pane *p, const u8 *d, u64 n)
+static void pane_live_write(Pane *pane, const u8 *d, u64 n)
 {
-    if (p->pre.len)
+    if (pane->pre.len)
     { // (a record split across chunks)
-        buffer_append(&p->pre, d, n);
-        Buffer b = p->pre;
-        p->pre = (Buffer){0};
-        pane_live_write(p, b.p, b.len);
+        buffer_append(&pane->pre, d, n);
+        Buffer b = pane->pre;
+        pane->pre = (Buffer){0};
+        pane_live_write(pane, b.p, b.len);
         buffer_free(&b);
         return;
     }
@@ -657,7 +646,7 @@ static void pane_live_write(Pane *p, const u8 *d, u64 n)
         i = (u64)(record - d);
         const char *json = NULL;
         u64 json_length = 0;
-        s64 r = pane_parse_apc(p, d + i, n - i, &json, &json_length);
+        s64 r = pane_parse_apc(pane, d + i, n - i, &json, &json_length);
         if (r < 0)
         {
             i++;
@@ -665,15 +654,15 @@ static void pane_live_write(Pane *p, const u8 *d, u64 n)
         }
         if (i > start)
         {
-            pane_vt_write(p, d + start, i - start);
+            pane_vt_write(pane, d + start, i - start);
         }
         if (r == 0)
         { // incomplete: keep it for the next chunk
-            buffer_append(&p->pre, d + i, n - i);
-            p->dirty = true;
+            buffer_append(&pane->pre, d + i, n - i);
+            pane->dirty = true;
             return;
         }
-        pane_apply_record(p, json, json_length); // (after the output before it: a resize reflows what is there)
+        pane_apply_record(pane, json, json_length); // (after the output before it: a resize reflows what is there)
         i += (u64)r;
         start = i;
     }
@@ -687,13 +676,13 @@ static void pane_live_write(Pane *p, const u8 *d, u64 n)
     }
     if (n - cut > start)
     {
-        pane_vt_write(p, d + start, n - cut - start);
+        pane_vt_write(pane, d + start, n - cut - start);
     }
     if (cut)
     {
-        buffer_append(&p->pre, d + n - cut, cut);
+        buffer_append(&pane->pre, d + n - cut, cut);
     }
-    p->dirty = true;
+    pane->dirty = true;
 }
 
 // ---------------------------------------------------------------------------
@@ -701,71 +690,71 @@ static void pane_live_write(Pane *p, const u8 *d, u64 n)
 
 // The snapshot's records that are whole in what came so far (snapshot_whole), and whether READY and FINISH are among
 // them. Each record is looked at once.
-static void pane_snapshot_scan(Pane *p)
+static void pane_snapshot_scan(Pane *pane)
 {
-    const Buffer *b = &p->snapshot;
-    if (!p->snapshot_whole && b->len >= SNAP_ENVELOPE)
+    const Buffer *b = &pane->snapshot;
+    if (!pane->snapshot_whole && b->len >= SNAP_ENVELOPE)
     {
-        p->snapshot_whole = SNAP_ENVELOPE;
+        pane->snapshot_whole = SNAP_ENVELOPE;
     }
-    while (p->snapshot_whole && !p->snapshot_finished && p->snapshot_whole + SNAP_RECORD_HEADER <= b->len)
+    while (pane->snapshot_whole && !pane->snapshot_finished && pane->snapshot_whole + SNAP_RECORD_HEADER <= b->len)
     {
-        const u8 *h = b->p + p->snapshot_whole;
+        const u8 *h = b->p + pane->snapshot_whole;
         u16 tag = (u16)(h[0] | h[1] << 8);
         u32 len = (u32)h[2] | (u32)h[3] << 8 | (u32)h[4] << 16 | (u32)h[5] << 24;
-        if (p->snapshot_whole + SNAP_RECORD_HEADER + len > b->len)
+        if (pane->snapshot_whole + SNAP_RECORD_HEADER + len > b->len)
         {
             return;
         }
-        p->snapshot_whole += SNAP_RECORD_HEADER + len;
-        p->snapshot_ready |= tag == SNAP_TAG_READY;
-        p->snapshot_finished |= tag == SNAP_TAG_FINISH;
+        pane->snapshot_whole += SNAP_RECORD_HEADER + len;
+        pane->snapshot_ready |= tag == SNAP_TAG_READY;
+        pane->snapshot_finished |= tag == SNAP_TAG_FINISH;
     }
 }
 
 // the decoder's reads: from the whole records (it is only called when what it needs is in them)
 static bool pane_snapshot_read(void *context, u8 *buffer, u64 capacity, u64 *read_size)
 {
-    Pane *p = context;
-    u64 size = MIN(capacity, p->snapshot_whole - p->snapshot_read);
+    Pane *pane = context;
+    u64 size = MIN(capacity, pane->snapshot_whole - pane->snapshot_read);
     if (!size)
     {
         return false;
     }
-    memcpy(buffer, p->snapshot.p + p->snapshot_read, size);
-    p->snapshot_read += size;
+    memcpy(buffer, pane->snapshot.p + pane->snapshot_read, size);
+    pane->snapshot_read += size;
     *read_size = size;
     return true;
 }
 
 // The mirror, from the start of the snapshot (READY is in): the terminal as it shows. Its history comes after
 // (pane_history_restore), so a pane with a long one shows as soon as any other.
-static s32 pane_make_mirror(Pane *p)
+static s32 pane_make_mirror(Pane *pane)
 {
-    GhosttyReader reader = {.read = pane_snapshot_read, .userdata = p};
-    if (ghostty_snapshot_decoder_new(NULL, &p->snapshot_decoder, reader) != GHOSTTY_SUCCESS)
+    GhosttyReader reader = {.read = pane_snapshot_read, .userdata = pane};
+    if (ghostty_snapshot_decoder_new(NULL, &pane->snapshot_decoder, reader) != GHOSTTY_SUCCESS)
     {
         return -1;
     }
     bool compress = true; // (history pages stay compressed until read)
-    ghostty_snapshot_decoder_set(p->snapshot_decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_COMPRESS_HISTORY, &compress);
+    ghostty_snapshot_decoder_set(pane->snapshot_decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_COMPRESS_HISTORY, &compress);
     u64 image_bytes = PANE_IMAGE_BYTES; // (here, so that the snapshot's own images have it too)
-    ghostty_snapshot_decoder_set(p->snapshot_decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_KITTY_IMAGE_STORAGE_LIMIT,
+    ghostty_snapshot_decoder_set(pane->snapshot_decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_KITTY_IMAGE_STORAGE_LIMIT,
                                  &image_bytes);
     GhosttyTerminal t = NULL;
-    GhosttyResult r = ghostty_snapshot_decoder_ready(p->snapshot_decoder, &t);
+    GhosttyResult r = ghostty_snapshot_decoder_ready(pane->snapshot_decoder, &t);
     if (r != GHOSTTY_SUCCESS || !t)
     {
-        LOG("pane %s: snapshot decode failed (%d)", p->block_id, r);
+        LOG("pane %s: snapshot decode failed (%d)", pane->block_id, r);
         return -1;
     }
-    p->term = t;
+    pane->term = t;
     u16 cols = 0, rows = 0;
     ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_COLS, &cols);
     ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_ROWS, &rows);
     if (!pane_size_is_sane(cols, rows))
     {
-        LOG("pane %s: a snapshot of %d x %d", p->block_id, cols, rows);
+        LOG("pane %s: a snapshot of %d x %d", pane->block_id, cols, rows);
         return -1;
     }
     // images: only what arrives in the stream, never from files or shared memory
@@ -775,40 +764,40 @@ static s32 pane_make_mirror(Pane *p)
                          NULL); // (it takes a folder's name, not a bool)
     ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM, &off);
     ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, (const void *)pane_title_changed);
-    if (ghostty_render_state_new(NULL, &p->rs) != GHOSTTY_SUCCESS ||
-        ghostty_render_state_row_iterator_new(NULL, &p->rows) != GHOSTTY_SUCCESS ||
-        ghostty_render_state_row_cells_new(NULL, &p->cells) != GHOSTTY_SUCCESS)
+    if (ghostty_render_state_new(NULL, &pane->rs) != GHOSTTY_SUCCESS ||
+        ghostty_render_state_row_iterator_new(NULL, &pane->rows) != GHOSTTY_SUCCESS ||
+        ghostty_render_state_row_cells_new(NULL, &pane->cells) != GHOSTTY_SUCCESS)
     {
         die("out of memory");
     }
-    frontend_pane_created(p);
+    frontend_pane_created(pane);
     return 0;
 }
 
-static bool pane_history_pending(const Pane *p)
+static bool pane_history_pending(const Pane *pane)
 {
-    return p->snapshot_decoder != NULL;
+    return pane->snapshot_decoder != NULL;
 }
 
 // The rows of its history not restored yet, a page at a time (a fraction of a ms each) until the time is `stop`, once
 // all of the snapshot has come. True: there is more to do now.
-static bool pane_history_restore(Pane *p, f64 stop)
+static bool pane_history_restore(Pane *pane, f64 stop)
 {
-    if (!p->snapshot_decoder || !p->snapshot_finished)
+    if (!pane->snapshot_decoder || !pane->snapshot_finished)
     {
         return false;
     }
     GhosttyTerminalScrollbar before = {0}, after = {0};
-    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &before);
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &before);
     GhosttyResult r;
     do
     {
-        r = ghostty_snapshot_decoder_next(p->snapshot_decoder);
+        r = ghostty_snapshot_decoder_next(pane->snapshot_decoder);
     } while (r == GHOSTTY_SUCCESS && time_now_ms() < stop);
-    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &after);
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &after);
     if (after.total > before.total)
     {
-        app_on_pane_history(p, (s32)(after.total - before.total));
+        app_on_pane_history(pane, (s32)(after.total - before.total));
     }
     if (r == GHOSTTY_SUCCESS)
     {
@@ -816,80 +805,80 @@ static bool pane_history_restore(Pane *p, f64 stop)
     }
     if (r != GHOSTTY_NO_VALUE)
     { // (the terminal stays, with the history it has)
-        LOG("pane %s: its history can't be restored (%d)", p->block_id, r);
+        LOG("pane %s: its history can't be restored (%d)", pane->block_id, r);
     }
-    pane_history_drop(p);
-    p->dirty = true; // (images whose pixels came last)
-    help_on_output(p);
-    if (!pane_is_second(p))
+    pane_history_drop(pane);
+    pane->dirty = true; // (images whose pixels came last)
+    help_on_output(pane);
+    if (!pane_is_second(pane))
     {
-        pane_live_followers(p, NULL, 0);
+        pane_live_followers(pane, NULL, 0);
     }
     return false;
 }
 
-static void pane_history_finish(Pane *p)
+static void pane_history_finish(Pane *pane)
 {
-    pane_history_restore(p, INFINITY);
+    pane_history_restore(pane, INFINITY);
 }
 
-static void pane_on_stream_bytes(Pane *p, const u8 *d, u64 n)
+static void pane_on_stream_bytes(Pane *pane, const u8 *d, u64 n)
 {
-    if (p->state == PANE_LIVE)
+    if (pane->state == PANE_LIVE)
     {
-        pane_live(p, d, n);
+        pane_live(pane, d, n);
         return;
     }
-    if (p->state != PANE_SNAPSHOT)
+    if (pane->state != PANE_SNAPSHOT)
     {
         return;
     }
-    buffer_append(&p->snapshot, d, n);
-    pane_snapshot_scan(p);
-    if (!p->term && p->snapshot_ready)
+    buffer_append(&pane->snapshot, d, n);
+    pane_snapshot_scan(pane);
+    if (!pane->term && pane->snapshot_ready)
     {
-        if (pane_make_mirror(p))
+        if (pane_make_mirror(pane))
         {
-            p->state = PANE_CLOSED;
+            pane->state = PANE_CLOSED;
             return;
         }
         view_switch_note("snapshot");
-        p->dirty = true;
+        pane->dirty = true;
     }
-    if (!p->snapshot_finished)
+    if (!pane->snapshot_finished)
     {
-        if (p->snapshot.len > MAX_SNAP)
+        if (pane->snapshot.len > MAX_SNAP)
         {
-            LOG("pane %s: snapshot too large", p->block_id);
-            p->state = PANE_CLOSED;
+            LOG("pane %s: snapshot too large", pane->block_id);
+            pane->state = PANE_CLOSED;
         }
         return;
     }
-    if (!p->term)
+    if (!pane->term)
     {
-        LOG("pane %s: a snapshot that never was ready", p->block_id);
-        p->state = PANE_CLOSED;
+        LOG("pane %s: a snapshot that never was ready", pane->block_id);
+        pane->state = PANE_CLOSED;
         return;
     }
-    LOG("pane %s: snapshot %" PRIu64 " bytes", p->block_id, p->snapshot_whole);
-    p->state = PANE_LIVE;
+    LOG("pane %s: snapshot %" PRIu64 " bytes", pane->block_id, pane->snapshot_whole);
+    pane->state = PANE_LIVE;
     for (s32 i = 0; i < pane_count_streams(); i++)
     { // (a stream begun again: its other windows begin again too, once its history is in)
         Pane *other = pane_stream_at(i);
-        if (other != p && pane_is_second(other) && !strcmp(other->buffer_id, p->block_id))
+        if (other != pane && pane_is_second(other) && !strcmp(other->buffer_id, pane->block_id))
         {
             other->state = PANE_CLOSED;
         }
     }
-    p->fails = 0;
-    p->dirty = true;
-    if (p->snapshot.len > p->snapshot_whole)
+    pane->fails = 0;
+    pane->dirty = true;
+    if (pane->snapshot.len > pane->snapshot_whole)
     { // (live output already: a copy, since a resize in it restores the history and lets the snapshot go)
         ArenaTemp scratch = scratch_begin(NULL);
-        u64 size = p->snapshot.len - p->snapshot_whole;
+        u64 size = pane->snapshot.len - pane->snapshot_whole;
         u8 *rest = arena_push(scratch.arena, size);
-        memcpy(rest, p->snapshot.p + p->snapshot_whole, size);
-        pane_live(p, rest, size);
+        memcpy(rest, pane->snapshot.p + pane->snapshot_whole, size);
+        pane_live(pane, rest, size);
         scratch_end(scratch);
     }
 }
@@ -897,7 +886,7 @@ static void pane_on_stream_bytes(Pane *p, const u8 *d, u64 n)
 // Rex gives a client one stream for a block, so a second window on a buffer has none: it starts as a copy of the
 // terminal of the buffer's own window, and gets the output that comes for that one (pane_live). Not while an escape
 // sequence is cut by the end of what came (libghostty can't copy that terminal): the next output tries again.
-static void pane_follow(Pane *p, const Pane *own)
+static void pane_follow(Pane *pane, const Pane *own)
 {
     u8 *bytes = NULL;
     u64 size = 0;
@@ -907,79 +896,81 @@ static void pane_follow(Pane *p, const Pane *own)
     {
         return;
     }
-    pane_free_mirror(p);
-    buffer_append(&p->snapshot, bytes, size);
+    pane_free_mirror(pane);
+    buffer_append(&pane->snapshot, bytes, size);
     ghostty_free(NULL, bytes, size);
-    pane_snapshot_scan(p);
-    if (!p->snapshot_ready || !p->snapshot_finished || pane_make_mirror(p))
+    pane_snapshot_scan(pane);
+    if (!pane->snapshot_ready || !pane->snapshot_finished || pane_make_mirror(pane))
     {
-        pane_free_mirror(p);
+        pane_free_mirror(pane);
         return;
     }
-    LOG("pane %s: a copy of %s, %" PRIu64 " bytes, %.1f ms", p->block_id, own->block_id, size, time_now_ms() - began);
-    p->state = PANE_LIVE;
-    p->nonce = own->nonce;
-    buffer_clear(&p->pre);
-    buffer_append(&p->pre, own->pre.p, own->pre.len);
-    p->at_prompt = own->at_prompt, p->prompt_redraw_last = own->prompt_redraw_last;
-    p->commands_run = own->commands_run, p->command_at = own->command_at;
-    p->line_chars = own->line_chars, p->line_cursor = own->line_cursor;
-    p->line_known = own->line_known, p->shell_edits = own->shell_edits;
-    memcpy(p->mark_tail, own->mark_tail, sizeof p->mark_tail);
-    p->mark_tail_size = own->mark_tail_size;
-    p->exited = own->exited, p->exit_code = own->exit_code;
-    p->output_count++;
-    p->dirty = true;
+    LOG("pane %s: a copy of %s, %" PRIu64 " bytes, %.1f ms", pane->block_id, own->block_id, size,
+        time_now_ms() - began);
+    pane->state = PANE_LIVE;
+    pane->nonce = own->nonce;
+    buffer_clear(&pane->pre);
+    buffer_append(&pane->pre, own->pre.p, own->pre.len);
+    pane->at_prompt = own->at_prompt, pane->prompt_redraw_last = own->prompt_redraw_last;
+    pane->commands_run = own->commands_run, pane->command_at = own->command_at;
+    pane->line_chars = own->line_chars, pane->line_cursor = own->line_cursor;
+    pane->line_known = own->line_known, pane->shell_edits = own->shell_edits;
+    memcpy(pane->mark_tail, own->mark_tail, sizeof pane->mark_tail);
+    pane->mark_tail_size = own->mark_tail_size;
+    pane->exited = own->exited, pane->exit_code = own->exit_code;
+    pane->output_count++;
+    pane->dirty = true;
     const Pane *from = own; // (the window split: the one of the buffer focused last)
     for (s32 i = 0; i < app.pane_count; i++)
     {
         const Pane *other = app.panes[i];
-        if (other != p && other->term && !strcmp(other->buffer_id, p->buffer_id) &&
+        if (other != pane && other->term && !strcmp(other->buffer_id, pane->buffer_id) &&
             other->focus_order > from->focus_order)
         {
             from = other;
         }
     }
-    normal_place_copy(p, from);
-    help_on_output(p);
+    normal_place_copy(pane, from);
+    help_on_output(pane);
 }
 
 // Compress the history of a pane that has been quiet for a while, in short steps until the time is `stop`
 // (scrollback is up to 64 MiB a pane, and mostly compresses well). Returns when to come back (0: nothing to do);
 // *finished is set when the last of it is done.
 #define ZIP_IDLE_MS 1000
-static f64 pane_compress(Pane *p, f64 now, f64 stop, bool *finished)
+static f64 pane_compress(Pane *pane, f64 now, f64 stop, bool *finished)
 {
-    if (!p->term || p->state != PANE_LIVE || pane_history_pending(p))
+    if (!pane->term || pane->state != PANE_LIVE || pane_history_pending(pane))
     {
         return 0;
     }
     u64 act = 0;
-    if (ghostty_terminal_compression_activity(p->term, &act) != GHOSTTY_SUCCESS)
+    if (ghostty_terminal_compression_activity(pane->term, &act) != GHOSTTY_SUCCESS)
     {
         return 0;
     }
-    if (act != p->zip_activity)
+    if (act != pane->zip_activity)
     { // (new output, a resize, ...: wait for quiet)
-        p->zip_activity = act;
-        p->zip_at = now + ZIP_IDLE_MS;
+        pane->zip_activity = act;
+        pane->zip_at = now + ZIP_IDLE_MS;
     }
-    if (!p->zip_at)
+    if (!pane->zip_at)
     {
         return 0;
     }
-    if (now < p->zip_at)
+    if (now < pane->zip_at)
     {
-        return p->zip_at;
+        return pane->zip_at;
     }
     while (time_now_ms() < stop)
     {
         GhosttyTerminalCompressionResult r = GHOSTTY_TERMINAL_COMPRESSION_RESULT_UNSUPPORTED;
-        if (ghostty_terminal_compress(p->term, GHOSTTY_TERMINAL_COMPRESSION_MODE_INCREMENTAL, &r) != GHOSTTY_SUCCESS ||
+        if (ghostty_terminal_compress(pane->term, GHOSTTY_TERMINAL_COMPRESSION_MODE_INCREMENTAL, &r) !=
+                GHOSTTY_SUCCESS ||
             r != GHOSTTY_TERMINAL_COMPRESSION_RESULT_PENDING)
         {
-            p->zip_at = 0;
-            ghostty_terminal_compression_activity(p->term, &p->zip_activity);
+            pane->zip_at = 0;
+            ghostty_terminal_compression_activity(pane->term, &pane->zip_activity);
             *finished = true;
             return 0;
         }
@@ -987,19 +978,19 @@ static f64 pane_compress(Pane *p, f64 now, f64 stop, bool *finished)
     return time_now_ms() + 1; // (more to do: after a look at input)
 }
 
-static s32 pane_on_readable(Pane *p)
+static s32 pane_on_readable(Pane *pane)
 {
-    s32 r = websocket_read(&p->ws);
+    s32 r = websocket_read(&pane->ws);
     s32 op;
     const u8 *d;
     u64 len;
-    while (websocket_next(&p->ws, &op, &d, &len) == 1)
+    while (websocket_next(&pane->ws, &op, &d, &len) == 1)
     {
         if (op != WS_BINARY)
         {
             continue;
         }
-        if (p->state == PANE_CONNECTING)
+        if (pane->state == PANE_CONNECTING)
         {
             if (len >= 32 && d[0] == 0x81)
             { // WELCOME: type, token[16], pad[3], u32 window, u64 nonce
@@ -1008,32 +999,32 @@ static s32 pane_on_readable(Pane *p)
                 {
                     nonce |= (u64)d[24 + i] << (8 * i);
                 }
-                p->nonce = nonce;
-                p->state = PANE_SNAPSHOT;
+                pane->nonce = nonce;
+                pane->state = PANE_SNAPSHOT;
                 if (len > 32)
                 {
-                    pane_on_stream_bytes(p, d + 32, len - 32);
+                    pane_on_stream_bytes(pane, d + 32, len - 32);
                 }
             }
             else if (len >= 1 && d[0] == 0x82)
             {
-                LOG("pane %s: data stream rejected (%d)", p->block_id, len > 1 ? d[1] : -1);
-                p->state = PANE_CLOSED;
+                LOG("pane %s: data stream rejected (%d)", pane->block_id, len > 1 ? d[1] : -1);
+                pane->state = PANE_CLOSED;
             }
             continue;
         }
-        pane_on_stream_bytes(p, d, len);
+        pane_on_stream_bytes(pane, d, len);
     }
-    if (r < 0 || p->ws.closed || p->state == PANE_CLOSED)
+    if (r < 0 || pane->ws.closed || pane->state == PANE_CLOSED)
     { // (also: rejected, or a snapshot we can't use)
-        LOG("pane %s: stream closed (%d %s)", p->block_id, p->ws.close_code, p->ws.close_reason);
-        if (p->ws.close_code == 4000)
+        LOG("pane %s: stream closed (%d %s)", pane->block_id, pane->ws.close_code, pane->ws.close_reason);
+        if (pane->ws.close_code == 4000)
         {
-            p->exited = true;
+            pane->exited = true;
         }
-        p->state = PANE_CLOSED;
-        websocket_close(&p->ws);
-        buffer_free(&p->pre);
+        pane->state = PANE_CLOSED;
+        websocket_close(&pane->ws);
+        buffer_free(&pane->pre);
         return -1;
     }
     return 0;

@@ -110,7 +110,7 @@ static const char *activity_state_word(const char *block_id);
 static void activity_event(const char *session_id, const char *block_id, const char *name, const Json *pl);
 // a shell's command ended after took_ms: a desktop notification when it took a while and its pane is out of sight
 // (the option notify_command_seconds; Ghostty's notify-on-command-finish)
-static void activity_command_finished(const Pane *p, f64 took_ms, bool has_exit_code, s32 exit_code);
+static void activity_command_finished(const Pane *pane, f64 took_ms, bool has_exit_code, s32 exit_code);
 // the activity of a tab's program that reports its progress (NULL: none does)
 static const Activity *activity_tab_progress_of(const char *window_id);
 // the progress a tab's programs report ("42%", "…" busy, "‖ 42%" paused, "✗ 42%" failed), "" if none

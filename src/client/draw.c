@@ -1,88 +1,5 @@
 // Drawing the parts around the panes: the tab bar, the borders between panes, and the
-// terminal title.
-
-// a pane's name: the one the user gave it (:bufferrename), its program's title, the one rextty gave it, or its
-// terminal's own ("shell" if none)
-static const char *title_of_block(const char *block_id, char *buf, u64 n)
-{
-    block_id = view_buffer_of(block_id);
-    const char *label = view_block_label(block_id);
-    if (label)
-    {
-        return label;
-    }
-    const char *t = title_get(block_id);
-    if (t && *t)
-    {
-        return t;
-    }
-    t = title_own(block_id);
-    if (*t)
-    {
-        return t;
-    }
-    Pane *p = pane_by_id(block_id);
-    GhosttyString s = {0};
-    if (p && p->term && ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_TITLE, &s) == GHOSTTY_SUCCESS && s.len)
-    {
-        snprintf(buf, n, "%.*s", (s32)s.len, (const char *)s.ptr);
-        return buf;
-    }
-    return "shell";
-}
-
-static const char *tab_name(const Tab *w, char *buf, u64 n)
-{
-    if (w->label[0] && strncmp(w->label, "Window ", 7) != 0)
-    {
-        return w->label;
-    }
-    return title_of_block(w->focused, buf, n);
-}
-
-// a block of this tab (of the session on screen) needs you
-static bool tab_needs_attention(const char *window_id)
-{
-    if (activity_tab_is_unread(window_id))
-    {
-        return true;
-    }
-    const Json *layers = json_get(view_tab_json(window_id), "layers");
-    for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
-    {
-        const Json *blocks = json_get(l, "blocks");
-        for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
-        {
-            const Activity *a = activity_get(view_buffer_of(json_get_str(b, "block_id", "")));
-            if (a && (a->bell || a->attention))
-            {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-static bool view_block_visible(const char *block_id)
-{
-    // (another tab's panes are here too, and one behind a zoom or minimized: at no size)
-    for (s32 i = 0; i < app.pane_count; i++)
-    {
-        const Pane *p = app.panes[i];
-        if (!p->in_other_tab && p->w > 0 && !strcmp(p->buffer_id, block_id))
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
-static bool app_title_dirty = true;
-static void app_title_mark_dirty(void)
-{
-    app_title_dirty = true;
-    app.bar_dirty = true;
-}
+// floats' frames.
 
 // a table's cell: s padded with spaces to width columns, or cut (on a character) with "…"
 static void draw_text_cell(Buffer *b, const char *s, s32 width)
@@ -554,11 +471,11 @@ static bool draw_on_ring(const Pane *f, s32 z, s32 x, s32 y)
 }
 
 // the state a pane's outline shows: one that asks something of you, out of the focus (ACT_IDLE: none)
-static s32 draw_outline_state(const Pane *p)
+static s32 draw_outline_state(const Pane *pane)
 {
-    const Activity *a = app.opt.activity_marks ? activity_get(p->buffer_id) : NULL;
+    const Activity *a = app.opt.activity_marks ? activity_get(pane->buffer_id) : NULL;
     s32 state = a ? activity_shown_state(a) : ACT_IDLE;
-    return activity_needs_you(state) && strcmp(p->buffer_id, app.focused_buffer) != 0 ? state : ACT_IDLE;
+    return activity_needs_you(state) && strcmp(pane->buffer_id, app.focused_buffer) != 0 ? state : ACT_IDLE;
 }
 
 static void draw_dividers(s32 z)
@@ -570,11 +487,11 @@ static void draw_dividers(s32 z)
     s32 outlined_state[16], outlined_count = 0;
     for (s32 i = 0; i < app.pane_count && outlined_count < (s32)array_count(outlined); i++)
     {
-        const Pane *p = app.panes[i];
-        s32 state = p->z == z && !p->in_other_tab ? draw_outline_state(p) : ACT_IDLE;
+        const Pane *pane = app.panes[i];
+        s32 state = pane->z == z && !pane->in_other_tab ? draw_outline_state(pane) : ACT_IDLE;
         if (state != ACT_IDLE)
         {
-            outlined[outlined_count] = p;
+            outlined[outlined_count] = pane;
             outlined_state[outlined_count++] = state;
         }
     }
@@ -686,22 +603,6 @@ static bool draw_overlay_shown;
 
 static u32 draw_status_color;
 
-static bool draw_status_text(char *text, u64 n)
-{
-    char st[128];
-    if (mode_status(st, sizeof st, &draw_status_color))
-    {
-        snprintf(text, n, " %s ", st);
-        return true;
-    }
-    if (app.reconnecting)
-    {
-        snprintf(text, n, " reconnecting to Rex… ");
-        return true;
-    }
-    return false;
-}
-
 #define DRAW_SIZES_MS 1000.0 // (how long the sizes stay after the last change, as Ghostty's resize-overlay-duration)
 
 static void draw_sizes_show(void)
@@ -720,27 +621,34 @@ static void draw_sizes(void)
     }
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        const Pane *p = app.panes[i];
+        const Pane *pane = app.panes[i];
         char text[32];
-        s32 length = snprintf(text, sizeof text, " %d×%d ", p->w, p->h);
+        s32 length = snprintf(text, sizeof text, " %d×%d ", pane->w, pane->h);
         s32 columns = length - 1; // ("×" is two bytes, one column)
-        if (p->in_other_tab || p->w < columns || p->h < 1)
+        if (pane->in_other_tab || pane->w < columns || pane->h < 1)
         {
             continue;
         }
-        screen_text(&app.scr, p->x + (p->w - columns) / 2, p->y + p->h / 2, columns, text, app.opt.c_message,
-                    app.opt.c_bar_bg, GHOSTTY_STYLE_FLAG_BOLD);
+        screen_text(&app.scr, pane->x + (pane->w - columns) / 2, pane->y + pane->h / 2, columns, text,
+                    app.opt.c_message, app.opt.c_bar_bg, GHOSTTY_STYLE_FLAG_BOLD);
     }
 }
 
-static bool draw_overlay_wanted(char *text, u64 n, bool *error)
+static bool draw_overlay_wanted(char *text, u64 n)
 {
-    *error = false;
+    char status[128];
     text[0] = 0;
     if (app.pick.on || app.opt.bar)
     {
         return false;
     }
-    draw_status_text(text, n);
+    if (mode_status(status, sizeof status, &draw_status_color))
+    {
+        snprintf(text, n, " %s ", status);
+    }
+    else if (app.reconnecting)
+    {
+        snprintf(text, n, " reconnecting to Rex… ");
+    }
     return text[0];
 }

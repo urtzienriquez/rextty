@@ -484,7 +484,7 @@ static bool normal_motion(s32 cmd, Point p, s32 count, u32 ch, Point *out)
             Point q = p;
             for (s32 k = 0; k < count; k++)
             {
-                i = normal_match_from(q, backward, false);
+                i = normal_match_from(q, backward);
                 q = normal_state.match_start[i];
             }
             if ((!backward && normal_point_compare(normal_state.match_start[i], p) <= 0) ||

@@ -25,11 +25,11 @@ static void normal_update_selection(void);
 static char *normal_selection_text(Arena *arena, GhosttyTerminal t, const GhosttySelection *sel, u64 *len);
 
 // a pane's text from row y at the top of its view (NORMAL's cursor at x on it)
-static void normal_view_row(Pane *p, s32 top, Point cursor);
+static void normal_view_row(Pane *pane, s32 top, Point cursor);
 // around a resize of the pane's terminal: NORMAL mode's points follow its text
-static void normal_resize_begin(Pane *p);
-static void normal_resize_end(Pane *p);
+static void normal_resize_begin(Pane *pane);
+static void normal_resize_end(Pane *pane);
 // that many rows of its history were put above the ones it had
-static void normal_history_grew(Pane *p, s32 rows);
+static void normal_history_grew(Pane *pane, s32 rows);
 
 #endif

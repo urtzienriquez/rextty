@@ -41,8 +41,8 @@ static bool app_pass_key(void)
 // the focused pane runs vim or nvim (it moves between its own windows itself)
 static bool key_focused_runs_vim(void)
 {
-    Pane *p = pane_focused();
-    const char *t = p ? title_get(p->buffer_id) : NULL;
+    Pane *pane = pane_focused();
+    const char *t = pane ? title_get(pane->buffer_id) : NULL;
     if (!t || !*t)
     {
         return false;
@@ -230,9 +230,9 @@ static void app_paste_line(const char *text, u64 size)
 }
 
 // a paste into pane p, encoded as its program asked (bracketed or not)
-static void app_paste_send(Pane *p, const char *text, u64 size, bool after_typed)
+static void app_paste_send(Pane *pane, const char *text, u64 size, bool after_typed)
 {
-    bool bracketed = pane_mode_on(p->term, GHOSTTY_MODE_BRACKETED_PASTE);
+    bool bracketed = pane_mode_on(pane->term, GHOSTTY_MODE_BRACKETED_PASTE);
     u64 need = 0, wrote = 0;
     ArenaTemp scratch = scratch_begin(NULL);
     char *copy = arena_push(scratch.arena, size + 1); // (the encoder changes what it reads)
@@ -248,7 +248,7 @@ static void app_paste_send(Pane *p, const char *text, u64 size, bool after_typed
         else
         {
             key_flush_forward();
-            pane_input_send_to(p, out, wrote);
+            pane_input_send_to(pane, out, wrote);
         }
     }
     scratch_end(scratch);
@@ -256,18 +256,18 @@ static void app_paste_send(Pane *p, const char *text, u64 size, bool after_typed
 
 static void app_on_paste_confirm(void *context, s32 index, const char *answer, const char *key)
 {
-    Pane *p = pane_by_gen(*(u64 *)context);
-    if (answer && (answer[0] == 'y' || answer[0] == 'Y') && p && p->term)
+    Pane *pane = pane_by_gen(*(u64 *)context);
+    if (answer && (answer[0] == 'y' || answer[0] == 'Y') && pane && pane->term)
     {
-        app_paste_send(p, (const char *)app.paste_waiting.p, app.paste_waiting.len, false);
+        app_paste_send(pane, (const char *)app.paste_waiting.p, app.paste_waiting.len, false);
     }
     buffer_free(&app.paste_waiting);
 }
 
 static void app_paste(const char *text, u64 size)
 {
-    Pane *p = pane_focused();
-    if (!p || !p->term)
+    Pane *pane = pane_focused();
+    if (!pane || !pane->term)
     {
         return;
     }
@@ -281,9 +281,9 @@ static void app_paste(const char *text, u64 size)
         lines--; // (a line break at the end ends the last line)
     }
     bool runs_each = size && (lines > 1 || text[size - 1] == '\n' || text[size - 1] == '\r');
-    if (!app.opt.paste_protection || !runs_each || pane_takes_paste(p))
+    if (!app.opt.paste_protection || !runs_each || pane_takes_paste(pane))
     {
-        app_paste_send(p, text, size, true);
+        app_paste_send(pane, text, size, true);
         return;
     }
     // A shell runs a pasted line at its line break: it could run what the text only shows (Ghostty's
@@ -292,7 +292,7 @@ static void app_paste(const char *text, u64 size)
     buffer_append(&app.paste_waiting, text, size);
     char question[128];
     snprintf(question, sizeof question, "paste %d line%s, run as typed? (y/n) ", lines, lines == 1 ? "" : "s");
-    prompt_open(question, NULL, true, app_on_paste_confirm, &p->gen, sizeof p->gen);
+    prompt_open(question, NULL, true, app_on_paste_confirm, &pane->gen, sizeof pane->gen);
 }
 
 static bool app_modal(void)

@@ -86,18 +86,18 @@ static bool host_image_transmit(Buffer *out, u32 hid, const ImagePixels *px)
 }
 
 // the host's ID for a pane's image, sending it first if the host doesn't have it
-static u32 host_image_show(Buffer *out, Pane *p, const PaneImage *m)
+static u32 host_image_show(Buffer *out, Pane *pane, const PaneImage *m)
 {
     for (s32 i = 0; i < host_image_count; i++)
     {
-        if (host_images[i].pane == p->gen && host_images[i].id == m->id && host_images[i].gen == m->gen)
+        if (host_images[i].pane == pane->gen && host_images[i].id == m->id && host_images[i].gen == m->gen)
         {
             host_images[i].used = true;
             return host_images[i].hid;
         }
     }
     ImagePixels px;
-    if (!pane_image_pixels(p, m->id, &px))
+    if (!pane_image_pixels(pane, m->id, &px))
     {
         return 0;
     }
@@ -111,7 +111,7 @@ static u32 host_image_show(Buffer *out, Pane *p, const PaneImage *m)
         return 0;
     }
     *arena_array_push(host_image_arena, host_images, host_image_count, host_image_capacity) =
-        (HostImage){p->gen, m->id, m->gen, hid, true};
+        (HostImage){pane->gen, m->id, m->gen, hid, true};
     return hid;
 }
 
@@ -133,13 +133,13 @@ static u64 host_image_signature(s32 clip_bottom)
     h = host_image_hash(h, (u64)app.cell_w << 32 | (u32)app.cell_h), h = host_image_hash(h, (u64)clip_bottom);
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        const Pane *p = app.panes[i];
-        if (!p->image_count)
+        const Pane *pane = app.panes[i];
+        if (!pane->image_count)
         {
             continue;
         }
-        h = host_image_hash(h, p->gen), h = host_image_hash(h, (u64)(u32)p->x << 32 | (u32)p->y);
-        h = host_image_hash(h, (u64)(u32)p->w << 32 | (u32)p->h), h = host_image_hash(h, (u64)p->z);
+        h = host_image_hash(h, pane->gen), h = host_image_hash(h, (u64)(u32)pane->x << 32 | (u32)pane->y);
+        h = host_image_hash(h, (u64)(u32)pane->w << 32 | (u32)pane->h), h = host_image_hash(h, (u64)pane->z);
     }
     for (s32 i = 0; i < app.float_count; i++)
     {
@@ -195,26 +195,26 @@ static s32 host_image_subtract(Rect *r, s32 n, Rect c)
     return k;
 }
 
-static s32 host_image_uncovered(const Pane *p, Rect vis, Rect *r, s32 cw, s32 ch)
+static s32 host_image_uncovered(const Pane *pane, Rect vis, Rect *r, s32 cw, s32 ch)
 {
     r[0] = vis;
     s32 n = 1;
     for (s32 i = 0; i < app.float_count && n; i++)
     {
-        if (i + 1 <= p->z)
+        if (i + 1 <= pane->z)
         {
             continue; // (a float under it, or its own)
         }
         const FloatLayer *f = &app.floats[i];
-        Rect c = {(s64)(f->x - p->x) * cw, (s64)(f->y - p->y) * ch, (s64)(f->x + f->w - p->x) * cw,
-                  (s64)(f->y + f->h - p->y) * ch};
+        Rect c = {(s64)(f->x - pane->x) * cw, (s64)(f->y - pane->y) * ch, (s64)(f->x + f->w - pane->x) * cw,
+                  (s64)(f->y + f->h - pane->y) * ch};
         n = host_image_subtract(r, n, c);
     }
     for (s32 i = 0; i < app.overlay_count && n; i++)
     {
         const OverlayBox *b = &app.overlays[i];
-        Rect c = {(s64)(b->x - p->x) * cw, (s64)(b->y - p->y) * ch, (s64)(b->x + b->w - p->x) * cw,
-                  (s64)(b->y + b->h - p->y) * ch};
+        Rect c = {(s64)(b->x - pane->x) * cw, (s64)(b->y - pane->y) * ch, (s64)(b->x + b->w - pane->x) * cw,
+                  (s64)(b->y + b->h - pane->y) * ch};
         n = host_image_subtract(r, n, c);
     }
     return n;
@@ -268,16 +268,16 @@ static void host_image_frame(Buffer *out, bool repaint)
     u32 pid = 0;
     for (s32 i = 0; cw > 0 && ch > 0 && i < app.pane_count; i++)
     {
-        Pane *p = app.panes[i];
-        s32 vis_w = MIN(p->w, app.scr.cols - p->x), vis_h = MIN(p->h, bottom - p->y);
-        if (!p->image_count || vis_w <= 0 || vis_h <= 0 || p->x < 0 || p->y < 0)
+        Pane *pane = app.panes[i];
+        s32 vis_w = MIN(pane->w, app.scr.cols - pane->x), vis_h = MIN(pane->h, bottom - pane->y);
+        if (!pane->image_count || vis_w <= 0 || vis_h <= 0 || pane->x < 0 || pane->y < 0)
         {
             continue;
         }
         s64 X1 = (s64)vis_w * cw, Y1 = (s64)vis_h * ch;
-        for (s32 k = 0; k < p->image_count; k++)
+        for (s32 k = 0; k < pane->image_count; k++)
         {
-            const PaneImage *m = &p->imgs[k];
+            const PaneImage *m = &pane->imgs[k];
             s64 dx0 = (s64)m->col * cw + m->ox, dy0 = (s64)m->row * ch + m->oy;
             s64 dx1 = dx0 + m->w, dy1 = dy0 + m->h;
             Rect vis = {MAX(dx0, 0), MAX(dy0, 0), MIN(dx1, X1), MIN(dy1, Y1)};
@@ -286,7 +286,7 @@ static void host_image_frame(Buffer *out, bool repaint)
                 continue;
             }
             Rect pieces[MAX_PIECES];
-            s32 npieces = host_image_uncovered(p, vis, pieces, cw, ch);
+            s32 npieces = host_image_uncovered(pane, vis, pieces, cw, ch);
             for (s32 q = 0; q < npieces; q++)
             {
                 s64 cx0 = pieces[q].x0, cy0 = pieces[q].y0, cx1 = pieces[q].x1, cy1 = pieces[q].y1;
@@ -294,14 +294,15 @@ static void host_image_frame(Buffer *out, bool repaint)
                 f64 fx = (f64)m->sw / m->w, fy = (f64)m->sh / m->h;
                 u32 sx = m->sx + (u32)((cx0 - dx0) * fx), sy = m->sy + (u32)((cy0 - dy0) * fy);
                 u32 sw = (u32)MAX((cx1 - cx0) * fx + 0.5, 1), sh = (u32)MAX((cy1 - cy0) * fy + 0.5, 1);
-                u32 hid = host_image_show(out, p, m);
+                u32 hid = host_image_show(out, pane, m);
                 if (!hid)
                 {
                     continue;
                 }
                 s32 col = (s32)(cx0 / cw), row = (s32)(cy0 / ch), offx = (s32)(cx0 % cw), offy = (s32)(cy0 % ch);
                 buffer_printf(out, "\x1b[%d;%dH\x1b_Ga=p,i=%u,p=%u,x=%u,y=%u,w=%u,h=%u,X=%d,Y=%d,z=%d,C=1,q=2",
-                              p->y + row + 1, p->x + col + 1, hid, ++pid, sx, sy, sw, sh, offx, offy, host_image_z(m));
+                              pane->y + row + 1, pane->x + col + 1, hid, ++pid, sx, sy, sw, sh, offx, offy,
+                              host_image_z(m));
                 s64 dw = cx1 - cx0, dh = cy1 - cy0;
                 if (dw != sw || dh != sh) // (scaled: the host fits it to whole cells)
                 {
@@ -332,8 +333,8 @@ static void host_image_frame(Buffer *out, bool repaint)
     for (s32 i = 0; i < host_image_count; i++)
     {
         HostImage *h = &host_images[i];
-        Pane *p = h->used ? NULL : pane_by_gen(h->pane);
-        bool stale = !h->used && (!p || !pane_image_exists(p, h->id) || pane_image_gen(p, h->id) != h->gen);
+        Pane *pane = h->used ? NULL : pane_by_gen(h->pane);
+        bool stale = !h->used && (!pane || !pane_image_exists(pane, h->id) || pane_image_gen(pane, h->id) != h->gen);
         if (stale)
         {
             buffer_printf(out, "\x1b_Ga=d,d=I,i=%u,q=2\x1b\\", h->hid);

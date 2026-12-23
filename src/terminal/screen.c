@@ -246,24 +246,24 @@ static void screen_contrast_cell(ScreenCell *c, const GhosttyRenderStateColors *
     }
 }
 
-static void screen_mark(Screen *s, const Pane *p, s32 x, s32 y, u32 color)
+static void screen_mark(Screen *s, const Pane *pane, s32 x, s32 y, u32 color)
 {
     if (x < 0 || y < 0 || x >= s->cols || y >= s->rows)
     {
         return;
     }
-    screen_unmark(s, p);
+    screen_unmark(s, pane);
     ScreenCell *cell = &s->cur[(u64)y * (u64)s->cols + (u64)x];
-    *arena_array_push(s->arena, s->marks, s->mark_count, s->mark_capacity) = (ScreenMark){p->gen, x, y, *cell};
+    *arena_array_push(s->arena, s->marks, s->mark_count, s->mark_capacity) = (ScreenMark){pane->gen, x, y, *cell};
     cell->attrs = (u16)((cell->attrs & ~GHOSTTY_STYLE_UNDERLINE_MASK) | (1u << GHOSTTY_STYLE_UNDERLINE_SHIFT));
     cell->ul = color;
 }
 
-static bool screen_unmark(Screen *s, const Pane *p)
+static bool screen_unmark(Screen *s, const Pane *pane)
 {
     for (s32 i = 0; i < s->mark_count; i++)
     {
-        if (s->marks[i].pane_gen == p->gen)
+        if (s->marks[i].pane_gen == pane->gen)
         {
             ScreenMark mark = s->marks[i];
             s->cur[(u64)mark.y * (u64)s->cols + (u64)mark.x] = mark.under;
@@ -274,11 +274,11 @@ static bool screen_unmark(Screen *s, const Pane *p)
     return false;
 }
 
-static bool screen_marked(const Screen *s, const Pane *p, s32 *x, s32 *y)
+static bool screen_marked(const Screen *s, const Pane *pane, s32 *x, s32 *y)
 {
     for (s32 i = 0; i < s->mark_count; i++)
     {
-        if (s->marks[i].pane_gen == p->gen)
+        if (s->marks[i].pane_gen == pane->gen)
         {
             *x = s->marks[i].x, *y = s->marks[i].y;
             return true;
@@ -288,13 +288,13 @@ static bool screen_marked(const Screen *s, const Pane *p, s32 *x, s32 *y)
 }
 
 // the row the iterator is on, into at most w cells of line; how many there were
-static s32 screen_read_row(Pane *p, ScreenCell *line, s32 w, const GhosttyRenderStateColors *colors, f64 dim,
+static s32 screen_read_row(Pane *pane, ScreenCell *line, s32 w, const GhosttyRenderStateColors *colors, f64 dim,
                            f64 contrast)
 {
     s32 x = 0;
-    while (x < w && ghostty_render_state_row_cells_next(p->cells))
+    while (x < w && ghostty_render_state_row_cells_next(pane->cells))
     {
-        screen_read_cell(p->cells, &line[x]);
+        screen_read_cell(pane->cells, &line[x]);
         if (contrast > 1)
         {
             screen_contrast_cell(&line[x], colors, contrast);
@@ -314,8 +314,7 @@ static void screen_cut_wide(ScreenCell *line, s32 w, const ScreenCell *blank)
     if (line[w - 1].width == 2)
     {
         u32 bg = line[w - 1].bg;
-        line[w - 1] = *blank;
-        line[w - 1].bg = bg;
+        line[w - 1] = *blank, line[w - 1].bg = bg;
     }
     if (line[0].width == 0)
     {
@@ -324,22 +323,22 @@ static void screen_cut_wide(ScreenCell *line, s32 w, const ScreenCell *blank)
 }
 
 // a window smaller than its terminal: the cells viewport.c gives each of its rows
-static void screen_draw_viewport(Screen *s, Pane *p, s32 w, s32 h, const ScreenCell *blank,
+static void screen_draw_viewport(Screen *s, Pane *pane, s32 w, s32 h, const ScreenCell *blank,
                                  const GhosttyRenderStateColors *colors, f64 dim, f64 contrast)
 {
     ArenaTemp scratch = scratch_begin(NULL);
-    s32 columns = p->view_columns, first, last;
-    viewport_visible(p, &first, &last);
+    s32 columns = pane->view_columns, first, last;
+    viewport_visible(pane, &first, &last);
     last++; // (a line's end can be on the terminal's next row)
     ScreenCell *cells = arena_push_array(scratch.arena, ScreenCell, (u64)(last - first + 1) * (u64)columns);
-    for (s32 y = 0; y <= last && ghostty_render_state_row_iterator_next(p->rows); y++)
+    for (s32 y = 0; y <= last && ghostty_render_state_row_iterator_next(pane->rows); y++)
     {
         ScreenCell *line = y >= first ? &cells[(y - first) * columns] : NULL;
         s32 x = 0;
-        if (line &&
-            ghostty_render_state_row_get(p->rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &p->cells) == GHOSTTY_SUCCESS)
+        if (line && ghostty_render_state_row_get(pane->rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &pane->cells) ==
+                        GHOSTTY_SUCCESS)
         {
-            x = screen_read_row(p, line, columns, colors, dim, contrast);
+            x = screen_read_row(pane, line, columns, colors, dim, contrast);
         }
         for (; line && x < columns; x++)
         {
@@ -348,45 +347,45 @@ static void screen_draw_viewport(Screen *s, Pane *p, s32 w, s32 h, const ScreenC
     }
     for (s32 y = 0; y < h; y++)
     {
-        ScreenCell *line = screen_at(s, p->x, p->y + y);
-        s32 i = y + p->rows_above, count = i < p->view_row_count ? MIN(p->view_rows[i].count, w) : 0;
+        ScreenCell *line = screen_at(s, pane->x, pane->y + y);
+        s32 i = y + pane->rows_above, count = i < pane->view_row_count ? MIN(pane->view_rows[i].count, w) : 0;
         for (s32 x = 0; x < w; x++)
         {
-            line[x] = x < count ? cells[p->view_rows[i].start - first * columns + x] : *blank;
+            line[x] = x < count ? cells[pane->view_rows[i].start - first * columns + x] : *blank;
         }
         screen_cut_wide(line, w, blank);
     }
     scratch_end(scratch);
 }
 
-static bool screen_draw_pane(Screen *s, Pane *p, bool full, f64 dim, f64 contrast)
+static bool screen_draw_pane(Screen *s, Pane *pane, bool full, f64 dim, f64 contrast)
 {
-    if (!p->term || p->w <= 0 || p->h <= 0)
+    if (!pane->term || pane->w <= 0 || pane->h <= 0)
     {
         if (full)
         {
-            screen_fill(s, p->x, p->y, p->w, p->h, COLOR_DEFAULT, COLOR_DEFAULT);
+            screen_fill(s, pane->x, pane->y, pane->w, pane->h, COLOR_DEFAULT, COLOR_DEFAULT);
         }
         return full;
     }
-    if (ghostty_render_state_update(p->rs, p->term) != GHOSTTY_SUCCESS)
+    if (ghostty_render_state_update(pane->rs, pane->term) != GHOSTTY_SUCCESS)
     {
         return false;
     }
-    if ((dim > 0) != p->dimmed)
+    if ((dim > 0) != pane->dimmed)
     {
         full = true; // (focus came or went: every cell again)
     }
-    p->dimmed = dim > 0;
+    pane->dimmed = dim > 0;
     GhosttyRenderStateColors colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
     if ((dim > 0 || contrast > 1) &&
-        ghostty_render_state_get(p->rs, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors) != GHOSTTY_SUCCESS)
+        ghostty_render_state_get(pane->rs, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors) != GHOSTTY_SUCCESS)
     {
         dim = 0, contrast = 1;
     }
-    pane_images_update(p);
+    pane_images_update(pane);
     GhosttyRenderStateDirty dirty = GHOSTTY_RENDER_STATE_DIRTY_FALSE;
-    ghostty_render_state_get(p->rs, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty);
+    ghostty_render_state_get(pane->rs, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty);
     if (dirty == GHOSTTY_RENDER_STATE_DIRTY_FALSE && !full)
     {
         return false;
@@ -396,13 +395,13 @@ static bool screen_draw_pane(Screen *s, Pane *p, bool full, f64 dim, f64 contras
         full = true;
     }
     u16 tcols = 0, trows = 0;
-    ghostty_render_state_get(p->rs, GHOSTTY_RENDER_STATE_DATA_COLS, &tcols);
-    ghostty_render_state_get(p->rs, GHOSTTY_RENDER_STATE_DATA_ROWS, &trows);
+    ghostty_render_state_get(pane->rs, GHOSTTY_RENDER_STATE_DATA_COLS, &tcols);
+    ghostty_render_state_get(pane->rs, GHOSTTY_RENDER_STATE_DATA_ROWS, &trows);
     // clip to the screen
-    s32 w = MIN(p->w, s->cols - p->x), h = MIN(p->h, s->rows - p->y);
-    if (w <= 0 || h <= 0 || p->x < 0 || p->y < 0)
+    s32 w = MIN(pane->w, s->cols - pane->x), h = MIN(pane->h, s->rows - pane->y);
+    if (w <= 0 || h <= 0 || pane->x < 0 || pane->y < 0)
     {
-        ghostty_render_state_clean(p->rs);
+        ghostty_render_state_clean(pane->rs);
         return false;
     }
     // what's past the text: the pane's background, dimmed with the rest when it hasn't the focus
@@ -413,13 +412,13 @@ static bool screen_draw_pane(Screen *s, Pane *p, bool full, f64 dim, f64 contras
     }
     if (full)
     {
-        screen_fill(s, p->x, p->y, w, h, COLOR_DEFAULT, blank.bg);
+        screen_fill(s, pane->x, pane->y, w, h, COLOR_DEFAULT, blank.bg);
     }
-    ghostty_render_state_get(p->rs, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &p->rows);
-    if (p->view_row_count)
+    ghostty_render_state_get(pane->rs, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &pane->rows);
+    if (pane->view_row_count)
     {
-        screen_draw_viewport(s, p, w, h, &blank, &colors, dim, contrast);
-        ghostty_render_state_clean(p->rs);
+        screen_draw_viewport(s, pane, w, h, &blank, &colors, dim, contrast);
+        ghostty_render_state_clean(pane->rs);
         return true;
     }
     u16 y = 0;
@@ -428,13 +427,13 @@ static bool screen_draw_pane(Screen *s, Pane *p, bool full, f64 dim, f64 contras
     {
         if (full)
         {
-            if (!ghostty_render_state_row_iterator_next(p->rows))
+            if (!ghostty_render_state_row_iterator_next(pane->rows))
             {
                 break;
             }
             y = (u16)++row;
         }
-        else if (!ghostty_render_state_row_iterator_next_dirty(p->rows, &y))
+        else if (!ghostty_render_state_row_iterator_next_dirty(pane->rows, &y))
         {
             break;
         }
@@ -446,18 +445,19 @@ static bool screen_draw_pane(Screen *s, Pane *p, bool full, f64 dim, f64 contras
             }
             continue;
         }
-        if (ghostty_render_state_row_get(p->rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &p->cells) != GHOSTTY_SUCCESS)
+        if (ghostty_render_state_row_get(pane->rows, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &pane->cells) !=
+            GHOSTTY_SUCCESS)
         {
             continue;
         }
-        ScreenCell *line = screen_at(s, p->x, p->y + y);
-        for (s32 x = screen_read_row(p, line, w, &colors, dim, contrast); x < w; x++)
+        ScreenCell *line = screen_at(s, pane->x, pane->y + y);
+        for (s32 x = screen_read_row(pane, line, w, &colors, dim, contrast); x < w; x++)
         {
             line[x] = blank;
         }
         screen_cut_wide(line, w, &blank);
     }
-    ghostty_render_state_clean(p->rs);
+    ghostty_render_state_clean(pane->rs);
     return true;
 }
 
@@ -517,18 +517,7 @@ static void screen_unwide(Screen *s, s32 x, s32 y)
 
 static void screen_put(Screen *s, s32 x, s32 y, const char *glyph, u32 fg, u32 bg)
 {
-    if (x < 0 || y < 0 || x >= s->cols || y >= s->rows)
-    {
-        return;
-    }
-    screen_unwide(s, x, y);
-    ScreenCell c = screen_blank_cell;
-    c.fg = fg;
-    c.bg = bg;
-    u64 n = MIN(strlen(glyph), sizeof c.text);
-    memcpy(c.text, glyph, n);
-    c.len = (u8)n;
-    *screen_at(s, x, y) = c;
+    screen_text(s, x, y, 1, glyph, fg, bg, 0);
 }
 
 // The columns the UTF-8 character at c takes (its utf8_len bytes, none of them NUL), by the table the terminal
@@ -799,11 +788,7 @@ static inline void screen_flush(Screen *s, Buffer *out, Pane *cursor_pane)
     }
     s32 cx = -1, cy = -1;                 // where the host cursor is (unknown)
     ScreenCell style = screen_blank_cell; // the host's current style
-    bool style_known = false;
-    if (s->repaint)
-    {
-        style_known = true; // (just reset)
-    }
+    bool style_known = s->repaint;        // (just reset)
     for (s32 y = 0; y < s->rows; y++)
     {
         ScreenCell *cur = &s->cur[(u64)y * (u64)s->cols], *prev = &s->prev[(u64)y * (u64)s->cols];

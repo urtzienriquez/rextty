@@ -368,6 +368,24 @@ static bool keymap_is_performable(const char *action)
     return !strcmp(action, "client.key.forward") || action_find(action) || keymap_server_has(action);
 }
 
+static bool keymap_same_mode(const char *a, const char *b)
+{
+    return a == b || (a && b && !strcmp(a, b));
+}
+
+// are these a binding's keys?
+static bool keymap_keys_match(const KeymapKeys *keys, const Binding *b)
+{
+    bool same = keys->count == b->key_count;
+    for (s32 i = 0; i < b->key_count && same; i++)
+    {
+        Key key;
+        same = key_spelling_parse(keys->spelling[i], &key) &&
+               key_eq(key_spelling_normalize(key), key_spelling_normalize(b->keys[i]));
+    }
+    return same;
+}
+
 static void keymap_add_binding(const KeymapKeys *keys, const char *action, const char *args, const char *mode,
                                const char *source)
 {
@@ -461,8 +479,7 @@ static void keymap_load_bindings(const Json *bindings)
         ArenaTemp scratch = scratch_begin(keymap_state.resolved_arena);
         char *args = keymap_json_text(scratch.arena, json_get(e, "args"));
         KeymapKeys keys = {0};
-        const Json *spelled = json_get(e, "keys");
-        for (const Json *k = spelled ? spelled->child : NULL; k; k = k->next, keys.count++)
+        for (const Json *k = json_first(e, "keys"); k; k = k->next, keys.count++)
         {
             if (keys.count < KEYMAP_MAX_KEYS)
             {
@@ -492,6 +509,18 @@ static void keymap_load_modes(const Json *modes)
             }
         }
     }
+}
+
+static const Mode *keymap_mode_named(const char *name)
+{
+    for (s32 i = 0; i < keymap_state.mode_count; i++)
+    {
+        if (!strcmp(keymap_state.modes[i].name, name))
+        {
+            return &keymap_state.modes[i];
+        }
+    }
+    return NULL;
 }
 
 // without the server (offline, or it refused): rextty's own layers
@@ -533,14 +562,7 @@ static void keymap_build_local(void)
             {
                 continue;
             }
-            bool same = keys.count == binding->key_count && (u->mode == NULL) == (binding->mode == NULL) &&
-                        (!u->mode || !strcmp(u->mode, binding->mode));
-            for (s32 k = 0; k < keys.count && same; k++)
-            {
-                Key key;
-                same = key_spelling_parse(keys.spelling[k], &key) && key_eq(key, binding->keys[k]);
-            }
-            if (same)
+            if (keymap_same_mode(u->mode, binding->mode) && keymap_keys_match(&keys, binding))
             {
                 binding->ok = false;
             }
@@ -580,10 +602,9 @@ static void keymap_on_reply(void *context, const Json *payload, const Json *erro
         keymap_load_modes(json_get(payload, "modes"));
         snprintf(keymap_state.hash, sizeof keymap_state.hash, "%s",
                  json_get_str(json_get(payload, "config"), "hash", ""));
-        const Json *diags = json_get(payload, "diagnostics");
         s32 nd = 0;
         const char *first = NULL;
-        for (const Json *d = diags ? diags->child : NULL; d; d = d->next, nd++)
+        for (const Json *d = json_first(payload, "diagnostics"); d; d = d->next, nd++)
         {
             LOG("keymap %s: %s (%s)", json_get_str(d, "severity", "?"), json_get_str(d, "message", ""),
                 json_get_str(d, "source", ""));
@@ -600,12 +621,7 @@ static void keymap_on_reply(void *context, const Json *payload, const Json *erro
     // modes that went away end
     for (s32 i = 0; i < keymap_state.active_count; i++)
     {
-        bool found = false;
-        for (s32 j = 0; j < keymap_state.mode_count; j++)
-        {
-            found |= !strcmp(keymap_state.modes[j].name, keymap_state.active[i].name);
-        }
-        if (!found)
+        if (!keymap_mode_named(keymap_state.active[i].name))
         {
             keymap_mode_exit_all();
             break;
@@ -677,15 +693,6 @@ static void keymap_on_changed(const char *hash)
 
 // ---------------------------------------------------------------------------
 // rextty's init.lua
-
-// (its text stays in the user arena until the config is read again)
-static void keymap_user_forget(UserEntry *u)
-{
-    if (u->lua_ref)
-    {
-        config_unref(u->lua_ref);
-    }
-}
 
 // lhs -> Rex keys joined with '>': a Rex sequence ("ctrl+b>c"), one key in any
 // notation ("<C-a>", "space", "K"), or keys in Neovim notation ("gx", "<C-w>v",
@@ -768,26 +775,11 @@ static const char *keymap_mode_of(const char *mode)
     return mode;
 }
 
-static s32 keymap_user_keys(const char *mode, const char *lhs, const char **mode_out, char *keys, u64 n)
-{
-    *mode_out = NULL;
-    char spelled[160];
-    if (keymap_spell_keys(lhs, spelled, sizeof spelled))
-    {
-        return -1;
-    }
-    const char *m = keymap_mode_of(mode);
-    snprintf(keys, n, "%s", spelled);
-    *mode_out = m;
-    return 0;
-}
-
 static s32 keymap_user_find(const char *mode, const char *keys)
 {
     for (s32 i = 0; i < keymap_state.user_binding_count; i++)
     {
-        if (!strcmp(keymap_state.user[i].keys, keys) && !((mode == NULL) != (keymap_state.user[i].mode == NULL)) &&
-            (!mode || !strcmp(mode, keymap_state.user[i].mode)))
+        if (!strcmp(keymap_state.user[i].keys, keys) && keymap_same_mode(mode, keymap_state.user[i].mode))
         {
             return i;
         }
@@ -795,19 +787,32 @@ static s32 keymap_user_find(const char *mode, const char *keys)
     return -1;
 }
 
+// init.lua's entry for a binding's keys, NULL: none
+static const UserEntry *keymap_user_of(const Binding *b)
+{
+    char keys[200] = "";
+    u64 used = 0;
+    for (s32 i = 0; i < b->key_count; i++)
+    {
+        text_append(keys, sizeof keys, &used, i ? ">" : "", b->spell[i]);
+    }
+    s32 i = keymap_user_find(b->mode, keys);
+    return i < 0 ? NULL : &keymap_state.user[i];
+}
+
 static s32 keymap_user_set(const char *mode, const char *lhs, const char *action, const char *args, s32 lua_ref,
                            const char *desc)
 {
-    char keys[200];
-    const char *m;
-    if (keymap_user_keys(mode, lhs, &m, keys, sizeof keys))
+    char keys[160];
+    if (keymap_spell_keys(lhs, keys, sizeof keys))
     {
         return -1;
     }
+    const char *m = keymap_mode_of(mode);
     s32 i = keymap_user_find(m, keys);
     if (i >= 0)
-    { // replaces it, in its place
-        keymap_user_forget(&keymap_state.user[i]);
+    { // replaces it (its text stays in the user arena until the config is read again)
+        config_unref(keymap_state.user[i].lua_ref);
         memmove(&keymap_state.user[i], &keymap_state.user[i + 1],
                 sizeof *keymap_state.user * (u64)(keymap_state.user_binding_count - i - 1));
         keymap_state.user_binding_count--;
@@ -832,7 +837,7 @@ static void keymap_user_clear(void)
 {
     for (s32 i = 0; i < keymap_state.user_binding_count; i++)
     {
-        keymap_user_forget(&keymap_state.user[i]);
+        config_unref(keymap_state.user[i].lua_ref);
     }
     arena_release(keymap_state.user_arena);
     keymap_state.user_arena = NULL;
@@ -892,18 +897,6 @@ static void keymap_mode_exit_all(void)
     }
 }
 
-static const Mode *keymap_mode_named(const char *name)
-{
-    for (s32 i = 0; i < keymap_state.mode_count; i++)
-    {
-        if (!strcmp(keymap_state.modes[i].name, name))
-        {
-            return &keymap_state.modes[i];
-        }
-    }
-    return NULL;
-}
-
 // ---------------------------------------------------------------------------
 // keys
 
@@ -912,11 +905,6 @@ static void keymap_clear_pending(void)
     keymap_state.pending_count = 0;
     keymap_state.pending_mode = NULL;
     app.bar_dirty = true;
-}
-
-static bool keymap_same_mode(const char *a, const char *b)
-{
-    return a == b || (a && b && !strcmp(a, b));
 }
 
 static void keymap_perform(const Binding *b, Key last)
@@ -973,12 +961,8 @@ static bool keymap_is_shadowed(s32 i)
     for (s32 j = 0; j < i; j++)
     {
         const Binding *before = &keymap_state.bindings[j];
-        bool same = before->ok && before->key_count == b->key_count && keymap_same_mode(before->mode, b->mode);
-        for (s32 k = 0; k < b->key_count && same; k++)
-        {
-            same = key_eq(before->keys[k], b->keys[k]);
-        }
-        if (same)
+        if (before->ok && before->key_count == b->key_count && keymap_same_mode(before->mode, b->mode) &&
+            keys_equal(before->keys, b->keys, b->key_count))
         {
             return true;
         }
@@ -992,44 +976,45 @@ static const Binding *keymap_find(const char *mode, const Key *keys, s32 n, bool
     for (s32 i = 0; i < keymap_state.binding_count; i++)
     {
         const Binding *b = &keymap_state.bindings[i];
-        if (!b->ok || b->key_count < n || !keymap_same_mode(b->mode, mode))
+        if (b->ok && b->key_count >= n && keymap_same_mode(b->mode, mode) && keys_equal(b->keys, keys, n))
         {
-            continue;
+            *longer = b->key_count > n;
+            return b;
         }
-        bool match = true;
-        for (s32 j = 0; j < n && match; j++)
-        {
-            match = key_eq(b->keys[j], keys[j]);
-        }
-        if (!match)
-        {
-            continue;
-        }
-        *longer = b->key_count > n;
-        return b;
     }
     return NULL;
 }
 
-static bool keymap_start(const char *mode, Key k, Key raw)
-{ // a first key in a mode (or outside, mode NULL)
+// a key after the ones that wait (none: the first of a sequence), in a mode (NULL: every mode's); false: nothing is
+// bound to it
+static bool keymap_advance(const char *mode, Key k, Key raw)
+{
+    s32 count = keymap_state.pending_count;
+    if (count == KEYMAP_MAX_KEYS)
+    {
+        return false;
+    }
+    keymap_state.pending[count] = k; // (it counts only once pending_count says so)
+    keymap_state.pending_raw[count] = raw;
     bool longer;
-    const Binding *b = keymap_find(mode, &k, 1, &longer);
+    const Binding *b = keymap_find(mode, keymap_state.pending, count + 1, &longer);
     if (!b)
     {
         return false;
     }
     if (longer)
     { // wait for the rest of the sequence
-        keymap_state.pending[0] = k;
-        keymap_state.pending_raw[0] = raw;
-        copy_text(keymap_state.pending_spell[0], sizeof keymap_state.pending_spell[0], b->spell[0]);
-        keymap_state.pending_count = 1;
+        copy_text(keymap_state.pending_spell[count], sizeof keymap_state.pending_spell[0], b->spell[count]);
+        keymap_state.pending_count = count + 1;
         keymap_state.pending_mode = b->mode;
         app.bar_dirty = true;
         return true;
     }
-    if (keymap_state.active_count && mode && keymap_state.active[keymap_state.active_count - 1].once)
+    if (count)
+    {
+        keymap_clear_pending();
+    }
+    if (mode && keymap_state.active_count && keymap_state.active[keymap_state.active_count - 1].once)
     {
         keymap_mode_exit();
     }
@@ -1044,49 +1029,25 @@ static bool keymap_key(Key k)
     keymap_state.replay_count = 0;
     if (keymap_state.pending_count)
     {
-        Key keys[KEYMAP_MAX_KEYS];
-        memcpy(keys, keymap_state.pending, sizeof *keys * (u64)keymap_state.pending_count);
-        keys[keymap_state.pending_count] = k;
-        bool longer;
-        const Binding *b = keymap_state.pending_count + 1 <= KEYMAP_MAX_KEYS
-                               ? keymap_find(keymap_state.pending_mode, keys, keymap_state.pending_count + 1, &longer)
-                               : NULL;
-        if (!b)
+        if (keymap_advance(keymap_state.pending_mode, k, raw))
         {
-            bool esc = k.cp == KEY_ESC && !k.mods;
-            if (!esc)
-            { // (NORMAL mode gives these keys to its text side: g, then g, is gg)
-                memcpy(keymap_state.replay, keymap_state.pending_raw,
-                       sizeof *keymap_state.replay * (u64)keymap_state.pending_count);
-                keymap_state.replay[keymap_state.pending_count] = raw;
-                keymap_state.replay_count = keymap_state.pending_count + 1;
-            }
-            keymap_clear_pending();
-            return esc; // (escape cancels; another key goes to the pane, the prefix never does)
-        }
-        if (longer)
-        {
-            keymap_state.pending[keymap_state.pending_count] = k;
-            keymap_state.pending_raw[keymap_state.pending_count] = raw;
-            copy_text(keymap_state.pending_spell[keymap_state.pending_count], sizeof keymap_state.pending_spell[0],
-                      b->spell[keymap_state.pending_count]);
-            keymap_state.pending_count++;
-            app.bar_dirty = true;
             return true;
         }
-        const char *mode = keymap_state.pending_mode;
-        keymap_clear_pending();
-        if (mode && keymap_state.active_count && keymap_state.active[keymap_state.active_count - 1].once)
-        {
-            keymap_mode_exit();
+        bool esc = k.cp == KEY_ESC && !k.mods;
+        if (!esc)
+        { // (NORMAL mode gives these keys to its text side: g, then g, is gg)
+            memcpy(keymap_state.replay, keymap_state.pending_raw,
+                   sizeof *keymap_state.replay * (u64)keymap_state.pending_count);
+            keymap_state.replay[keymap_state.pending_count] = raw;
+            keymap_state.replay_count = keymap_state.pending_count + 1;
         }
-        keymap_perform(b, k);
-        return true;
+        keymap_clear_pending();
+        return esc; // (escape cancels; another key goes to the pane, the prefix never does)
     }
     if (keymap_state.active_count)
     {
         const char *name = keymap_state.active[keymap_state.active_count - 1].name;
-        if (keymap_start(name, k, raw))
+        if (keymap_advance(name, k, raw))
         {
             return true;
         }
@@ -1111,8 +1072,8 @@ static bool keymap_key(Key k)
             }
         }
     }
-    return keymap_start(mode_name(), k, raw) ||
-           keymap_start(NULL, k, raw); // rextty's mode (NORMAL, TERMINAL), then every mode
+    return keymap_advance(mode_name(), k, raw) ||
+           keymap_advance(NULL, k, raw); // rextty's mode (NORMAL, TERMINAL), then every mode
 }
 
 static bool keymap_key_counted(Key k, s32 count)
@@ -1162,40 +1123,17 @@ static bool keymap_runs_default(const Binding *b, u64 i)
 // own, or what it runs (action_title)
 static const char *keymap_binding_desc(const Binding *b, char *buf, u64 n)
 {
-    char joined[200];
-    u64 used = 0;
-    joined[0] = 0;
-    for (s32 j = 0; j < b->key_count; j++)
+    const UserEntry *user = keymap_user_of(b);
+    if (user && user->action && user->desc)
     {
-        text_append(joined, sizeof joined, &used, j ? ">" : "", b->spell[j]);
+        return user->desc;
     }
-    for (s32 u = keymap_state.user_binding_count - 1; u >= 0; u--)
-    {
-        if (keymap_state.user[u].action && keymap_state.user[u].desc && !strcmp(keymap_state.user[u].keys, joined) &&
-            keymap_same_mode(keymap_state.user[u].mode, b->mode))
-        {
-            return keymap_state.user[u].desc;
-        }
-    }
-    char leader[48];
-    keymap_leader_name(leader, sizeof leader);
     for (u64 i = 0; i < array_count(keymap_defaults); i++)
     {
-        if (!keymap_same_mode(keymap_defaults[i].mode, b->mode))
-        {
-            continue;
-        }
-        char tmp[64];
-        snprintf(tmp, sizeof tmp, "%s", keymap_defaults[i].keys);
-        s32 k = 0;
-        bool same = true;
-        for (char *save = NULL, *t = strtok_r(tmp, " ", &save); t && same; t = strtok_r(NULL, " ", &save), k++)
-        {
-            Key key;
-            same = k < b->key_count && key_spelling_parse(!strcmp(t, "L") ? leader : t, &key) &&
-                   key_eq(key_spelling_normalize(key), b->keys[k]);
-        }
-        if (same && k == b->key_count && keymap_runs_default(b, i))
+        KeymapKeys keys;
+        keymap_keys_from(&keys, keymap_defaults[i].keys, true);
+        if (keymap_same_mode(keymap_defaults[i].mode, b->mode) && keymap_keys_match(&keys, b) &&
+            keymap_runs_default(b, i))
         {
             return keymap_defaults[i].desc;
         }
@@ -1206,29 +1144,16 @@ static const char *keymap_binding_desc(const Binding *b, char *buf, u64 n)
 
 static void keymap_each_continuation(ClueFn fn, void *context)
 {
-    if (!keymap_state.pending_count)
-    {
-        return;
-    }
-    for (s32 i = 0; i < keymap_state.binding_count; i++)
+    s32 count = keymap_state.pending_count;
+    for (s32 i = 0; count && i < keymap_state.binding_count; i++)
     {
         const Binding *b = &keymap_state.bindings[i];
-        if (!b->ok || b->key_count <= keymap_state.pending_count ||
-            !keymap_same_mode(b->mode, keymap_state.pending_mode) || keymap_is_shadowed(i))
+        if (b->ok && b->key_count > count && keymap_same_mode(b->mode, keymap_state.pending_mode) &&
+            keys_equal(b->keys, keymap_state.pending, count) && !keymap_is_shadowed(i))
         {
-            continue;
+            char buf[160];
+            fn(context, b->keys, b->key_count, keymap_binding_desc(b, buf, sizeof buf));
         }
-        bool match = true;
-        for (s32 j = 0; j < keymap_state.pending_count && match; j++)
-        {
-            match = key_eq(b->keys[j], keymap_state.pending[j]);
-        }
-        if (!match)
-        {
-            continue;
-        }
-        char buf[160];
-        fn(context, b->keys, b->key_count, keymap_binding_desc(b, buf, sizeof buf));
     }
 }
 
@@ -1287,22 +1212,11 @@ static bool keymap_get(s32 i, KeymapInfo *out)
     out->desc = NULL;
     out->lua_ref = 0;
     // the description (and function) from rextty's init.lua, for its own bindings
-    for (s32 u = 0; b->source && !strcmp(b->source, KEYMAP_SOURCE_USER) && u < keymap_state.user_binding_count; u++)
+    const UserEntry *user = b->source && !strcmp(b->source, KEYMAP_SOURCE_USER) ? keymap_user_of(b) : NULL;
+    if (user)
     {
-        char joined[200];
-        snprintf(joined, sizeof joined, "%s", keymap_state.user[u].keys);
-        for (char *c = joined; *c; c++)
-        {
-            if (*c == '>' && c != joined)
-            {
-                *c = ' ';
-            }
-        }
-        if (!strcmp(joined, out->keys) && keymap_same_mode(keymap_state.user[u].mode, b->mode))
-        {
-            out->desc = keymap_state.user[u].desc;
-            out->lua_ref = keymap_state.user[u].lua_ref;
-        }
+        out->desc = user->desc;
+        out->lua_ref = user->lua_ref;
     }
     return true;
 }

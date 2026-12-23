@@ -9,10 +9,10 @@ static void gui_source_sync_fds(GSource *s)
     }
     for (s32 i = 0; i < pane_count_streams() && nwant < 1 + 512; i++)
     {
-        Pane *p = pane_stream_at(i);
-        if (p->ws.fd >= 0 && p->state != PANE_CLOSED)
+        Pane *pane = pane_stream_at(i);
+        if (pane->ws.fd >= 0 && pane->state != PANE_CLOSED)
         {
-            want[nwant++] = p->ws.fd;
+            want[nwant++] = pane->ws.fd;
         }
     }
     nwant += async_fds(want + nwant, (s32)array_count(want) - nwant); // (Lua's programs' pipes)

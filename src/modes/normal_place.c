@@ -1,26 +1,26 @@
 // A window's place in its text (Pane.normal_*), as a Neovim window's: its cursor and view while another has the focus,
 // the copy a split starts from, and finding the cursor's text again when a resize makes the program draw itself anew.
 
-static void normal_place_drop(Pane *p)
+static void normal_place_drop(Pane *pane)
 {
-    ghostty_tracked_grid_ref_free(p->normal_cursor); // (NULL: nothing)
-    p->normal_cursor = NULL;
-    p->normal_kept = false;
+    ghostty_tracked_grid_ref_free(pane->normal_cursor); // (NULL: nothing)
+    pane->normal_cursor = NULL;
+    pane->normal_kept = false;
 }
 
 // NORMAL mode leaves its pane for another (normal_begin first): its cursor is kept on its text
 static void normal_place_keep(void)
 {
-    Pane *p = normal_pane;
-    normal_place_drop(p);
-    p->normal_kept = true;
-    p->normal_follow = normal_state.follow;
-    p->normal_bottom = normal_state.follow_bottom;
-    p->normal_want_x = normal_state.want_x;
-    p->normal_rows = normal_rows;
+    Pane *pane = normal_pane;
+    normal_place_drop(pane);
+    pane->normal_kept = true;
+    pane->normal_follow = normal_state.follow;
+    pane->normal_bottom = normal_state.follow_bottom;
+    pane->normal_want_x = normal_state.want_x;
+    pane->normal_rows = normal_rows;
     if (!normal_state.follow && !normal_state.follow_bottom)
     {
-        p->normal_cursor = normal_track_point(normal_state.cur); // (NULL: not there, and it goes on the program's)
+        pane->normal_cursor = normal_track_point(normal_state.cur); // (NULL: not there, and it goes on the program's)
     }
 }
 
@@ -66,16 +66,16 @@ static s32 normal_place_read(Point from, u32 *text, Point *points, s32 capacity,
 }
 
 // where the window's cursor is, when it has one of its own (not on the program's); normal_read_pane first
-static bool normal_place_cursor(const Pane *p, Point *at)
+static bool normal_place_cursor(const Pane *pane, Point *at)
 {
-    if (normal_state.on && p->gen == normal_state.gen)
+    if (normal_state.on && pane->gen == normal_state.gen)
     {
         *at = normal_state.cur;
         return !normal_state.follow && !normal_state.follow_bottom && !normal_state.vmode;
     }
     GhosttyPointCoordinate point;
-    if (!p->normal_kept || !p->normal_cursor ||
-        ghostty_tracked_grid_ref_point(p->normal_cursor, GHOSTTY_POINT_TAG_SCREEN, &point) != GHOSTTY_SUCCESS)
+    if (!pane->normal_kept || !pane->normal_cursor ||
+        ghostty_tracked_grid_ref_point(pane->normal_cursor, GHOSTTY_POINT_TAG_SCREEN, &point) != GHOSTTY_SUCCESS)
     {
         return false;
     }
@@ -106,9 +106,9 @@ static void normal_place_around(PlaceText *place, Point at, bool all)
     }
 }
 
-static void normal_place_remember(Pane *p, Point at)
+static void normal_place_remember(Pane *pane, Point at)
 {
-    PlaceText *place = &p->normal_text;
+    PlaceText *place = &pane->normal_text;
     normal_row_text.valid = false;
     place->count = 0, place->found = false;
     if (at.y < normal_rows - PLACE_MAX_ROWS)
@@ -137,31 +137,31 @@ static s32 normal_place_match(const PlaceText *place, const u32 *text, s32 count
     return after + before;
 }
 
-static void normal_place_resize_begin(Pane *p)
+static void normal_place_resize_begin(Pane *pane)
 {
     f64 now = time_now_ms();
-    normal_read_pane(p);
+    normal_read_pane(pane);
     Point at;
-    if (now >= p->normal_text.until)
+    if (now >= pane->normal_text.until)
     { // (else a border is being dragged: the text from before the first resize)
-        p->normal_text.count = 0;
-        if (normal_place_cursor(p, &at))
+        pane->normal_text.count = 0;
+        if (normal_place_cursor(pane, &at))
         {
-            normal_place_remember(p, at);
+            normal_place_remember(pane, at);
         }
     }
-    p->normal_text.until = p->normal_text.count ? now + PLACE_FIND_MS : 0;
+    pane->normal_text.until = pane->normal_text.count ? now + PLACE_FIND_MS : 0;
 }
 
 // a cursor kept in a window that got smaller stays in its view, as Neovim's
-static void normal_place_resize_end(Pane *p)
+static void normal_place_resize_end(Pane *pane)
 {
-    normal_read_pane(p);
+    normal_read_pane(pane);
     normal_row_text.valid = false;
-    const PlaceText *place = &p->normal_text;
+    const PlaceText *place = &pane->normal_text;
     Point at;
-    if ((normal_state.on && p->gen == normal_state.gen) || !place->count || place->view_row < 0 ||
-        !normal_place_cursor(p, &at))
+    if ((normal_state.on && pane->gen == normal_state.gen) || !place->count || place->view_row < 0 ||
+        !normal_place_cursor(pane, &at))
     {
         return;
     }
@@ -176,11 +176,11 @@ static void normal_place_resize_end(Pane *p)
 }
 
 // before the pane's output: a cursor that a key moved since the resize is on other text now
-static void normal_place_before_output(Pane *p)
+static void normal_place_before_output(Pane *pane)
 {
-    PlaceText *place = &p->normal_text;
+    PlaceText *place = &pane->normal_text;
     Point at;
-    if (!place->until || !p->term)
+    if (!place->until || !pane->term)
     {
         return;
     }
@@ -189,45 +189,45 @@ static void normal_place_before_output(Pane *p)
         place->until = 0, place->count = 0;
         return;
     }
-    normal_read_pane(p);
-    if (normal_place_cursor(p, &at) && (at.x != place->x || at.y != place->y))
+    normal_read_pane(pane);
+    if (normal_place_cursor(pane, &at) && (at.x != place->x || at.y != place->y))
     {
-        normal_place_remember(p, at);
+        normal_place_remember(pane, at);
     }
 }
 
 // after it: its text is looked for before the next frame
-static void normal_place_after_output(Pane *p)
+static void normal_place_after_output(Pane *pane)
 {
-    PlaceText *place = &p->normal_text;
+    PlaceText *place = &pane->normal_text;
     Point at;
-    if (!place->until || !place->count || !p->term)
+    if (!place->until || !place->count || !pane->term)
     {
         return;
     }
     place->due = true;
-    normal_read_pane(p);
-    if (normal_place_cursor(p, &at))
+    normal_read_pane(pane);
+    if (normal_place_cursor(pane, &at))
     { // (where the output left the cursor isn't a move of the user's)
         place->x = at.x, place->y = at.y;
     }
 }
 
 // the cursor is back on its text, and at the height in the window it was
-static void normal_place_find(Pane *p)
+static void normal_place_find(Pane *pane)
 {
-    PlaceText *place = &p->normal_text;
+    PlaceText *place = &pane->normal_text;
     place->due = false;
-    normal_place_before_output(p); // (a key since then moved it)
-    if (!place->until || !place->count || !p->term)
+    normal_place_before_output(pane); // (a key since then moved it)
+    if (!place->until || !place->count || !pane->term)
     {
         return;
     }
-    normal_read_pane(p);
+    normal_read_pane(pane);
     normal_row_text.valid = false;
     s32 enough = MIN(PLACE_MIN_MATCH, place->count + place->before_count);
     Point at;
-    if (normal_place_cursor(p, &at) && !place->found)
+    if (normal_place_cursor(pane, &at) && !place->found)
     {
         PlaceText there = {0};
         normal_place_around(&there, at, false);
@@ -262,7 +262,7 @@ static void normal_place_find(Pane *p)
     }
     place->found = true; // (what is drawn below it can still move the view)
     place->x = at.x, place->y = at.y;
-    if (normal_state.on && p->gen == normal_state.gen)
+    if (normal_state.on && pane->gen == normal_state.gen)
     {
         normal_state.cur = at;
         normal_state.want_x = at.x;
@@ -271,12 +271,12 @@ static void normal_place_find(Pane *p)
     }
     else
     {
-        normal_place_drop(p);
-        p->normal_kept = true;
-        p->normal_follow = p->normal_bottom = false;
-        p->normal_want_x = at.x;
-        p->normal_rows = normal_rows;
-        p->normal_cursor = normal_track_point(at);
+        normal_place_drop(pane);
+        pane->normal_kept = true;
+        pane->normal_follow = pane->normal_bottom = false;
+        pane->normal_want_x = at.x;
+        pane->normal_rows = normal_rows;
+        pane->normal_cursor = normal_track_point(at);
     }
     if (place->view_row >= 0)
     {
@@ -336,23 +336,24 @@ static void normal_place_copy(Pane *to, const Pane *from)
 // nothing kept.
 static bool normal_place_restore(void)
 {
-    Pane *p = normal_pane;
-    if (!p->normal_kept)
+    Pane *pane = normal_pane;
+    if (!pane->normal_kept)
     {
         return false;
     }
-    if (p->normal_bottom)
+    if (pane->normal_bottom)
     { // (G: still at the bottom, with what came meanwhile)
-        normal_place_drop(p);
+        normal_place_drop(pane);
         normal_state.follow = normal_state.follow_output = false;
         normal_state.follow_bottom = true;
         normal_cursor_to_bottom();
         return true;
     }
     Point at = {0};
-    bool tracked = !p->normal_follow && normal_track_take(&p->normal_cursor, &at) && normal_rows >= p->normal_rows;
-    s32 want_x = p->normal_want_x;
-    normal_place_drop(p);
+    bool tracked =
+        !pane->normal_follow && normal_track_take(&pane->normal_cursor, &at) && normal_rows >= pane->normal_rows;
+    s32 want_x = pane->normal_want_x;
+    normal_place_drop(pane);
     bool at_bottom = view_off + view_len >= (u64)normal_rows;
     bool in_view = tracked && (u64)at.y >= view_off && (u64)at.y < view_off + view_len;
     if (tracked && (in_view || !at_bottom))
@@ -371,11 +372,11 @@ static bool normal_place_restore(void)
 }
 
 // where a pane's kept cursor is in its view (false: nothing kept, it is on the program's, or not in the view)
-static bool normal_place_in_view(const Pane *p, s32 *x, s32 *y)
+static bool normal_place_in_view(const Pane *pane, s32 *x, s32 *y)
 {
     GhosttyPointCoordinate at;
-    if (!p->normal_kept || !p->normal_cursor ||
-        ghostty_tracked_grid_ref_point(p->normal_cursor, GHOSTTY_POINT_TAG_VIEWPORT, &at) != GHOSTTY_SUCCESS)
+    if (!pane->normal_kept || !pane->normal_cursor ||
+        ghostty_tracked_grid_ref_point(pane->normal_cursor, GHOSTTY_POINT_TAG_VIEWPORT, &at) != GHOSTTY_SUCCESS)
     {
         return false;
     }

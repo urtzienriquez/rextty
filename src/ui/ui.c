@@ -137,8 +137,7 @@ static void ui_on_rename_picked(void *context, s32 index, const char *text, cons
     Buffer b = {0};
     buffer_append_text(&b, "{\"session_id\":");
     json_quote_str(&b, context);
-    buffer_append_text(&b, ",\"label\":");
-    json_quote_str(&b, text);
+    json_kv(&b, "label", text);
     buffer_append_byte(&b, '}');
     rex_call(&app.rex, "session.set_label", (char *)b.p, NULL, NULL);
     buffer_free(&b);

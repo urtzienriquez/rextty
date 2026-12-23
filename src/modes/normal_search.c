@@ -141,7 +141,7 @@ static void normal_search_run(const char *needle, bool match_case)
 }
 
 // the match after (or before) p, round the ends; -1 if none
-static s32 normal_match_from(Point p, bool backward, bool include_here)
+static s32 normal_match_from(Point p, bool backward)
 {
     if (!normal_state.match_count)
     {
@@ -151,8 +151,7 @@ static s32 normal_match_from(Point p, bool backward, bool include_here)
     {
         for (s32 i = 0; i < normal_state.match_count; i++)
         {
-            s32 c = normal_point_compare(normal_state.match_start[i], p);
-            if (c > 0 || (include_here && c == 0))
+            if (normal_point_compare(normal_state.match_start[i], p) > 0)
             {
                 return i;
             }
@@ -161,8 +160,7 @@ static s32 normal_match_from(Point p, bool backward, bool include_here)
     }
     for (s32 i = normal_state.match_count - 1; i >= 0; i--)
     {
-        s32 c = normal_point_compare(normal_state.match_start[i], p);
-        if (c < 0 || (include_here && c == 0))
+        if (normal_point_compare(normal_state.match_start[i], p) < 0)
         {
             return i;
         }
@@ -194,7 +192,7 @@ static void normal_on_search_changed(void *context, const char *text)
     normal_state.cur = normal_state.saved;
     if (normal_state.match_count)
     {
-        normal_go_match(normal_match_from(normal_state.saved, normal_state.search_back, false));
+        normal_go_match(normal_match_from(normal_state.saved, normal_state.search_back));
     }
     else
     {
@@ -261,7 +259,7 @@ static void normal_search_word(bool backward)
     }
     normal_state.search_back = backward;
     normal_search_run(word, false); // (* and #: Neovim's ignore 'smartcase' too)
-    normal_go_match(normal_match_from(normal_state.cur, backward, false));
+    normal_go_match(normal_match_from(normal_state.cur, backward));
 }
 
 // Where needle first appears in a terminal's text, scrollback included, with its case: a search of its own (NORMAL

@@ -72,14 +72,11 @@ static SecondView *view_second_of(const char *buffer_id)
 static void views_set(const Json *view)
 {
     app.second_view_count = 0;
-    const Json *tabs = json_get(view, "windows");
-    for (const Json *w = tabs ? tabs->child : NULL; w; w = w->next)
+    for (const Json *w = json_first(view, "windows"); w; w = w->next)
     {
-        const Json *layers = json_get(w, "layers");
-        for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
+        for (const Json *l = json_first(w, "layers"); l; l = l->next)
         {
-            const Json *blocks = json_get(l, "blocks");
-            for (const Json *b = blocks ? blocks->child : NULL; b; b = b->next)
+            for (const Json *b = json_first(l, "blocks"); b; b = b->next)
             {
                 const char *buffer_id = view_label_buffer(json_get_str(b, "label", ""));
                 if (buffer_id)
@@ -146,18 +143,14 @@ static const char *view_window_of(const char *buffer_id)
     const Pane *found = NULL;
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        const Pane *p = app.panes[i];
-        if (!p->in_other_tab && !strcmp(p->buffer_id, buffer_id) && (!found || p->focus_order > found->focus_order))
+        const Pane *pane = app.panes[i];
+        if (!pane->in_other_tab && !strcmp(pane->buffer_id, buffer_id) &&
+            (!found || pane->focus_order > found->focus_order))
         {
-            found = p;
+            found = pane;
         }
     }
     return found ? found->block_id : buffer_id;
-}
-
-static void view_focus_in_rex(const char *block_id)
-{
-    session_call_ids("session.focus_block", "block_id", block_id, NULL, NULL);
 }
 
 // A buffer's own block and one of its second views change places. The focus goes with a block that has it, so it is
@@ -176,7 +169,8 @@ static void view_swap(const char *buffer_id, const char *second_id)
     session_call_ids("session.swap_blocks", "block_id", buffer_id, "other_block_id", second_id);
     if (!strcmp(app.focused, buffer_id) || !strcmp(app.focused, second_id))
     {
-        view_focus_in_rex(!strcmp(app.focused, buffer_id) ? second_id : buffer_id);
+        session_call_ids("session.focus_block", "block_id", !strcmp(app.focused, buffer_id) ? second_id : buffer_id,
+                         NULL, NULL);
     }
 }
 

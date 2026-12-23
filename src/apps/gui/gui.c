@@ -74,10 +74,6 @@ static struct
 } gui;
 
 // (a window leaves no terminal to give back)
-static void gui_restore_terminal(void)
-{
-}
-
 static void gui_queue_render(void)
 {
     if (gui.area)

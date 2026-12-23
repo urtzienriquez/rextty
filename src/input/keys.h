@@ -50,7 +50,7 @@ typedef enum
 
 typedef struct
 {
-    s32 button; // SGR button code: 0-2 buttons, +32 motion, 64/65 wheel; modifiers +4/8/16
+    s32 button; // SGR button code: 0-2 buttons, +32 motion, 64/65 wheel, 66/67 sideways; modifiers +4/8/16
     s32 x, y;   // 0-based cells
     bool release;
     bool no_forward; // focus and the like, but keep it from the pane (the window selects text)
@@ -59,6 +59,18 @@ typedef struct
 static inline bool key_eq(Key a, Key b)
 {
     return a.cp == b.cp && a.mods == b.mods;
+}
+
+static inline bool keys_equal(const Key *a, const Key *b, s32 count)
+{
+    for (s32 i = 0; i < count; i++)
+    {
+        if (!key_eq(a[i], b[i]))
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 // decode one input event at p; its length (always >= 1 unless IN_INCOMPLETE)

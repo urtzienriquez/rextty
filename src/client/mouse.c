@@ -6,24 +6,24 @@ static bool pane_mode_on(GhosttyTerminal t, GhosttyMode mode)
     return t && ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_MODE, &m) == GHOSTTY_SUCCESS && m.value;
 }
 
-static bool pane_wants_mouse(Pane *p)
+static bool pane_wants_mouse(Pane *pane)
 {
     bool on = false;
-    return p && p->term &&
-           ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &on) == GHOSTTY_SUCCESS && on;
+    return pane && pane->term &&
+           ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &on) == GHOSTTY_SUCCESS && on;
 }
 
 // a button at a cell of the pane's terminal, as its program reads the mouse
-static void mouse_send(Pane *p, s32 button, bool release, s32 x, s32 y)
+static void mouse_send(Pane *pane, s32 button, bool release, s32 x, s32 y)
 {
     char buf[64];
     s32 n;
-    if (pane_mode_on(p->term, GHOSTTY_MODE_MOUSE_FORMAT_SGR_PIXELS) && app.cell_w > 0)
+    if (pane_mode_on(pane->term, GHOSTTY_MODE_MOUSE_FORMAT_SGR_PIXELS) && app.cell_w > 0)
     {
         n = snprintf(buf, sizeof buf, "\x1b[<%d;%d;%d%c", button, x * app.cell_w + 1, y * app.cell_h + 1,
                      release ? 'm' : 'M');
     }
-    else if (pane_mode_on(p->term, GHOSTTY_MODE_MOUSE_FORMAT_SGR))
+    else if (pane_mode_on(pane->term, GHOSTTY_MODE_MOUSE_FORMAT_SGR))
     {
         n = snprintf(buf, sizeof buf, "\x1b[<%d;%d;%d%c", button, x + 1, y + 1, release ? 'm' : 'M');
     }
@@ -37,11 +37,11 @@ static void mouse_send(Pane *p, s32 button, bool release, s32 x, s32 y)
         n = snprintf(buf, sizeof buf, "\x1b[M%c%c%c", (char)(32 + b), (char)(32 + MIN(x + 1, 223)),
                      (char)(32 + MIN(y + 1, 223)));
     }
-    pane_input_send_to(p, buf, (u64)n);
+    pane_input_send_to(pane, buf, (u64)n);
 }
 
 // a mouse event, in the pane's own coordinates and encoding
-static void mouse_to_pane(Pane *p, const Mouse *m)
+static void mouse_to_pane(Pane *pane, const Mouse *m)
 {
     if (m->no_forward)
     {
@@ -50,74 +50,72 @@ static void mouse_to_pane(Pane *p, const Mouse *m)
     bool motion = m->button & 32;
     if (motion)
     {
-        bool any = pane_mode_on(p->term, GHOSTTY_MODE_MOUSE_EVENT_ANY);
-        bool drag = pane_mode_on(p->term, GHOSTTY_MODE_MOUSE_EVENT_BUTTON);
+        bool any = pane_mode_on(pane->term, GHOSTTY_MODE_MOUSE_EVENT_ANY);
+        bool drag = pane_mode_on(pane->term, GHOSTTY_MODE_MOUSE_EVENT_BUTTON);
         if (!any && !(drag && (m->button & 3) != 3))
         {
             return;
         }
     }
-    if (p->w <= 0 || p->h <= 0)
+    if (pane->w <= 0 || pane->h <= 0)
     { // (hidden since the drag began, by a zoom or a smaller window: no cell to name)
         return;
     }
-    s32 x = MIN(MAX(m->x - p->x, 0), p->w - 1), y = MIN(MAX(m->y - p->y, 0), p->h - 1);
-    viewport_from_window(p, &x, &y);
-    mouse_send(p, m->button, m->release, x, y);
+    s32 x = MIN(MAX(m->x - pane->x, 0), pane->w - 1), y = MIN(MAX(m->y - pane->y, 0), pane->h - 1);
+    viewport_from_window(pane, &x, &y);
+    mouse_send(pane, m->button, m->release, x, y);
 }
 
-static bool mouse_on_primary(Pane *p)
+static bool mouse_on_primary(Pane *pane)
 {
     GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
-    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
     return screen == GHOSTTY_TERMINAL_SCREEN_PRIMARY;
 }
 
-static bool pane_has_scrollback(Pane *p)
+static bool pane_has_scrollback(Pane *pane)
 {
     u64 n = 0;
-    return ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &n) == GHOSTTY_SUCCESS && n > 0;
+    return ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &n) == GHOSTTY_SUCCESS && n > 0;
 }
 
-static void pane_scroll(Pane *p, s32 lines)
+static void pane_scroll(Pane *pane, s32 lines)
 {
     GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
-    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
     if (screen != GHOSTTY_TERMINAL_SCREEN_PRIMARY)
     {
         // the alternate screen has no scrollback: arrow keys (what Ghostty does)
-        if (!pane_mode_on(p->term, GHOSTTY_MODE_MOUSE_ALTERNATE_SCROLL))
+        if (!pane_mode_on(pane->term, GHOSTTY_MODE_MOUSE_ALTERNATE_SCROLL))
         {
             return;
         }
-        bool app_keys = pane_mode_on(p->term, GHOSTTY_MODE_CURSOR_KEYS);
+        bool app_keys = pane_mode_on(pane->term, GHOSTTY_MODE_CURSOR_KEYS);
         const char *seq = lines < 0 ? (app_keys ? "\x1bOA" : "\x1b[A") : (app_keys ? "\x1bOB" : "\x1b[B");
         for (s32 i = 0; i < MIN(abs(lines), 200); i++)
         {
-            pane_input_send_to(p, seq, 3);
+            pane_input_send_to(pane, seq, 3);
         }
         return;
     }
     GhosttyTerminalScrollViewport s = {.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA};
     s.value.delta = lines;
-    ghostty_terminal_scroll_viewport(p->term, s);
-    p->dirty = true;
+    ghostty_terminal_scroll_viewport(pane->term, s);
+    pane->dirty = true;
 }
 
 static void pane_scroll_focused(s32 lines)
 {
-    Pane *p = pane_focused();
-    if (p && p->term)
+    Pane *pane = pane_focused();
+    if (pane && pane->term)
     {
         if (lines >= 1000000)
-        { // (the bottom)
-            GhosttyTerminalScrollViewport s = {.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM};
-            ghostty_terminal_scroll_viewport(p->term, s);
-            p->dirty = true;
+        {
+            pane_scroll_to_bottom(pane);
         }
         else
         {
-            pane_scroll(p, lines);
+            pane_scroll(pane, lines);
         }
     }
 }
@@ -169,12 +167,12 @@ static s32 mouse_divider_at(Pane *p, bool vertical)
 
 static void pane_resize_focused(s32 dx, s32 dy)
 {
-    Pane *p = pane_focused();
-    if (!p)
+    Pane *pane = pane_focused();
+    if (!pane)
     {
         return;
     }
-    s32 i = mouse_divider_at(p, dx != 0);
+    s32 i = mouse_divider_at(pane, dx != 0);
     if (i < 0)
     {
         return;
@@ -192,22 +190,22 @@ static void pane_focus_block(const char *id)
 // Clicking on the line at a shell's prompt moves the cursor there (Ghostty's cursor-click-to-move): the shell gets
 // left or right arrows, one per character between the cursor and the cell (x, y in the pane). Only on the line being
 // typed (the rows it wraps onto too), the pane at its bottom, and the program not reading the mouse.
-static void mouse_click_moves_cursor(Pane *p, s32 x, s32 y)
+static void mouse_click_moves_cursor(Pane *pane, s32 x, s32 y)
 {
     GhosttyTerminalScrollbar bar = {0};
     u16 cursor_x = 0, cursor_y = 0;
-    if (!p->term || !p->at_prompt || pane_wants_mouse(p) || !mouse_on_primary(p) ||
-        ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar) != GHOSTTY_SUCCESS ||
+    if (!pane->term || !pane->at_prompt || pane_wants_mouse(pane) || !mouse_on_primary(pane) ||
+        ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar) != GHOSTTY_SUCCESS ||
         bar.offset + bar.len != bar.total)
     {
         return;
     }
-    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_CURSOR_X, &cursor_x);
-    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cursor_y);
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_CURSOR_X, &cursor_x);
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &cursor_y);
     s32 from_y = MIN(y, (s32)cursor_y), to_y = MAX(y, (s32)cursor_y);
     for (s32 row = from_y; row < to_y; row++)
     {
-        if (!pane_row_wraps(p->term, GHOSTTY_POINT_TAG_ACTIVE, row))
+        if (!pane_row_wraps(pane->term, GHOSTTY_POINT_TAG_ACTIVE, row))
         {
             return; // (another line)
         }
@@ -215,7 +213,7 @@ static void mouse_click_moves_cursor(Pane *p, s32 x, s32 y)
     bool right = y > (s32)cursor_y || (y == (s32)cursor_y && x > (s32)cursor_x);
     s32 ax = right ? cursor_x : x, ay = right ? cursor_y : y, bx = right ? x : cursor_x, by = right ? y : cursor_y;
     u16 columns = 0;
-    ghostty_terminal_get(p->term, GHOSTTY_TERMINAL_DATA_COLS, &columns);
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_COLS, &columns);
     s32 count = 0;
     for (s32 row = ay, column = ax; row < by || (row == by && column < bx); column++)
     {
@@ -230,7 +228,7 @@ static void mouse_click_moves_cursor(Pane *p, s32 x, s32 y)
         GhosttyCell cell;
         u32 cp = 0;
         GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
-        if (ghostty_terminal_grid_ref(p->term, point, &ref) != GHOSTTY_SUCCESS ||
+        if (ghostty_terminal_grid_ref(pane->term, point, &ref) != GHOSTTY_SUCCESS ||
             ghostty_grid_ref_cell(&ref, &cell) != GHOSTTY_SUCCESS)
         {
             continue;
@@ -247,7 +245,7 @@ static void mouse_click_moves_cursor(Pane *p, s32 x, s32 y)
         }
         count++;
     }
-    pane_input_send_key(p, (Key){.cp = right ? KEY_RIGHT : KEY_LEFT}, MIN(count, 2000));
+    pane_input_send_key(pane, (Key){.cp = right ? KEY_RIGHT : KEY_LEFT}, MIN(count, 2000));
 }
 
 // the divider between these two blocks (-1: none now)
@@ -267,6 +265,7 @@ static void mouse_handle(const Mouse *m)
 {
     app_claim();
     bool wheel = m->button & 64, motion = m->button & 32;
+    bool sideways = wheel && (m->button & 2); // (a wheel tilted, two fingers: 66 left, 67 right)
     s32 bar_row = app.opt.bar == 1 ? 0 : app.opt.bar == 2 ? app.rows - 1 : -1;
     // dragging a border
     if (app.drag_div >= 0)
@@ -286,17 +285,17 @@ static void mouse_handle(const Mouse *m)
     // a drag that began in a pane stays with it
     if (app.drag_pane_gen && (motion || m->release))
     {
-        Pane *p = pane_by_gen(app.drag_pane_gen);
-        if (p && pane_wants_mouse(p))
+        Pane *pane = pane_by_gen(app.drag_pane_gen);
+        if (pane && pane_wants_mouse(pane))
         {
-            mouse_to_pane(p, m);
+            mouse_to_pane(pane, m);
         }
-        else if (p && m->release && app.click_plain && m->x == app.click_x && m->y == app.click_y &&
-                 app.mode == MODE_TERMINAL && !strcmp(p->block_id, app.focused))
+        else if (pane && m->release && app.click_plain && m->x == app.click_x && m->y == app.click_y &&
+                 app.mode == MODE_TERMINAL && !strcmp(pane->block_id, app.focused))
         {
-            s32 x = m->x - p->x, y = m->y - p->y;
-            viewport_from_window(p, &x, &y);
-            mouse_click_moves_cursor(p, x, y);
+            s32 x = m->x - pane->x, y = m->y - pane->y;
+            viewport_from_window(pane, &x, &y);
+            mouse_click_moves_cursor(pane, x, y);
         }
         if (m->release)
         {
@@ -326,19 +325,19 @@ static void mouse_handle(const Mouse *m)
                 }
             }
         }
-        else if (wheel)
+        else if (wheel && !sideways)
         {
             command_run(m->button & 1 ? "tabnext" : "tabprevious");
         }
         return;
     }
-    Pane *p = pane_at(m->x, m->y);
+    Pane *pane = pane_at(m->x, m->y);
     s32 fl = pane_float_at(m->x, m->y);
-    if (fl >= 0 && (!p || p->z != fl + 1))
+    if (fl >= 0 && (!pane || pane->z != fl + 1))
     {
         return; // (a float's frame)
     }
-    if (!p)
+    if (!pane)
     { // a border?
         if (motion || m->release || wheel)
         {
@@ -361,16 +360,20 @@ static void mouse_handle(const Mouse *m)
     if (wheel)
     {
         s32 lines = m->button & 1 ? 3 : -3;
-        if (pane_wants_mouse(p))
+        if (pane_wants_mouse(pane))
         {
-            mouse_to_pane(p, m);
+            mouse_to_pane(pane, m);
         }
-        else if (normal_on_pane(p))
+        else if (sideways)
+        {
+            return; // (only a program scrolls that way: rextty's rows are all in view)
+        }
+        else if (normal_on_pane(pane))
         {
             normal_wheel(lines);
         }
-        else if (lines < 0 && app.opt.scroll_enters_normal && app.mode == MODE_TERMINAL && p == pane_focused() &&
-                 mouse_on_primary(p) && pane_has_scrollback(p))
+        else if (lines < 0 && app.opt.scroll_enters_normal && app.mode == MODE_TERMINAL && pane == pane_focused() &&
+                 mouse_on_primary(pane) && pane_has_scrollback(pane))
         {
             app.mode = MODE_NORMAL; // (scrolling back: NORMAL mode, as in tmux; TERMINAL again at the bottom)
             normal_enter(true);
@@ -379,30 +382,30 @@ static void mouse_handle(const Mouse *m)
         }
         else
         {
-            pane_scroll(p, lines);
+            pane_scroll(pane, lines);
         }
         return;
     }
     if (motion)
     {
-        if (pane_wants_mouse(p) && pane_mode_on(p->term, GHOSTTY_MODE_MOUSE_EVENT_ANY))
+        if (pane_wants_mouse(pane) && pane_mode_on(pane->term, GHOSTTY_MODE_MOUSE_EVENT_ANY))
         {
-            mouse_to_pane(p, m);
+            mouse_to_pane(pane, m);
         }
         return;
     }
     if (!m->release)
     {
-        if (strcmp(p->block_id, app.focused) != 0)
+        if (strcmp(pane->block_id, app.focused) != 0)
         {
             navigation_history_reset();
-            pane_focus_block(p->block_id);
+            pane_focus_block(pane->block_id);
         }
-        app.drag_pane_gen = p->gen;
+        app.drag_pane_gen = pane->gen;
         app.click_x = m->x, app.click_y = m->y, app.click_plain = m->button == 0;
     }
-    if (pane_wants_mouse(p))
+    if (pane_wants_mouse(pane))
     {
-        mouse_to_pane(p, m);
+        mouse_to_pane(pane, m);
     }
 }
