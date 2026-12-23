@@ -18,6 +18,14 @@ typedef struct
     f64 ratio;
 } HiddenMove;
 
+// a closed session that Rex holds for :undo
+typedef struct
+{
+    char session_id[96];
+    bool is_newest; // nothing was closed after it: Rex undoes the newest close first, so only then can it be reached
+    f64 left_ms;
+} HeldSession;
+
 static void hidden_move(const HiddenMove *move);
 static bool hidden_has(const char *block_id);
 // a window closes (between view_change_begin and _end): its buffer is hidden, unless another window shows it
@@ -51,7 +59,12 @@ static void hidden_close_layer(const Json *layer);
 // end a pane, visible or hidden (ask: a hidden one with a program running asks first); -1 with an error
 static s32 hidden_delete(const char *session_id, const char *block_id, bool ask);
 // Rex holds a close it can undo: :undo takes it and the panes hidden in their order
-static void hidden_note_close(void);
+// (session_id, label: the session closed; "": a window, tab or buffer)
+static void hidden_note_close(const char *session_id, const char *label);
+// a session of this label was closed here and Rex still holds it, its programs running
+static bool hidden_held_session(const char *label, HeldSession *out);
+// it ended for good: nothing to undo
+static void hidden_forget_close(const char *session_id);
 // put back what was hidden last; false: a close of Rex's came after it, or nothing was hidden
 static bool hidden_undo(void);
 static void hidden_free(void);

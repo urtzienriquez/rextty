@@ -178,12 +178,140 @@ static void saved_complete(void)
 }
 
 // ---------------------------------------------------------------------------
+// The session closed before its restore. Rex holds it for :undo, its programs running, and a restore starts them again:
+// two Claudes on one conversation, two Neovims on the same files. So the old one ends first, and :sessionrestore is
+// what was saved, as :undo is what was closed.
+
+#define SAVED_END_MS 5000 // (for its programs to end: Claude Code and Neovim take well under a second)
+
+typedef struct
+{
+    s32 pid;
+    s64 started; // (another process may get its pid)
+} SavedProcess;
+
+// what runs in a session: its shells and all they started, Neovim's own server and jobs in the background too
+static SavedProcess *saved_processes(Arena *arena, const char *session_id, s32 *count)
+{
+    ArenaTemp scratch = scratch_begin(arena);
+    SavedProcess *found = NULL;
+    s32 capacity = 0, process_count = 0, process_capacity = 0;
+    s32(*processes)[2] = NULL; // (each process of the machine and its parent)
+    *count = 0;
+    Buffer request = {.arena = scratch.arena};
+    session_payload(&request, session_id);
+    buffer_append_byte(&request, 0);
+    Json *list = rex_call_sync(&app.rex, "session.list_blocks", (char *)request.p, saved_time_left(5000));
+    for (const Json *block = json_first(list, "blocks"); block; block = block->next)
+    {
+        Json *process = saved_block_sync(session_id, json_get_str(block, "block_id", ""), "process", "{}");
+        s32 pid = (s32)json_get_int(json_get(process, "child"), "pid", -1, -1, INT32_MAX);
+        if (pid > 1)
+        {
+            *arena_array_push(arena, found, *count, capacity) = (SavedProcess){pid, proc_stat_field(pid, 22)};
+        }
+        json_free(process);
+    }
+    json_free(list);
+    DIR *folder = opendir("/proc");
+    for (struct dirent *entry; folder && (entry = readdir(folder));)
+    {
+        s32 pid = atoi(entry->d_name);
+        if (pid > 1)
+        {
+            s32 *process = *arena_array_push(scratch.arena, processes, process_count, process_capacity);
+            process[0] = pid, process[1] = (s32)proc_stat_field(pid, 4);
+        }
+    }
+    if (folder)
+    {
+        closedir(folder);
+    }
+    for (s32 i = 0; i < *count; i++) // (it grows: the children of each found one, then theirs)
+    {
+        for (s32 j = 0; j < process_count; j++)
+        {
+            if (processes[j][1] == found[i].pid)
+            {
+                s32 pid = processes[j][0];
+                *arena_array_push(arena, found, *count, capacity) = (SavedProcess){pid, proc_stat_field(pid, 22)};
+            }
+        }
+    }
+    scratch_end(scratch);
+    return found;
+}
+
+// ends for good the closed session that Rex holds, the newest close: how many of its programs still run after
+// SAVED_END_MS, or -1 with an error. (Rex has no call for it: it is brought back, then closed without an undo.)
+static s32 saved_end_held(const char *session_id)
+{
+    hidden_forget_close(session_id);
+    Json *back = rex_call_sync(&app.rex, "client.undo_close", "{}", 5000);
+    if (!back)
+    {
+        prefix_error("the session closed before can't be ended: ");
+        return -1;
+    }
+    bool is_it = !strcmp(json_get_str(back, "session_id", ""), session_id);
+    json_free(back);
+    if (!is_it)
+    {
+        fail("Rex brought back something else that was closed; nothing was restored");
+        return -1;
+    }
+    ArenaTemp scratch = scratch_begin(NULL);
+    Buffer request = {.arena = scratch.arena};
+    session_payload(&request, session_id);
+    buffer_append_byte(&request, 0);
+    s32 process_count = 0, left = -1;
+    Json *attached = rex_call_sync(&app.rex, "session.attach", (char *)request.p, 5000); // (to destroy it)
+    SavedProcess *processes = attached ? saved_processes(scratch.arena, session_id, &process_count) : NULL;
+    Json *ended = attached ? rex_call_sync(&app.rex, "session.destroy", (char *)request.p, 10000) : NULL;
+    if (ended)
+    {
+        f64 until = time_now_ms() + SAVED_END_MS;
+        do
+        {
+            left = 0;
+            for (s32 i = 0; i < process_count; i++)
+            {
+                left += processes[i].started >= 0 && proc_stat_field(processes[i].pid, 22) == processes[i].started;
+            }
+        } while (left && time_now_ms() < until && !usleep(5000));
+    }
+    json_free(attached);
+    json_free(ended);
+    scratch_end(scratch);
+    return left;
+}
+
+// ---------------------------------------------------------------------------
 // the commands
+
+static s32 saved_restore_now(const char *name, const char *note)
+{
+    char label[160], session_id[96];
+    if (saved_restore(name, label, sizeof label, session_id, sizeof session_id) || session_switch(session_id))
+    {
+        return -1;
+    }
+    notify(false, "restored %s%s%s%s", name, strcmp(label, name) ? " as " : "", strcmp(label, name) ? label : "", note);
+    return 0;
+}
+
+static void saved_on_confirm_beside(void *context, s32 index, const char *text, const char *key)
+{
+    if (text && (text[0] == 'y' || text[0] == 'Y') && saved_restore_now(context, ""))
+    {
+        notify_failure("sessionrestore");
+    }
+}
 
 // brings the save back and shows it; when its session is open, shows that one instead, unless `copy`
 static s32 saved_restore_and_switch(const char *name, bool copy)
 {
-    char label[160], session_id[96];
+    char session_id[96];
     if (!copy && saved_open_session(name, session_id, sizeof session_id))
     {
         if (strcmp(session_id, app.session_id) && session_switch(session_id))
@@ -193,15 +321,38 @@ static s32 saved_restore_and_switch(const char *name, bool copy)
         notify(false, "%s is open: switched to it (:sessionrestore! %s makes a copy)", name, name);
         return 0;
     }
-    if (saved_restore(name, label, sizeof label, session_id, sizeof session_id))
+    HeldSession held;
+    if (copy || !hidden_held_session(name, &held))
     {
-        return -1;
+        return saved_restore_now(name, "");
     }
-    if (session_switch(session_id))
+    char dir[1000], question[400];
+    Json *save = servers_refuse_remote() ? NULL : saved_load(name, dir, sizeof dir);
+    bool is_good = json_len(json_get(save, "windows")) > 0;
+    json_free(save);
+    if (!is_good)
+    { // (nothing ends for a save that can't come back: the restore says what is wrong)
+        clear_error();
+        return saved_restore_now(name, "");
+    }
+    if (held.is_newest)
     {
-        return -1;
+        s32 left = saved_end_held(held.session_id);
+        if (left <= 0)
+        {
+            return left ? -1 : saved_restore_now(name, " (the closed one was ended)");
+        }
+        snprintf(question, sizeof question, "%d of %s's old programs didn't end: restore beside them? (y/n) ", left,
+                 name);
     }
-    notify(false, "restored %s%s%s", name, strcmp(label, name) ? " as " : "", strcmp(label, name) ? label : "");
+    else
+    { // (to reach it, what was closed after it would have to come back too)
+        s32 minutes = (s32)(held.left_ms / 60000) + 1;
+        snprintf(question, sizeof question,
+                 "%s's old programs run for up to %d more minute%s: restore beside them? (y/n) ", name, minutes,
+                 minutes == 1 ? "" : "s");
+    }
+    prompt_open(question, NULL, true, saved_on_confirm_beside, name, strlen(name) + 1);
     return 0;
 }
 

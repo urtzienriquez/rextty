@@ -190,8 +190,9 @@ UNDO                                                                  *undo*
 `:undo` (<leader>u) brings back what you closed last: a hidden buffer's window
 or a tab goes back where it was. One that ended (`:bd`, a session) comes back
 for |'undo_seconds'|, its programs still running: Rex keeps it for that long. A
-buffer that was already hidden when `:bd` ended it can't come back. Closing one
-of several windows on a buffer hides nothing, so there is nothing to undo.
+buffer that was already hidden when `:bd` ended it can't come back, nor a
+session once its save was restored (|saved-sessions|). Closing one of several
+windows on a buffer hides nothing, so there is nothing to undo.
 
 `:historyback` (<leader><) and `:historyforward` (<leader>>) go back and
 forth through the windows you were in, across tabs and sessions, as a browser

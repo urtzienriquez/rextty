@@ -169,7 +169,8 @@ static s32 hidden_state(const char **block_id)
 typedef struct
 {
     Json *tab;           // the tab as it was before its panes were hidden; NULL: a close that Rex can undo
-    char session_id[96]; // (the tab's)
+    char session_id[96]; // the tab's; of a close: the session that was closed ("": a window, tab or buffer)
+    char label[160];     // (that session's)
     char next_tab[96];   // the tab after it ("": it was the last)
     f64 closed_at;       // (Rex's: it holds it for undo_seconds)
 } HiddenUndo;
@@ -195,11 +196,50 @@ static HiddenUndo *hidden_undo_push(void)
     return undo;
 }
 
-static void hidden_note_close(void)
+static void hidden_note_close(const char *session_id, const char *label)
 {
     if (app.opt.undo_seconds > 0)
     {
-        hidden_undo_push();
+        HiddenUndo *undo = hidden_undo_push();
+        copy_text(undo->session_id, sizeof undo->session_id, session_id);
+        copy_text(undo->label, sizeof undo->label, label);
+    }
+}
+
+static f64 hidden_held_ms(const HiddenUndo *undo)
+{
+    return undo->closed_at + app.opt.undo_seconds * 1000.0 - time_now_ms();
+}
+
+static bool hidden_held_session(const char *label, HeldSession *out)
+{
+    bool is_newest = true;
+    for (s32 i = hidden_undo_count - 1; i >= 0; i--)
+    {
+        const HiddenUndo *undo = &hidden_undos[i];
+        if (undo->tab)
+        {
+            continue; // (hidden: Rex knows of no close)
+        }
+        if (undo->session_id[0] && !strcmp(undo->label, label) && hidden_held_ms(undo) > 0)
+        {
+            *out = (HeldSession){.is_newest = is_newest, .left_ms = hidden_held_ms(undo)};
+            copy_text(out->session_id, sizeof out->session_id, undo->session_id);
+            return true;
+        }
+        is_newest = false;
+    }
+    return false;
+}
+
+static void hidden_forget_close(const char *session_id)
+{
+    for (s32 i = hidden_undo_count - 1; i >= 0; i--)
+    {
+        if (!hidden_undos[i].tab && !strcmp(hidden_undos[i].session_id, session_id))
+        {
+            hidden_undo_drop(i);
+        }
     }
 }
 
@@ -437,7 +477,7 @@ static bool hidden_undo(void)
         HiddenUndo *undo = &hidden_undos[i];
         if (!undo->tab)
         {
-            bool held = time_now_ms() - undo->closed_at < app.opt.undo_seconds * 1000.0;
+            bool held = hidden_held_ms(undo) > 0;
             hidden_undo_drop(i);
             if (held)
             {

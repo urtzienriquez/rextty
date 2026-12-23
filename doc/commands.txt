@@ -161,8 +161,9 @@ See |sessions.txt|.
                         later; the name is the session's unless given.
                         <leader>ss.
 :sessionrestore[!] [name]  Bring back a saved session; none: choose one.  *:sessionrestore*
-                        Its session open already: switch to it (`!`: a
-                        second copy). <leader>fs.
+                        Its session open already: switch to it; closed a
+                        moment ago: end what still runs of it first (`!`: a
+                        second copy, beside either). <leader>fs.
 :sessiondelete[!] {name}  Delete a saved session.                         *:sessiondelete*
 
 ==============================================================================

@@ -45,11 +45,16 @@ static s32 command_detach(Args *a)
 
 static void session_close_now(const char *id)
 {
-    char label[128] = "";
+    char label[160] = "", found[96];
     bool current = !strcmp(id, app.session_id);
     if (current)
     {
-        snprintf(label, sizeof label, "%s", app.session_label);
+        copy_text(label, sizeof label, app.session_label);
+    }
+    else
+    {
+        session_find_labeled(id, found, sizeof found, label, sizeof label);
+        clear_error(); // (no answer: the close says what is wrong)
     }
     Buffer b = {0};
     session_payload(&b, id);
@@ -69,7 +74,7 @@ static void session_close_now(const char *id)
         return;
     }
     json_free(r);
-    hidden_note_close();
+    hidden_note_close(id, label);
     if (current)
     {
         session_gone();
@@ -458,7 +463,7 @@ static void command_close_tab(const char *id)
         buffer_printf(&b, ",\"undoable_for_secs\":%d", app.opt.undo_seconds);
     }
     session_call("session.close_window", (char *)b.p);
-    hidden_note_close();
+    hidden_note_close("", "");
     buffer_free(&b);
 }
 
@@ -840,7 +845,7 @@ static void command_close_block(const char *id)
         buffer_printf(&b, ",\"undoable_for_secs\":%d", app.opt.undo_seconds);
     }
     session_call("block.close", (char *)b.p);
-    hidden_note_close();
+    hidden_note_close("", "");
     buffer_free(&b);
 }
 
