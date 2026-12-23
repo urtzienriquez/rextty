@@ -181,4 +181,5 @@ no bells, marks or notifications from it.
 rextty sets the terminal's (or its window's) title to
 `● 2 · session · tab`: how many buffers need you, the session, the tab (|'title'|). A buffer's
 own title (what its program sets) shows on its float's frame, its tab, and
-the lists; `:bufferrename` gives it a name of yours.
+the lists; `:bufferrename` gives it a name of yours. When a command ends, the
+title it set goes with it (|'shell_integration'|).

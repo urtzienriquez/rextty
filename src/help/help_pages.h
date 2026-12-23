@@ -2599,7 +2599,8 @@ static const HelpPage help_pages[] = {
     "rextty sets the terminal's (or its window's) title to\n"
     "`● 2 · session · tab`: how many buffers need you, the session, the tab (|'title'|). A buffer's\n"
     "own title (what its program sets) shows on its float's frame, its tab, and\n"
-    "the lists; `:bufferrename` gives it a name of yours.\n"},
+    "the lists; `:bufferrename` gives it a name of yours. When a command ends, the\n"
+    "title it set goes with it (|'shell_integration'|).\n"},
     {"mouse.txt",
     "*mouse.txt*  The mouse\n"
     "\n"
