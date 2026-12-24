@@ -355,6 +355,22 @@ static void normal_show_cursor(void)
     }
 }
 
+// zz: the cursor's line in the middle of the window, as far as the text goes
+static void normal_center_cursor(void)
+{
+    normal_scroll_to((u64)MAX((s64)normal_state.cur.y - (s64)view_len / 2, 0));
+    normal_pane->view_put = VIEWPORT_MIDDLE;
+}
+
+// after a jump: a place out of the view comes to its middle, as in Neovim; the view holds still for one that is in it
+static void normal_show_jump(void)
+{
+    if ((u64)normal_state.cur.y < view_off || (u64)normal_state.cur.y >= view_off + view_len)
+    {
+        normal_center_cursor();
+    }
+}
+
 static void normal_cursor_into_view(void)
 { // the other way: keep the cursor on screen
     if ((u64)normal_state.cur.y < view_off)

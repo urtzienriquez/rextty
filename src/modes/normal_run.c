@@ -208,6 +208,7 @@ static void normal_go_to(Point at, bool first_char)
     normal_state.cur = at;
     normal_state.want_x = at.x;
     normal_state.follow = normal_state.follow_bottom = false;
+    normal_show_jump();
     normal_moved();
 }
 
@@ -306,6 +307,14 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
             normal_state.follow_bottom = true;
             normal_cursor_to_bottom();
         }
+        if (cmd == M_SEARCH_NEXT || cmd == M_SEARCH_PREV)
+        {
+            normal_center_cursor();
+        }
+        else if (flags & JUMP)
+        {
+            normal_show_jump();
+        }
         normal_moved();
         return;
     }
@@ -345,8 +354,7 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
             normal_scroll_by(cmd == A_SCROLL_UP ? -n : n);
             break;
         case A_CENTER:
-            normal_scroll_to((u64)MAX((s64)normal_state.cur.y - (s64)view_len / 2, 0));
-            normal_pane->view_put = VIEWPORT_MIDDLE;
+            normal_center_cursor();
             break;
         case A_VIEW_TOP:
             normal_scroll_to((u64)normal_state.cur.y);

@@ -321,6 +321,7 @@ put it in front of the others or behind them, and `:floatclose` closes it.
 
 `zz`, `zt` and `zb` scroll within the scrollback; a terminal can't scroll past its last
 line, so near the bottom they move the view only as far as the text goes.
+A search puts its match in the middle of the window (Neovim's `nzz`), and a jump to a place out of the view too.
 
 A yank goes to the clipboard. In the app window it also goes to the primary selection; in a
 terminal it uses OSC 52, so Ghostty puts it on the clipboard.

@@ -4,6 +4,7 @@
 // nothing of it: Pane.view_rows says, for each row of the window, which cells of the terminal's view are there (none:
 // the window has the terminal's size, and a cell is where it is). A full-screen program (the alternate screen) draws
 // rows and not lines: it isn't wrapped but cut, the columns around the cursor shown.
+// A window that the prompt of a search covers in part is such a view too, of the rows left (normal_rows_covered).
 
 enum
 {
@@ -99,7 +100,9 @@ static void viewport_cut(Pane *pane, s32 columns, s32 rows, s32 cursor_x)
 
 static void viewport_update(Pane *pane)
 {
-    bool is_cut = pane->rows_cut > 0 || pane->columns_cut > 0;
+    // (a match on the last rows would be under the prompt, and a terminal can't scroll past its last line)
+    s32 covered = pane->term && pane->h > 0 ? normal_rows_covered(pane) : 0, height = pane->h - covered;
+    bool is_cut = pane->rows_cut > 0 || pane->columns_cut > 0 || covered > 0;
     if (!pane->term || pane->w <= 0 || pane->h <= 0 || (!is_cut && !pane->view_row_count))
     {
         return;
@@ -123,7 +126,7 @@ static void viewport_update(Pane *pane)
     }
     x = MIN(x, MAX(columns - 1, 0));
     bool cursor_in_view = y >= 0 && y < row_count, on_program = x == program_x && y == bottom_y;
-    ViewportKey key = {pane->w, pane->h, columns, row_count, rows.offset, cursor_in_view ? y * columns + x : -1};
+    ViewportKey key = {pane->w, height, columns, row_count, rows.offset, cursor_in_view ? y * columns + x : -1};
     if (!is_cut || pane->dirty || pane->view_put || memcmp(&key, &pane->view_key, sizeof key) != 0)
     {
         pane->view_key = key;
@@ -154,21 +157,21 @@ static void viewport_update(Pane *pane)
         {
             above = pane->view_put == VIEWPORT_TOP
                         ? row
-                        : row - (pane->view_put == VIEWPORT_MIDDLE ? pane->h / 2 : pane->h - 1);
+                        : row - (pane->view_put == VIEWPORT_MIDDLE ? height / 2 : height - 1);
         }
         else if (cursor_in_view && on_program && screen == GHOSTTY_TERMINAL_SCREEN_PRIMARY)
         { // (what the program has under its cursor too, where it fits)
-            above = MIN(pane->view_rows_used - pane->h, row);
+            above = MIN(pane->view_rows_used - height, row);
         }
         else if (cursor_in_view)
         {
-            above = MIN(MAX(above, row - pane->h + 1), row);
+            above = MIN(MAX(above, row - height + 1), row);
         }
         else
         { // (scrolled back from it: it stays where it was, and reaches the first row)
             above = (s32)MIN((u64)above, rows.offset);
         }
-        pane->rows_above = MAX(MIN(above, pane->view_row_count - pane->h), 0);
+        pane->rows_above = MAX(MIN(above, pane->view_row_count - height), 0);
         if (pane->rows_above != above_was || pane->view_row_count != count_was ||
             memcmp(was, pane->view_rows, sizeof *was * (u64)count_was) != 0)
         {

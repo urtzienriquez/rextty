@@ -331,6 +331,12 @@ static bool normal_on_pane(const Pane *pane)
     return normal_state.on && pane && pane->gen == normal_state.gen;
 }
 
+static s32 normal_rows_covered(const Pane *pane)
+{
+    bool typing = normal_on_pane(pane) && normal_state.search_typing;
+    return typing ? MIN(MAX(pane->y + pane->h - picker_top(), 0), pane->h - 1) : 0;
+}
+
 // The focused pane's program was given a key that may move its cursor (alt+h/j/k/l: Neovim goes to another of its
 // windows): if it moves by then, NORMAL mode's cursor goes with it. A Neovim at its edge doesn't move it, and hands the
 // focus back: the pane keeps NORMAL's place.

@@ -177,6 +177,7 @@ static void normal_go_match(s32 i)
     normal_state.cur_match = i;
     normal_state.cur = normal_state.match_start[i];
     normal_clamp(&normal_state.cur); // (the history may have lost rows since the search)
+    normal_center_cursor();
     normal_pane->redraw = true;
 }
 

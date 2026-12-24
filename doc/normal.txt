@@ -118,6 +118,10 @@ The view scrolls within the scrollback: a terminal can't scroll past its last
 line, so near the bottom `zz`, `zt` and `zb` move it only as far as the text
 goes.
 
+A jump (|jumplist|) to a place out of the view puts it in the middle of the
+window; when it is in view already, the view holds still. A search always puts
+its match in the middle.
+
 ==============================================================================
 4. Searching                                                  *searching*
 
@@ -131,6 +135,8 @@ n  N             the next match, the one before
 A search covers the whole scrollback. As with Neovim's 'smartcase', the case of
 ASCII letters matters only when a capital is typed: `/error` finds `Error` too,
 `/Error` only that. `*` and `#` never look at it.
+The match comes to the middle of the window, as with Neovim's `nzz`: while you
+type, and with every key above.
 The matches stay highlighted until <Esc>. `:search [backward]` opens the same
 prompt. Colours: `search`, `search_current`.
 
