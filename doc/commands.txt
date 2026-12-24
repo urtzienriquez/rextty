@@ -41,7 +41,7 @@ have runs nothing and says which they are (`:tab`). Your own commands
 1. rextty                                                    *commands-rextty*
 
 :detach                 Leave rextty; the session keeps running, and             *:detach*
-                        `rextty` attaches again. `ZD` in NORMAL mode.               *ZD*
+                        `rextty` attaches again. `ZD` in normal mode.               *ZD*
 :server [server]        Leave this Rex server for another: a label of            *:server*
                         `rex hosts`, or an address (|remote|). None: say
                         which this is. One on another machine shows once it
@@ -77,25 +77,25 @@ have runs nothing and says which they are (`:tab`). Your own commands
                         <leader><.
 :historyforward         Return to where `:historyback` left. <leader>>.  *:historyforward*
 :mod[e] normal|terminal Change the mode (|:mode|).
-:norm[al] {keys}        Run keys as typed in NORMAL mode, in the notation of *:norm* *:normal*
+:norm[al] {keys}        Run keys as typed in normal mode, in the notation of *:norm* *:normal*
                         |key-notation|, then go back to the mode you were in,
                         as Neovim's `:normal`: `:normal <leader>ff` does what
                         those keys do, `:normal 3k` moves the cursor. Your own
                         mappings count; with `:normal!` they don't, and each
                         key has its built-in meaning. What the keys leave unfinished ends as
                         by <Esc>. In Lua: |rextty.feedkeys()|.
-:norm[al]               From TERMINAL mode: the keys you type next, for one
-                        NORMAL command, then TERMINAL again (|<M-Space>|).
+:norm[al]               From terminal mode: the keys you type next, for one
+                        normal command, then terminal mode again (|<M-Space>|).
                                                                     *:map*
-:map {lhs} {rhs}        Map keys (|mapping|) in NORMAL mode, while selecting
+:map {lhs} {rhs}        Map keys (|mapping|) in normal mode, while selecting
                         and after an operator; the keys of {rhs} are mapped
                         too. Until the next `:reload`: init.lua keeps them.
                         {lhs} may have <nowait>, <unique> and <buffer> before
                         it, as Neovim's.
-:nm[ap]                 The same, in NORMAL mode.                *:nm* *:nmap*
+:nm[ap]                 The same, in normal mode.                *:nm* *:nmap*
 :vm[ap] :xm[ap]         While selecting.           *:vm* *:vmap* *:xm* *:xmap*
 :om[ap]                 After an operator.                       *:om* *:omap*
-:tma[p]                 In TERMINAL mode.                       *:tma* *:tmap*
+:tma[p]                 In terminal mode.                       *:tma* *:tmap*
 :no[remap]              As `:map`, but the keys of {rhs} have  *:no* *:noremap*
                         their built-in meaning. So for each mode:
 :nn[oremap] :vn[oremap]              *:nn* *:nnoremap* *:vn* *:vnoremap*
@@ -109,9 +109,9 @@ have runs nothing and says which they are (`:tab`). Your own commands
                         default key goes (|rextty.keymap.del()|).
                                     *:nun* *:nunmap* *:vu* *:vunmap* *:xu*
                                 *:xunmap* *:ou* *:ounmap* *:tunma* *:tunmap*
-:search [backward]      Search the buffer's text in NORMAL mode (|/|).             *:search*
+:search [backward]      Search the buffer's text in normal mode (|/|).             *:search*
 :search next|previous   The last search's next match, or the one before, in
-                        NORMAL mode (|n|, |N|).
+                        normal mode (|n|, |N|).
 :tutor [lesson]         The tutor (|tutor|).
 
 ==============================================================================
@@ -133,13 +133,13 @@ Each opens a list in the minibuffer (|minibuffer.txt|): type to filter,
 :servers                This machine's Rex server and those of `rex hosts`:     *:servers*
                         <Enter> attaches to one (|remote|).
 :clients                The Rex server's clients: other rextty, `rex`, the       *:clients*
-                        apps, a phone. Each with its program, who it is
+                        apps, a phone; `%` is this one. Each with its program, who it is
                         (`uid 1000`, a Tailscale login), how it came (`unix`,
                         `tailscale`) and its session; those attached here
                         first. <Enter> goes to its session. When one attaches
                         to this session or leaves it, a message says so
                         (|client_attached|).
-:normalcommands         NORMAL mode's text commands (|index-normal|).    *:normalcommands*
+:normalcommands         Normal mode's text commands (|index-normal|).    *:normalcommands*
 :activity               What programs are doing in every session: working,     *:activity*
                         done, failed, waiting for you, and why. <leader>fa.
 :activitynext           The next agent that needs you, in every          *:activitynext*
@@ -167,7 +167,7 @@ Each opens a list in the minibuffer (|minibuffer.txt|): type to filter,
                         type `work logs` or `claude`. The one used last is
                         chosen; <C-x> ends one. <leader>fB.
 :ports                  The ports the tab's programs listen on; <Enter>            *:ports*
-                        opens `http://localhost:PORT`.
+                        opens `http://localhost:{port}`.
 :floats                 The tab's floating windows: <Enter> brings one back and     *:floats*
                         focuses it, <C-x> minimizes it.
 
@@ -282,7 +282,7 @@ See |window|.
 :windowscroll {N}|pageup|pagedown|top|bottom                   *:windowscroll*
                         Scroll the window.
 :windowscroll prompt next|previous
-                        NORMAL mode, at the shell's next prompt or the one
+                        normal mode, at the shell's next prompt or the one
                         before (|]]|, |[[|; |shell-integration|).
 
 ==============================================================================

@@ -209,8 +209,8 @@ static const struct
     {N, "shift+z shift+d", "detach", "detach (the session keeps running)"},
     {N, "shift+z shift+z", "sessionclose", "close the session (asks first)"},
     {N, "shift+z shift+q", "serverstop", "close every session and stop the Rex server (asks first)"},
-    {T, "ctrl+\\ ctrl+n", "mode normal", "NORMAL mode"},
-    {NULL, "alt+space", "normal", "one NORMAL command, then TERMINAL again (again: back now)"},
+    {T, "ctrl+\\ ctrl+n", "mode normal", "normal mode"},
+    {NULL, "alt+space", "normal", "one normal command, then back again (again: back now)"},
     {T, "ctrl+\\ ctrl+v", "buffersend", "send the next key to the program as it is (a rextty inside gets ctrl+\\)"},
     {N, "ctrl+\\ ctrl+v", "buffersend", "send the next key to the program as it is"},
     {NULL, "alt+h", "windownavigate left", "focus left (Neovim's windows first)"},
@@ -1230,7 +1230,7 @@ static void keymap_notation(const Key *keys, s32 count, char *out, u64 size)
     }
 }
 
-// "ctrl+b" while a sequence waits; the mode's name in a mode; else NULL
+// "<C-w>" while a sequence waits; the mode's name in a mode; else NULL
 static const char *keymap_status(char *buf, u64 n)
 {
     if (keymap_state.pending_count)
@@ -1239,9 +1239,9 @@ static const char *keymap_status(char *buf, u64 n)
         buf[0] = 0;
         for (s32 i = 0; i < keymap_state.pending_count; i++)
         {
-            char spelling[64];
-            key_spelling_name(keymap_state.pending[i], spelling, sizeof spelling);
-            text_append(buf, n, &used, i ? " " : "", spelling);
+            char name[32];
+            key_name(key_spelling_denormalize(keymap_state.pending[i]), name, sizeof name);
+            text_append(buf, n, &used, "", name);
         }
         return buf;
     }

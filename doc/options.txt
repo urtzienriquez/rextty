@@ -1,7 +1,7 @@
 *options.txt*  Every option of `rextty.opt`
 
 ==============================================================================
-SETTING OPTIONS                                         *options* *rextty.opt*
+Setting options                                         *options* *rextty.opt*
 
 Options are read and set through `rextty.opt`, as Neovim's `vim.opt`: >
     rextty.opt.bar = "bottom"
@@ -28,10 +28,10 @@ Names are the object first, then what they set, with the unit where there
 is one: `window_resize_step`, `clue_delay_ms`.
 
 ==============================================================================
-KEYS AND MODES
+Keys and modes
 
 'leader'                key (default <Space>)                            *'leader'*
-        NORMAL mode's leader (|leader-keys|). Neovim's notation (`","`,
+        Normal mode's leader (|leader-keys|). Neovim's notation (`","`,
         `"<C-a>"`) or Rex's (`"ctrl+a"`).
 
 'start_mode'            "normal" or "terminal" (default "normal")    *'start_mode'*
@@ -47,11 +47,11 @@ KEYS AND MODES
         'timeoutlen'. false: until the next key.
 
 'scroll_enters_normal'  boolean (default true)              *'scroll_enters_normal'*
-        Scrolling back with the wheel in TERMINAL mode goes to NORMAL mode,
-        and back to TERMINAL at the bottom. false: the wheel only scrolls.
+        Scrolling back with the wheel in terminal mode goes to normal mode,
+        and back to terminal mode at the bottom. false: the wheel only scrolls.
 
 'yank_enters_terminal'  boolean (default false)             *'yank_enters_terminal'*
-        A yank in NORMAL mode goes back to TERMINAL mode (|y|).
+        A yank in normal mode goes back to terminal mode (|y|).
 
 'yank_highlight_ms'     0 to 10000, or false (default 150)   *'yank_highlight_ms'*
         How long the text a yank copied stays lit, in the colour of the
@@ -71,12 +71,12 @@ KEYS AND MODES
         isn't asked about.
 
 ==============================================================================
-THE SCREEN
+The screen
 
 'bar'                   "top", "bottom" or false                            *'bar'*
                         (default false; in a window "top")
         The bar: mode, session and tabs at the left, keys so far and
-        NORMAL's line at the right (|mode-bar|). false gives every cell to
+        normal mode's line at the right (|mode-bar|). false gives every cell to
         the windows.
 
 'activity_marks'        boolean (default true)                   *'activity_marks'*
@@ -139,7 +139,7 @@ THE SCREEN
         whole.
 
 ==============================================================================
-WINDOWS AND SESSIONS
+Windows and sessions
 
 'window_resize_step'      1 to 1000 (default 5)                  *'window_resize_step'*
         Cells a border moves for `:resize` without a count and
@@ -164,7 +164,7 @@ WINDOWS AND SESSIONS
         reports (|shell-integration|, |zsh-integration|).
 
 ==============================================================================
-OTHER PROGRAMS
+Other programs
 
 'notify_desktop'        boolean (default true)                   *'notify_desktop'*
         What happens in a buffer out of sight goes to the desktop's
@@ -188,7 +188,7 @@ OTHER PROGRAMS
           false    nothing.
 
 ==============================================================================
-REXTTY-GUI'S FONT                                              *gui-font*
+The app window's font                                          *gui-font*
 
 'font_family'           text (default "JetBrainsMono Nerd Font")    *'font_family'*
         The app window's font, by its fontconfig name. In a terminal, the font

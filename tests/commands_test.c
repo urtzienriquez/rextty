@@ -55,7 +55,6 @@ static void columns_line_up(void)
     CHECK("the titles", !strcmp(titles, "#   program  title"));
     CHECK("a row with wide characters", !strcmp(rows[0], "1   日本     a b"));
     CHECK("a row with nothing last", !strcmp(rows[1], "22  vim      "));
-    CHECK("no titles", !picker_align(arena, rows, 0, NULL));
     arena_release(arena);
 }
 

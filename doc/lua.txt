@@ -42,9 +42,9 @@ rextty.cmd.{name}([args...])
 
 rextty.feedkeys({keys} [, {mode}])                         *rextty.feedkeys()*
         Keys as if typed, in the notation of |key-notation|, in the mode
-        rextty is in, as Neovim's `nvim_feedkeys`: in NORMAL mode they are
-        rextty's, in TERMINAL mode what no binding takes goes to the
-        program. `rextty.feedkeys("<leader>ff")`. For NORMAL mode from
+        rextty is in, as Neovim's `nvim_feedkeys`: in normal mode they are
+        rextty's, in terminal mode what no binding takes goes to the
+        program. `rextty.feedkeys("<leader>ff")`. For normal mode from
         anywhere: |:normal|. {mode} `"n"`: the keys have their built-in
         meaning, whatever is mapped; `"m"` (the default): mapped.
 
@@ -115,9 +115,9 @@ rextty.keymap.group({mode}, {lhs}, {name})             *rextty.keymap.group()*
 
                                                                *keymap-modes*
 Modes are Neovim's letters or names, one spelling each:
-  `n` `normal`        NORMAL mode
-  `t` `terminal`      TERMINAL mode
-  `v` `x` `visual`    selecting (NORMAL's text keys)
+  `n` `normal`        normal mode
+  `t` `terminal`      terminal mode
+  `v` `x` `visual`    selecting (normal mode's text keys)
   `o`                 after an operator (`y`)
   `""`                every mode
   a Rex mode's name   that mode (|rex-modes|)
@@ -245,7 +245,7 @@ The events:                                                   *autocmd-events*
                     in any session: what the bar's marks show
   theme_changed     a theme was shown (`theme`;               *theme_changed*
                     |theme-autocmd|)
-  mode_changed      NORMAL or TERMINAL mode (`mode`:           *mode_changed*
+  mode_changed      normal or terminal mode (`mode`:            *mode_changed*
                     `"normal"` or `"terminal"`)
   client_attached   another client attached to this session  *client_attached*
                     (`client`: its id; |:clients|); not the `rex`
@@ -374,7 +374,7 @@ rextty.mark.set({name} [, {opts}])                         *rextty.mark.set()*
         Set a mark (|marks|), as `m` does: a-z of the buffer, A-Z global.
         {opts}: `buffer` (a |buffer-target| in the session shown; none: the
         focused one), `line` (1: the top of its text) and `col` (0: the
-        first); without `line`, NORMAL mode's cursor. >
+        first); without `line`, normal mode's cursor. >
             rextty.mark.set("A", { line = 1 })
 <
 rextty.mark.del({name} [, {opts}])                         *rextty.mark.del()*

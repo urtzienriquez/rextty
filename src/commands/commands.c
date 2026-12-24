@@ -212,7 +212,7 @@ static s32 command_session(Args *a)
     char id[96];
     if (!a->rest || !*a->rest)
     {
-        fail("session: NAME or # (:sessions chooses one)");
+        fail("session: a name or # (:sessions chooses one)");
         return -1;
     }
     bool previous = !strcmp(a->rest, "#"); // (as :buffer # and :tabnext #)

@@ -521,8 +521,9 @@ static s32 command_themes(Args *a)
     ThemeList list = {0};
     list.count = theme_names(arena, &list.names);
     const char *current = theme_chosen();
-    const char **descs = arena_push_array(arena, const char *, (u64)MAX(list.count, 1));
-    PickerOptions options = {.prompt = "theme: ",
+    const char **rows = arena_push_array(arena, const char *, (u64)MAX(list.count, 1));
+    PickerOptions options = {.prompt = "theme ",
+                             .titles = "name\tset for",
                              .keep_order = true,
                              .moved = theme_on_moved,
                              .arena = arena,
@@ -530,17 +531,17 @@ static s32 command_themes(Args *a)
     for (s32 i = 0; i < list.count; i++)
     {
         bool dark = !strcmp(list.names[i], app.opt.theme_dark), light = !strcmp(list.names[i], app.opt.theme_light);
-        descs[i] = dark && light ? "rextty.opt.theme"
-                   : dark        ? "rextty.opt.theme's dark"
-                   : light       ? "rextty.opt.theme's light"
-                                 : "";
+        Buffer row = {.arena = arena};
+        picker_cell(&row, list.names[i]);
+        picker_cell(&row, dark && light ? "dark and light" : dark ? "dark" : light ? "light" : ""); // (the option)
+        buffer_append_byte(&row, 0);
+        rows[i] = (char *)row.p;
         if (!strcmp(list.names[i], current))
         {
             options.selected = i;
         }
     }
-    return picker_open_desc((const char *const *)list.names, descs, list.count, &options, theme_on_chosen, &list,
-                            sizeof list);
+    return picker_open(rows, list.count, &options, theme_on_chosen, &list, sizeof list);
 }
 
 static s32 command_theme(Args *a)

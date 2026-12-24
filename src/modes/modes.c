@@ -715,7 +715,7 @@ static void clue_draw(void)
                               clue_box.prefix[i]);
     }
     snprintf(title + MIN(used, sizeof title - 1), sizeof title - MIN(used, sizeof title - 1), " ");
-    screen_text(s, x0 + 2, y0, width - 4, title, o->c_tab_fg, bg, GHOSTTY_STYLE_FLAG_BOLD);
+    screen_text(s, x0 + 2, y0, width - 4, title, frame, bg, GHOSTTY_STYLE_FLAG_BOLD); // (as a float's)
     for (s32 i = 0; i < clue_box.n; i++)
     {
         s32 col = i / h, row = i % h;
@@ -723,6 +723,6 @@ static void clue_draw(void)
         const Clue *c = &clue_box.list[i];
         screen_text(s, x, y, keyw, c->key, o->c_tab_fg, bg, GHOSTTY_STYLE_FLAG_BOLD);
         screen_text(s, x + keyw + 2, y, MIN(descw, x0 + width - 2 - (x + keyw + 2)), c->desc,
-                    c->more ? o->c_match : COLOR_DEFAULT, bg, 0);
+                    c->more ? o->c_match : COLOR_PALETTE(6), bg, 0); // (as the pickers' <F1>)
     }
 }

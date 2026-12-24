@@ -30,13 +30,15 @@ typedef struct
 
 typedef struct
 {
-    const char *prompt; // "session "
+    const char *prompt; // "session " (a list: the thing it lists), "rename tab: " (a line to type)
     const char *note;   // something to know about the list, shown dim on the right (what its keys do is in `keys`)
-    const char *badge;  // a list: a description that starts with this word shows it bold, in the `ok` colour
     // a list: a line above the choices that can't be chosen: where you are (the current buffer, session...), so that
     // the first choice, chosen at the start, is where you were before
     const char *header;
-    const char *titles; // a list in columns: their names, above everything (picker_align)
+    // a list in columns: their names, above everything, a tab between two ("\tname\tstate": empty for one that says
+    // itself). Its rows, and the header, are cells then, each put with picker_cell: a column is as wide as what is in
+    // it, the last one has the room left, and one that is empty in every row is left out.
+    const char *titles;
     // keys that end it, given to `done` as written here; "<CR>" only says what enter does (given as NULL)
     PickerKey keys[PICKER_MAX_KEYS];
     bool keep_order; // filter only: don't sort by how well they match
@@ -52,19 +54,14 @@ typedef struct
     const char *refresh; // a list: the command that makes it, run again when Rex says it changed (picker_refresh)
     Arena *arena; // the minibuffer's from now on: released when it ends, after done (the context may point into it)
 } PickerOptions;
-// A list in columns. A row is its cells, each put with picker_cell (text from elsewhere is safe there), and
-// picker_align pads them (in place, into the arena), leaving out a column that is empty in every row; the last one has
-// the room left. titles: the columns' names, cells too ("#\tname": empty for one that says itself); returned as the
-// rows are.
+// a cell of a list's row (PickerOptions.titles): text from elsewhere is safe there
 static void picker_cell(Buffer *row, const char *text);
-static char *picker_align(Arena *arena, const char **rows, s32 count, const char *titles);
 typedef struct
 {
     bool on, dirty;
     char prompt[96], note[200];
     PickerKey keys[PICKER_MAX_KEYS]; // PickerOptions.keys
     bool help;                       // <F1>: its keys are shown
-    char badge[32];                  // PickerOptions.badge
     char refresh[32];                // PickerOptions.refresh
     bool refresh_due;                // what it lists changed: made again in the next tick
     bool keep_order, input, confirm;
@@ -100,8 +97,6 @@ typedef struct
 static void picker_free_history(void);
 // (from a CompleteFn)
 static void picker_complete_add(const char *word, const char *desc);
-static s32 picker_open_desc(const char *const *items, const char *const *descs, s32 n, const PickerOptions *o,
-                            PickDone done, const void *context, u64 context_size);
 // the minibuffer (items are copied)
 static s32 picker_open(const char *const *items, s32 n, const PickerOptions *o, PickDone done, const void *context,
                        u64 context_size);

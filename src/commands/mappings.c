@@ -54,7 +54,7 @@ static s32 mapping_check_rhs(const char *mode, const char *rhs)
         }
         if (key_plug_name(at, strlen(at), name, sizeof name) && !normal_is_command(name))
         {
-            fail("no NORMAL command %s (:normalcommands)", name);
+            fail("no normal command %s (:normalcommands)", name);
             return -1;
         }
     }
@@ -400,8 +400,10 @@ static s32 keys_pick(const char *modes, const char *lhs)
         fail("no mapping found"); // (Neovim's words)
         return -1;
     }
-    PickerOptions o = {.prompt = "keys ", .arena = list.arena};
-    o.titles = picker_align(list.arena, list.rows, list.count, "KEYS\tDESCRIPTION\tRUNS\tMODE\tFROM");
+    PickerOptions o = {.prompt = "key ",
+                       .titles = "key\tdescription\truns\tmode\tfrom",
+                       .keys = {{"<CR>", "close"}},
+                       .arena = list.arena};
     return picker_open(list.rows, list.count, &o, NULL, NULL, 0);
 }
 
@@ -466,7 +468,7 @@ static s32 command_map(Args *a)
     }
     if (how.buffer_id && (modes[0] == 't' || !how.buffer_id[0]))
     {
-        fail("a buffer's own keys are NORMAL mode's");
+        fail("a buffer's own keys are normal mode's");
         return -1;
     }
     for (const char *mode = modes; *mode; mode++)
@@ -484,7 +486,7 @@ static s32 command_unmap(Args *a)
 {
     if (!a->rest)
     {
-        fail("LHS");
+        fail("which keys");
         return -1;
     }
     const char *modes = command_map_modes(a->argv[0]);

@@ -141,7 +141,6 @@ static struct
     char **ids;
     char **lines;
     const char *header; // PickerOptions.header
-    const char *titles; // PickerOptions.titles
     s32 count, id_capacity, line_capacity;
     ChoiceDone done;
 } choice;
@@ -184,30 +183,6 @@ static void choice_put_first(const char *id)
     }
 }
 
-static void choice_align(const char *titles)
-{
-    if (!choice.count && !choice.header)
-    {
-        return;
-    }
-    const char **rows = arena_push_array(choice.arena, const char *, choice.count + 1);
-    for (s32 i = 0; i < choice.count; i++)
-    {
-        rows[i] = choice.lines[i];
-    }
-    s32 count = choice.count;
-    if (choice.header)
-    {
-        rows[count++] = choice.header;
-    }
-    choice.titles = picker_align(choice.arena, rows, count, titles);
-    for (s32 i = 0; i < choice.count; i++)
-    {
-        choice.lines[i] = (char *)rows[i];
-    }
-    choice.header = choice.header ? rows[count - 1] : NULL;
-}
-
 static void choice_on_pick(void *context, s32 index, const char *query, const char *key)
 {
     if (index >= 0 && index < choice.count)
@@ -217,7 +192,7 @@ static void choice_on_pick(void *context, s32 index, const char *query, const ch
     choice_free();
 }
 
-static s32 choice_open(const char *prompt, ChoiceDone done, const char *refresh, const char *empty)
+static s32 choice_open(PickerOptions picker_options, ChoiceDone done, const char *empty)
 {
     if (!choice.count && !choice.header)
     {
@@ -231,8 +206,7 @@ static s32 choice_open(const char *prompt, ChoiceDone done, const char *refresh,
         return -1;
     }
     choice.done = done;
-    PickerOptions picker_options = {
-        .prompt = prompt, .header = choice.header, .titles = choice.titles, .refresh = refresh};
+    picker_options.header = choice.header;
     if (picker_open((const char **)choice.lines, choice.count, &picker_options, choice_on_pick, NULL, 0))
     {
         choice_free();
@@ -399,8 +373,9 @@ static s32 command_windowtotab(Args *a)
         return -1;
     }
     choice_put_first(app.previous_tab);
-    choice_align(TAB_ROW_TITLES);
-    return choice_open("move the window to tab ", pane_on_pick_tab, NULL, NULL);
+    return choice_open(
+        (PickerOptions){.prompt = "move window to tab ", .titles = TAB_ROW_TITLES, .keys = {{"<CR>", "move it there"}}},
+        pane_on_pick_tab, NULL);
 }
 
 // :tabmove N (or :Ntabmove): after tab N (one before the first: first); +N, -N: N places on or back;
@@ -485,8 +460,9 @@ static s32 command_tabs(Args *a)
         }
     }
     choice_put_first(app.previous_tab);
-    choice_align(TAB_ROW_TITLES);
-    return choice_open("go to tab ", tabs_on_pick, "tabs", NULL);
+    return choice_open(
+        (PickerOptions){.prompt = "tab ", .titles = TAB_ROW_TITLES, .keys = {{"<CR>", "go to it"}}, .refresh = "tabs"},
+        tabs_on_pick, NULL);
 }
 
 // the tab, or the pane in a tab of its own, to another session; this one stays on screen
@@ -548,8 +524,10 @@ static s32 command_to_session(Args *a, bool pane)
         }
         scratch_end(scratch);
         choice_put_first(app.previous_session);
-        return choice_open(pane ? "move the buffer to session " : "move the tab to session ",
-                           pane ? pane_on_pick_session : tab_on_pick_session, NULL, NULL);
+        return choice_open((PickerOptions){.prompt = pane ? "move buffer to session " : "move tab to session ",
+                                           .titles = "name",
+                                           .keys = {{"<CR>", "move it there"}}},
+                           pane ? pane_on_pick_session : tab_on_pick_session, NULL);
     }
     if (!strcmp(which, "next") || !strcmp(which, "+"))
     {
@@ -902,8 +880,7 @@ static s32 command_floats(Args *a)
     const Json *layers = json_get(view_tab_json(app.active_tab), "layers");
     Arena *arena = arena_create(4096);
     s32 first = json_len(layers), size = first;
-    const char **names = arena_push_array(arena, const char *, size);
-    const char **descs = arena_push_array(arena, const char *, size);
+    const char **rows = arena_push_array(arena, const char *, size);
     char **layer_ids = arena_push_array(arena, char *, size);
     for (const Json *l = layers ? layers->child : NULL; l; l = l->next)
     { // (back to front in the view: filled from the end, front first)
@@ -918,8 +895,11 @@ static s32 command_floats(Args *a)
         snprintf(name, sizeof name, more > 0 ? "%s +%d" : "%s", title_of_block(block_id, title, sizeof title), more);
         first--;
         layer_ids[first] = arena_copy_text(arena, json_get_str(l, "layer_id", ""));
-        names[first] = arena_copy_text(arena, name);
-        descs[first] = !strcmp(json_get_str(l, "state", "normal"), "minimized") ? "minimized, still running" : "shown";
+        Buffer row = {.arena = arena};
+        picker_cell(&row, name);
+        picker_cell(&row, !strcmp(json_get_str(l, "state", "normal"), "minimized") ? "minimized" : "shown");
+        buffer_append_byte(&row, 0);
+        rows[first] = (char *)row.p;
     }
     FloatList list = {layer_ids + first, size - first};
     if (!list.count)
@@ -929,11 +909,11 @@ static s32 command_floats(Args *a)
         return 0;
     }
     PickerOptions picker_options = {.prompt = "float ",
+                                    .titles = "name\tstate",
                                     .keys = {{"<CR>", "bring it back"}, {"<C-x>", "minimize it"}},
                                     .keep_order = true,
                                     .arena = arena};
-    return picker_open_desc(names + first, descs + first, list.count, &picker_options, float_on_pick, &list,
-                            sizeof list);
+    return picker_open(rows + first, list.count, &picker_options, float_on_pick, &list, sizeof list);
 }
 
 // a pane named, or given back the name Rex makes for it (an empty name)
@@ -1096,7 +1076,7 @@ static s32 buffers_open(bool all)
                                              {all ? NULL : "<C-s>", "split down"},
                                              {all ? NULL : "<C-t>", "in a new tab"},
                                              {all ? NULL : "<C-g>", "go to its window"}},
-                                    .titles = picker_align(arena, lines, count, titles),
+                                    .titles = titles,
                                     .arena = arena};
     s32 first = !strcmp(items[0].block_id, app.focused_buffer) ? 1 : 0;
     picker_options.header = first ? lines[0] : NULL;
@@ -1234,8 +1214,11 @@ static s32 command_ports(Args *a)
         json_free(replies[i]);
     }
     scratch_end(scratch);
-    choice_align("port\taddress\tprogram\tbuffer");
-    return choice_open("open port ", ports_on_pick, "ports",
+    return choice_open((PickerOptions){.prompt = "port ",
+                                       .titles = "port\taddress\tprogram\tbuffer",
+                                       .keys = {{"<CR>", "open it in the browser"}},
+                                       .refresh = "ports"},
+                       ports_on_pick,
                        pane_count && unsupported == pane_count ? "this Rex server can't list ports"
                                                                : "nothing listens on a port in this tab's windows");
 }

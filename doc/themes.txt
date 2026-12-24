@@ -1,7 +1,7 @@
 *themes.txt*  Themes and colours
 
 ==============================================================================
-THEMES                                                              *themes*
+Themes                                                              *themes*
 
 A theme is a set of colours for the terminals and for rextty itself. |'theme'|
 names the theme to use, one for both or one for a dark desktop and one for a
@@ -28,7 +28,7 @@ With no theme, rextty in a terminal shows the terminal's own colours, and
 the app window uses `nvim_dark` and `nvim_light`.
 
 ==============================================================================
-A THEME'S COLOURS                                           *theme-colours*
+A theme's colours                                           *theme-colours*
 
 A table of colours, each `"#rrggbb"`: `foreground` and `background`, and if
 it likes `cursor`, `cursor_text`, `selection_background`,
@@ -52,7 +52,7 @@ A theme from another: >
     rextty.opt.theme = "my_nord"
 <
 ==============================================================================
-ONE COLOUR                                                         *colours*
+One colour                                                         *colours*
 
 As in Neovim, where `:colorscheme` sets the colours and `nvim_set_hl` changes
 one, |'theme'| shows a theme and |rextty.color.set()| changes one colour of
@@ -74,9 +74,9 @@ palette number or `"default"`:
   `message` `warn` `error` messages, warnings and errors (|messages|)
   `ok`                     an agent done (|activity-marks|)
   `select` `match`         the minibuffer's chosen line, the letters matched
-  `search` `search_current`  NORMAL's search: every match, the current one
+  `search` `search_current`  normal mode's search: every match, the current one
   `mode_text`              the mode's name in the bar
-  `mode_terminal` `mode_visual`  the bar's tint in TERMINAL and VISUAL
+  `mode_terminal` `mode_visual`  the bar's tint in terminal and visual mode
 
 `rextty.color.get(name)` reads one, `rextty.color.list()` gives them all.
 

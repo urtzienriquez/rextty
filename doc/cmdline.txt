@@ -1,9 +1,9 @@
 *cmdline.txt*  The `:` command line
 
 ==============================================================================
-THE COMMAND LINE                                                   *cmdline*
+The command line                                                   *cmdline*
 
-`:` in NORMAL mode opens the command line at the bottom of the screen, as in
+`:` in normal mode opens the command line at the bottom of the screen, as in
 Neovim. Type a command and <Enter>; <Esc> (or <C-c>, <C-g>, <C-[>) cancels.
 It runs commands, as Neovim's runs Ex commands:
 
@@ -29,7 +29,7 @@ A command that fails says why in red, naming the command and, where it isn't
 obvious, the words allowed: `tabmove: backward or forward`.
 
 ==============================================================================
-COMPLETION                                              *cmdline-completion*
+Completion                                              *cmdline-completion*
 
 <Tab> shows the choices for the word at the cursor, with their descriptions;
 none is chosen yet. Then <Tab> and <S-Tab> (or <C-n> and <C-p>) put one in and
@@ -48,7 +48,7 @@ still match; a space, or moving to another word, closes them.
                      holds, `rextty.opt.` the options.
 
 ==============================================================================
-HISTORY                                                    *cmdline-history*
+History                                                    *cmdline-history*
 
 <Up> and <Down> (and <C-p> and <C-n> while no choices are shown) go through
 earlier commands; with something typed, only those that start with it (`:lua`
@@ -56,7 +56,7 @@ then <Up>: your earlier `:lua` lines). The history is kept between runs, in
 `~/.local/state/rextty/history`.
 
 ==============================================================================
-EDITING                                                    *cmdline-editing*
+Editing                                                    *cmdline-editing*
 
 These work on every line you type: the command line, prompts, filters.
 

@@ -1,7 +1,7 @@
 *intro.txt*  What rextty is, starting it, its files
 
 ==============================================================================
-WHAT REXTTY IS                                                  *rextty* *intro*
+What rextty is                                                  *rextty* *intro*
 
 rextty is a client for the Rex server (|rex.txt|). Your shells and programs run
 inside Rex, so they keep running when rextty quits, and Rex brings them back
@@ -26,7 +26,7 @@ forward through where you have been (|:historyback|), floating windows
 (|program-resume|), and questions from your own Rex actions (|rex-ui|).
 
 ==============================================================================
-STARTING                                                       *rextty-start*
+Starting                                                       *rextty-start*
 
   rextty                       a window on the server's current session
   rextty {session}             a window on {session}, created if missing
@@ -63,11 +63,11 @@ With `--tui`, `kill -TSTP` gives the terminal back as it was, and rextty
 redraws when it continues (`fg`).
 
 ==============================================================================
-FILES                                                          *rextty-files*
+Files                                                          *rextty-files*
 
 ~/.config/rextty/init.lua        your configuration (|init.lua|)
 ~/.config/rextty/lua/            modules init.lua can `require()`
-~/.config/rextty/themes/NAME.lua themes of your own (|theme-files|)
+~/.config/rextty/themes/{name}.lua themes of your own (|theme-files|)
 ~/.config/rex/init.lua           Rex's own configuration, read by the server:
                                  keys, actions and modes for every Rex client
 ~/.local/share/rextty/sessions/  saved sessions (|:sessionsave|)
@@ -81,7 +81,7 @@ Each `~/.config`, `~/.local/share`, `~/.local/state` and `~/.cache` is the
 set.
 
 ==============================================================================
-ENVIRONMENT                                                *rextty-environment*
+Environment                                                *rextty-environment*
 
 REX_SERVER       the Rex server to attach to, as `-S` takes it (|remote|)
 REX_SOCKET       this machine's Rex server, a socket path; the default is
@@ -98,7 +98,7 @@ Rex sets these in its terminals, for the programs inside: `TERM_PROGRAM=rex`,
 `REX_BLOCK` (the buffer's block) and `BROWSER=rex-open` (|links|).
 
 ==============================================================================
-THE TUTOR                                                     *tutor* *:tutor*
+The tutor                                                     *tutor* *:tutor*
 
 :tutor [lesson]     Learn rextty by doing: a session "tutor" with the lessons
                     on the left and a shell to practise in on the right. Each

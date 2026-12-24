@@ -48,61 +48,36 @@ static void resume_on_reply(void *context, const Json *payload, const Json *erro
         app.message_until = time_now_ms() + 8000; // (long: time to read it)
         return;
     }
-    // first each row's words, then the columns as wide as what's in them
-    ArenaTemp scratch = scratch_begin(NULL);
-    struct Row
-    {
-        const char *program;
-        char status[160], cwd[400];
-        bool chosen;
-    } *row = arena_push_array(scratch.arena, struct Row, n);
+    Buffer b = {0};
     const char *home = getenv("HOME");
-    u64 hl = home ? strlen(home) : 0;
-    s32 wp = 4, ws = 4, k = 0;
-    for (const Json *r = recs->child; r && k < n; r = r->next, k++)
+    u64 home_size = home ? strlen(home) : 0;
+    for (const Json *r = recs->child; r; r = r->next)
     {
-        struct Row *w = &row[k];
-        w->program = json_get_str(r, "program", "?");
-        w->chosen = json_get_bool(r, "chosen", false);
-        if (w->chosen)
+        char status[160], folder[400];
+        const char *why = json_get_str(r, "untrusted_reason", ""), *cwd = json_get_str(r, "cwd", "");
+        if (json_get_bool(r, "chosen", false))
         {
-            snprintf(w->status, sizeof w->status, "comes back");
+            snprintf(status, sizeof status, "comes back");
         }
         else if (json_get_bool(r, "trusted", false))
         {
-            snprintf(w->status, sizeof w->status, "could come back");
+            snprintf(status, sizeof status, "could come back");
         }
         else
         {
-            const char *why = json_get_str(r, "untrusted_reason", "");
-            snprintf(w->status, sizeof w->status, "won't: %s", resume_reason(*why ? why : "no_rule"));
+            snprintf(status, sizeof status, "won't: %s", resume_reason(*why ? why : "no_rule"));
         }
-        const char *cwd = json_get_str(r, "cwd", "");
-        if (hl > 1 && !strncmp(cwd, home, hl) && (cwd[hl] == '/' || !cwd[hl]))
-        {
-            snprintf(w->cwd, sizeof w->cwd, "~%s", cwd + hl);
-        }
-        else
-        {
-            snprintf(w->cwd, sizeof w->cwd, "%s", cwd);
-        }
-        wp = MAX(wp, screen_text_columns(w->program)), ws = MAX(ws, screen_text_columns(w->status));
-    }
-    wp = MIN(wp, 20), ws = MIN(ws, MAX(30, app.scr.cols * 55 / 100));
-    Buffer b = {0};
-    for (s32 i = 0; i < k; i++)
-    {
-        buffer_append_text(&b, row[i].chosen ? "▶ " : "  ");
-        draw_text_cell(&b, row[i].program, wp);
-        buffer_append_text(&b, "  ");
-        draw_text_cell(&b, row[i].status, ws);
-        buffer_append_text(&b, "  ");
-        buffer_append_text(&b, row[i].cwd);
+        bool in_home = home_size > 1 && !strncmp(cwd, home, home_size) && (cwd[home_size] == '/' || !cwd[home_size]);
+        snprintf(folder, sizeof folder, "%s%s", in_home ? "~" : "", in_home ? cwd + home_size : cwd);
+        picker_cell(&b, json_get_str(r, "program", "?"));
+        picker_cell(&b, folder);
+        picker_cell(&b, status);
         buffer_append_byte(&b, '\n');
     }
-    scratch_end(scratch);
-    PickerOptions o = {
-        .prompt = "program resume ", .note = "▶ is what comes back after a server restart", .keep_order = true};
+    PickerOptions o = {.prompt = "program resume ",
+                       .titles = "program\tfolder\tafter a server restart",
+                       .keys = {{"<CR>", "close"}},
+                       .keep_order = true};
     ui_pick_text((char *)b.p, b.len, &o, NULL, NULL, 0);
     buffer_free(&b);
 }

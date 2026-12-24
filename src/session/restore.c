@@ -179,7 +179,7 @@ static Json *saved_load(const char *name, char *dir, u64 dirlen)
     }
     if (!data_dir("sessions", base, sizeof base))
     {
-        fail("no HOME to look in");
+        fail("$HOME isn't set: nowhere to look");
         return NULL;
     }
     snprintf(dir, dirlen, "%s/%s", base, name);

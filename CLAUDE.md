@@ -232,6 +232,10 @@ tells you the others.
   buffer is a running shell or program, a window a place that shows one, a tab a layout of windows. Rex's "window" is
   a tab here, its "block" a buffer, and "pane" is said only of Rex's actions. The GTK window is "the app window" in the
   help.)
+- **Look**: a list is columns with lowercase titles (`PickerOptions.titles`, rows of `picker_cell`), its prompt the thing
+  it lists (`tab `, no colon), what its keys do in `keys` (F1), where you are marked `%`; a line to type has a colon
+  (`rename tab: `). Arguments are `{name}`, optional ones `[name]`, as in the help. Words in capitals are only the mode's,
+  on the bar (`NORMAL`): messages, descriptions and the help say "normal mode".
 - **Verbs**: `new close only next previous rename move split focus navigate resize swap zoom
   balance send save restore delete increase decrease reset mute unread clear raise lower`.
 - **Arguments**: directions `left down up right`; neighbours `next previous` (`+` and `-`

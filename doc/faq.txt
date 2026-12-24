@@ -1,11 +1,11 @@
 *faq.txt*  Questions, troubleshooting, reporting a problem
 
 ==============================================================================
-QUESTIONS                                                              *faq*
+Questions                                                              *faq*
 
 How do I type into my shell?                                   *faq-typing*
-        rextty starts in NORMAL mode: press `i` for TERMINAL mode, and
-        <C-\><C-n> to come back (|modes.txt|). To start in TERMINAL mode:
+        rextty starts in normal mode: press `i` for terminal mode, and
+        <C-\><C-n> to come back (|modes.txt|). To start in terminal mode:
         |'start_mode'|.
 
 How do I quit?                                                   *faq-quit*
@@ -15,7 +15,7 @@ How do I quit?                                                   *faq-quit*
         clean.
 
 How do I copy text?                                              *faq-copy*
-        In NORMAL mode, `v`, move, `y` (|yanking|); or hold shift and
+        In normal mode, `v`, move, `y` (|yanking|); or hold shift and
         select with the terminal's mouse (|mouse-tui|).
 
 How do I find a key or a command?                                *faq-find*
@@ -43,7 +43,7 @@ How do I use another Rex server?                               *faq-server*
         for the `rex` command (|rex-cli|).
 
 ==============================================================================
-TROUBLESHOOTING                                            *troubleshooting*
+Troubleshooting                                            *troubleshooting*
 
   1. Try `rextty --clean`: the defaults, no init.lua (|--clean|). If the
      problem goes, it's in your config; `:reload` after each change.
@@ -67,7 +67,7 @@ Links don't open                                                  *faq-links*
         seconds (|links|).
 
 ==============================================================================
-REPORTING A PROBLEM                                              *reporting*
+Reporting a problem                                              *reporting*
 
 Say what you did, what you expected and what happened, with:
   - rextty's version (`:lua print(rextty.version)`) and `rex version`;

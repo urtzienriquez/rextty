@@ -43,12 +43,12 @@ zsh gets the same, as Ghostty's: rextty starts it with `ZDOTDIR` pointing at
 reads your own `.zshenv`; zsh then reads the rest of your startup files as
 always. At the first prompt, after them, it adds the marks to your prompt
 (`PS1` and `PS2`, as your hooks see them unchanged) and tells rextty the
-command line's length at each redraw, so that NORMAL mode can change the
+command line's length at each redraw, so that normal mode can change the
 command (|prompt-editing|) and an autosuggestion drawn after it isn't taken
 for part of it. Shells started before don't have it: open a new shell.
 
                                                               *shell-edits*
-zsh, and bash from 5.1, take NORMAL mode's changes in one step: the prompt
+zsh, and bash from 5.1, take normal mode's changes in one step: the prompt
 says so (OSC 7701;E), and rextty sends `ESC [ 7701 ~` with where the change
 goes and its text, which a widget of the integration (zle, `bind -x`) reads
 as data, never runs, and puts in the line; the shell draws it once, and its
@@ -74,7 +74,7 @@ it leaves.
 What a program copies (OSC 52: an editor's yank, Claude Code's `/copy`) goes
 to your clipboard when it comes from the focused window; a buffer out of sight
 can't overwrite it. In a terminal, rextty passes it on with OSC 52; in
-the app window, it sets the clipboard itself. A yank in NORMAL mode goes the same
+the app window, it sets the clipboard itself. A yank in normal mode goes the same
 way (|clipboard|).
 
 ==============================================================================
@@ -84,17 +84,17 @@ Rex sets `BROWSER=rex-open` in its terminals, so a link a program opens (a
 pull request, a sign-in page) opens in your browser, through rextty: from
 the `rex` command on this machine only, at most 5 in 30 seconds (|rex-open|).
 
-`:open {url}` opens one yourself, `gx` in NORMAL mode opens the link under the
+`:open {url}` opens one yourself, `gx` in normal mode opens the link under the
 cursor (an OSC 8 link, or a URL in the text) or the file named there, and in the app window ctrl+click
 opens one (the pointer becomes a hand while ctrl is held). Only http, https,
 mailto and file links, and paths of files, are opened; a link to a program or
 a `.desktop` file is refused, and so is a file of another machine, or one that
 isn't there.
                                                               *link-preview*
-A link is underlined while NORMAL mode's cursor is on it, and in the app window
+A link is underlined while normal mode's cursor is on it, and in the app window
 while the pointer is: a link a program made (OSC 8) always, a URL in the text
 while ctrl is held. A program's link can say anything, so where it goes shows
-in a box at the link while the pointer is on it, or after |K| on it in NORMAL
+in a box at the link while the pointer is on it, or after |K| on it in normal
 mode (as Neovim's hover; the box goes when the cursor leaves the link). What
 isn't ASCII shows as %XX there, so that nothing hides or imitates the host.
 
@@ -143,10 +143,10 @@ What agents do shows where they are (|'activity_marks'|):
     still one has stopped saying),
   ? waits for you (`warn`),
   ✓ is done, ✗ failed (`ok`, `error`), until you are on its window in
-    TERMINAL mode: shown isn't seen. In NORMAL mode the view stays where
+    terminal mode: shown isn't seen. In normal mode the view stays where
     you put it, so an agent that ends there keeps its mark, on another
     window or on the one you're on; `i` on it clears it, and <C-l>
-    does without leaving NORMAL mode.
+    does without leaving normal mode.
 A tab shows the most urgent of its buffers' (`2 docs ?`), in place of ●. A
 window out of the focus that waits, is done or failed has its outline (a
 float: its frame) in that colour, beside the window you're on.

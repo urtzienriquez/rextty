@@ -12,7 +12,7 @@ local r = rextty
 -- Named object first, with their unit. A wrong value is an error that says what
 -- is allowed; false turns off what can be off.
 
-r.opt.leader = "<Space>"            -- NORMAL mode's leader; Neovim key notation (<C-a>, ,) or Rex's (ctrl+a)
+r.opt.leader = "<Space>"            -- normal mode's leader; Neovim key notation (<C-a>, ,) or Rex's (ctrl+a)
 r.opt.start_mode = "normal"         -- the mode rextty starts in: "normal" or "terminal"
 r.opt.timeout_ms = 1000             -- keys you mapped that begin a longer sequence too run after this (false: never)
 r.opt.clue_delay_ms = 500           -- before the clue box lists the next keys of a sequence (false: never)
@@ -32,8 +32,8 @@ r.opt.window_borders = "thin"       -- split borders: "thin" (the focused window
 r.opt.window_dim_unfocused = 0.4    -- how much the windows without the focus fade, text and background (0 to 1; false: not at all)
 r.opt.window_resize_step = 5          -- cells per :resize without a count
 r.opt.tab_base_index = 1            -- the first tab's number
-r.opt.scroll_enters_normal = true   -- scrolling back with the wheel in TERMINAL mode goes to NORMAL (and back at the bottom)
-r.opt.yank_enters_terminal = false  -- y goes back to TERMINAL mode
+r.opt.scroll_enters_normal = true   -- scrolling back with the wheel in terminal mode goes to normal mode (and back at the bottom)
+r.opt.yank_enters_terminal = false  -- y goes back to terminal mode
 r.opt.yank_highlight_ms = 150       -- how long a yank's text stays lit; false: not lit
 r.opt.hidden = true                 -- a buffer without a window keeps running (:ls, :b, :bd); false: it ends
 r.opt.undo_seconds = 300            -- how long what ended can be undone (<leader>u, :undo), at most 600
@@ -53,7 +53,7 @@ r.opt.theme = false                 -- false: none (--tui: the terminal's colour
 
 -- the app window's font
 r.opt.font_family = "JetBrainsMono Nerd Font"
-r.opt.font_size = 13                -- points (4-96); + and - in NORMAL mode change it for now
+r.opt.font_size = 13                -- points (4-96); + and - in normal mode change it for now
 r.opt.font_features = ""            -- HarfBuzz's, e.g. "-calt" (no contextual ligatures), "ss01"
 
 -- One colour of what is shown, as Neovim's nvim_set_hl: the theme's by name (palette colours by number) and
@@ -65,7 +65,7 @@ r.opt.font_features = ""            -- HarfBuzz's, e.g. "-calt" (no contextual l
 -- r.autocmd.set("theme_changed", function(args) r.color.set("border_active", "#ff8800") end)
 -- A theme from another: local t = r.theme.get("nord"); t.background = "#000000"; r.theme.set("my_nord", t)
 
--- With a bar (mode, session and tabs at the left; keys so far and NORMAL's line at the right): text of your own
+-- With a bar (mode, session and tabs at the left; keys so far and normal mode's line at the right): text of your own
 -- at its right end, and a tab's title.
 -- r.opt.bar_right = function() return " " .. os.date("%H:%M") .. " " end
 -- r.opt.tab_title = function(tab) return tab.name end
@@ -74,12 +74,12 @@ r.opt.font_features = ""            -- HarfBuzz's, e.g. "-calt" (no contextual l
 -- As Neovim's mappings, over rextty's defaults and ~/.config/rex/init.lua's keys.
 -- <leader>fk (:keys) lists what every key does; <leader><space> (:commands) finds any command.
 --
--- rextty is modal, like Neovim: NORMAL (keys move through the text and run
--- rextty's keys; space is the leader) and TERMINAL (i; every key goes to the
--- program but ctrl+\ ctrl+n, back to NORMAL, and the keys of mode "").
+-- rextty is modal, like Neovim: normal mode (keys move through the text and run
+-- rextty's keys; space is the leader) and terminal mode (i; every key goes to the
+-- program but ctrl+\ ctrl+n, back to normal mode, and the keys of mode "").
 --
 -- rextty.keymap.set(mode, lhs, rhs, opts)
---   mode: "n" (NORMAL), "t" (TERMINAL), "" (every mode), "v" (selecting),
+--   mode: "n" (normal), "t" (terminal), "" (every mode), "v" (selecting),
 --         "o" (after y), a Rex mode's name, or a list of them
 --   lhs:  Neovim notation: "<leader>aa", "gx", "<C-w>v", "<M-h>"; or a list
 --   rhs:  the keys typed in its place ("<C-d>zz", ":split<CR>", "<Cmd>split<CR>",
@@ -112,7 +112,7 @@ end, { desc = "open a project session" })
 
 -- r.keymap.del("n", "<leader>wo")  -- remove a binding, a default or one from Rex
 
--- NORMAL mode's text keys (hjkl, w, gg, v, y, /, ...) are Neovim's. Change them in
+-- normal mode's text keys (hjkl, w, gg, v, y, /, ...) are Neovim's. Change them in
 -- "n", "v" or "o"; :normalcommands lists what they can do.
 -- map("n", "<C-d>", "<C-d>zz")     -- half a page, with the cursor in the middle
 -- map("n", "<C-u>", "<C-u>zz")
@@ -121,7 +121,7 @@ end, { desc = "open a project session" })
 -- map("n", "<C-j>", "]]")
 -- A function sees the count typed before the key; with expr it returns the keys to type:
 -- map("n", "j", function() return r.v.count == 0 and "3j" or "j" end, { expr = true })
--- map("t", "<C-[>", "<C-\\><C-n>")  -- another key back to NORMAL (kitty protocol)
+-- map("t", "<C-[>", "<C-\\><C-n>")  -- another key back to normal mode (kitty protocol)
 
 -- A buffer's own keys, as Neovim's ftplugins: when the focused buffer's buffertype changes (help,
 -- tutor, or the program in it: nvim, lazygit, claude, bash), rextty runs
@@ -167,7 +167,7 @@ end, { pattern = "tests", desc = "say when the tests fail" })
 -- The API ---------------------------------------------------------------------
 -- r.cmd("split down")                 run any command line (nil, err on failure)
 -- r.cmd.split("down")                 the same, as vim.cmd does
--- r.feedkeys("<leader>ff")                keys as if typed, in the mode rextty is in (:normal KEYS: in NORMAL mode); r.feedkeys(keys, "n"): not mapped
+-- r.feedkeys("<leader>ff")                keys as if typed, in the mode rextty is in (:normal {keys}: in normal mode); r.feedkeys(keys, "n"): not mapped
 -- r.keymap.set/del/get/list/group         mappings ({ lhs, mode, rhs or callback, desc, expr, remap, nowait, buffer, source, active })
 -- r.v.count, r.v.count1                   the count typed before a mapping's keys (none: 0, 1)
 -- r.command.set/del/list                  your commands ({ name, desc })

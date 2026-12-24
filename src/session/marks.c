@@ -524,7 +524,7 @@ static s32 mark_set(u32 name)
     Point at;
     if (!normal_where(&pane, &at))
     {
-        fail("mark: in NORMAL mode");
+        fail("mark: in normal mode");
         return -1;
     }
     if (name == '"')
@@ -948,8 +948,9 @@ static s32 command_marks(Args *a)
         mark_add_row(id, id, &items[i]);
     }
     scratch_end(scratch);
-    choice_align("mark\t" MARK_ROW_TITLES);
-    return choice_open("go to mark ", mark_on_pick, NULL, "no marks");
+    return choice_open(
+        (PickerOptions){.prompt = "mark ", .titles = "mark\t" MARK_ROW_TITLES, .keys = {{"<CR>", "go to it"}}},
+        mark_on_pick, "no marks");
 }
 
 // the marks a :markdelete names (letters and ranges: a b, a-d, A), deleted; -1 and fail
@@ -1041,8 +1042,9 @@ static s32 command_jumps(Args *a)
         mark_add_row(id, head, &items[i]);
     }
     scratch_end(scratch);
-    choice_align("jump\t" MARK_ROW_TITLES);
-    return choice_open("go to jump ", jump_on_pick, NULL, "no jumps");
+    return choice_open(
+        (PickerOptions){.prompt = "jump ", .titles = "jump\t" MARK_ROW_TITLES, .keys = {{"<CR>", "go to it"}}},
+        jump_on_pick, "no jumps");
 }
 
 static s32 command_jumpclear(Args *a)

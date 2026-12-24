@@ -1,7 +1,7 @@
 *gui.txt*  The app window: rextty in a window of its own
 
 ==============================================================================
-THE WINDOW                                                     *rextty-window*
+The window                                                     *rextty-window*
 
 The rest of this help calls it the app window: a window by itself is a place
 that shows a buffer (|window|).
@@ -20,10 +20,10 @@ light hinting, HarfBuzz shaping (ligatures), linear-corrected blending, and
 its own crisp box-drawing and powerline glyphs.
 
 ==============================================================================
-THE FONT
+The font
 
 |'font_family'|, |'font_size'| and |'font_features'| (|gui-font|). `+`, `-` and
-`=` in NORMAL mode change the size for now (|:fontincrease|).
+`=` in normal mode change the size for now (|:fontincrease|).
 
 Symbols are drawn as Ghostty draws them: as emoji only where Unicode says so
 by default (⚡ is an emoji, ⚠ a text symbol in the text's colour), or where the
@@ -31,7 +31,7 @@ program asks with a variation selector (⚠️ is an emoji). The bar's marks are
 Nerd Font symbols, which the default font has.
 
 ==============================================================================
-KEYS                                                              *gui-keys*
+Keys                                                              *gui-keys*
 
 Keys go through libghostty-vt's encoder, so the kitty keyboard protocol,
 modifyOtherKeys and input methods (dead keys, compose) work as in Ghostty.
@@ -50,7 +50,7 @@ Files dropped on a buffer's window are typed into it as paths.
 The mouse: |mouse-gui|.
 
 ==============================================================================
-LIGHT AND DARK                                                  *gui-scheme*
+Light and dark                                                  *gui-scheme*
 
 The app window follows the desktop when it switches between light and dark, at
 once, with |'theme'|'s theme for each. The programs inside hear of it too:
@@ -58,7 +58,7 @@ rextty gives Rex the colours, so Neovim, say, sees a light or dark
 background.
 
 ==============================================================================
-SPEED                                                            *gui-stats*
+Speed                                                            *gui-stats*
 
 Set `REXTTY_STATS=1` with `REXTTY_LOG` to log how long frames take.
 `rextty.opt.font_features = "-calt"` makes shaping text cheaper.

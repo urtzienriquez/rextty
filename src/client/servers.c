@@ -371,41 +371,48 @@ static bool servers_is_current(const char *label)
     return label ? !strcasecmp(app.rex.address.label, label) : address_is_local(&app.rex.address);
 }
 
+static const char *servers_row(Arena *arena, bool current, const char *name, const char *address)
+{
+    Buffer row = {.arena = arena};
+    picker_cell(&row, current ? "%" : "");
+    picker_cell(&row, name);
+    picker_cell(&row, address);
+    buffer_append_byte(&row, 0);
+    return (char *)row.p;
+}
+
 static s32 command_servers(Args *a)
 {
     Arena *arena = arena_create(4096);
     ServerHost *hosts;
     s32 host_count = servers_list(arena, &hosts);
-    const char **names = arena_push_array(arena, const char *, (u64)host_count + 1);
-    const char **descs = arena_push_array(arena, const char *, (u64)host_count + 1);
+    const char **rows = arena_push_array(arena, const char *, (u64)host_count + 1);
     ServerList list = {arena_push_array(arena, const char *, (u64)host_count + 1), 0};
-    PickerOptions options = {.prompt = "server: ", .keep_order = true, .arena = arena};
+    PickerOptions options = {.prompt = "server ",
+                             .titles = "\tname\taddress",
+                             .note = "rex hosts add: adds one",
+                             .keys = {{"<CR>", "attach to it"}},
+                             .keep_order = true,
+                             .arena = arena};
     for (s32 i = -1; i < host_count; i++)
     {
-        const char *label = i < 0 ? NULL : hosts[i].label, *name = label ? label : "this machine";
-        const char *endpoint = label ? hosts[i].endpoints[0] : "";
-        if (servers_is_current(label))
+        const char *label = i < 0 ? NULL : hosts[i].label;
+        bool current = servers_is_current(label);
+        const char *row =
+            servers_row(arena, current, label ? label : "this machine", label ? hosts[i].endpoints[0] : "");
+        if (current)
         { // (above the choices)
-            char line[700];
-            snprintf(line, sizeof line, "%s   (now)  %s", name, endpoint);
-            options.header = arena_copy_text(arena, line);
+            options.header = row;
             continue;
         }
-        names[list.count] = name, descs[list.count] = endpoint;
+        rows[list.count] = row;
         list.labels[list.count++] = label;
     }
     if (!address_is_local(&app.rex.address) && !app.rex.address.label[0])
     { // (reached by an address of its own, not in the list)
-        char note[600];
-        snprintf(note, sizeof note, "now: %s; rex hosts add NAME ADDRESS adds a server to the list",
-                 address_name(&app.rex.address));
-        options.note = arena_copy_text(arena, note);
+        options.header = servers_row(arena, true, "", address_name(&app.rex.address));
     }
-    else
-    {
-        options.note = "rex hosts add NAME ADDRESS adds one";
-    }
-    return picker_open_desc(names, descs, list.count, &options, servers_on_chosen, &list, sizeof list);
+    return picker_open(rows, list.count, &options, servers_on_chosen, &list, sizeof list);
 }
 
 static s32 command_server(Args *a)

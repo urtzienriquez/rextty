@@ -1,6 +1,6 @@
 *help.txt*  rextty: a Rex client that draws terminals with Ghostty's engine
 
-                              RExTTY HELP
+                              rextty help
 
 Move around:  `j` `k`, `ctrl+d` `ctrl+u`, `gg` `G`, `/` to search, as in Neovim.
 Follow links: put the cursor on a link (underlined) and press <CR> or <C-]>.
@@ -12,7 +12,7 @@ Look up:      `:help {topic}` from anywhere, with <Tab> to complete, or `K` on
 New here?     `:tutor` teaches rextty by doing, in a session of its own.
 
 ==============================================================================
-CONTENTS                                                     *help-contents*
+Contents                                                     *help-contents*
 
 Getting started
 |intro.txt|        what rextty is, starting it, files and the environment
@@ -20,8 +20,8 @@ Getting started
 |tutor|            the tutor: rextty in nine short lessons
 
 Using rextty
-|modes.txt|        NORMAL, TERMINAL, visual, after an operator; the clue box
-|normal.txt|       NORMAL mode: moving through text, searching, selecting, yanking
+|modes.txt|        normal and terminal mode, visual, after an operator; the clue box
+|normal.txt|       normal mode: moving through text, searching, selecting, yanking
 |keys.txt|         key notation, the leader, rextty's keys, Rex's keymap
 |cmdline.txt|      the `:` command line: completion, history, `!`
 |commands.txt|     every command, by the object it acts on
@@ -42,13 +42,13 @@ The app window
 |gui.txt|          the app window: fonts, keys, the clipboard, dropping files
 
 Reference
-|index.txt|        every command, option, action, NORMAL command and key
+|index.txt|        every command, option, action, normal command and key
 |faq.txt|          questions, troubleshooting, reporting a problem
 
 ==============================================================================
-READING HELP                                                    *help-format*
+Reading help                                                    *help-format*
 
-The help is plain text in Neovim's format, read in NORMAL mode (|normal.txt|):
+The help is plain text in Neovim's format, read in normal mode (|normal.txt|):
 everything that moves, searches and yanks there works here.
 
   `*tag*`      defines a tag: what `:help` jumps to. Tags are named as Neovim
@@ -75,7 +75,7 @@ it is never saved with the session (|:sessionsave|). `:help` again reuses it.
                     `g?` does the same (|g?|).
 
                                                                 *help-keys*
-In the help window, in NORMAL mode (the help's bufferplugin, |bufferplugin|: a
+In the help window, in normal mode (the help's bufferplugin, |bufferplugin|: a
 `~/.config/rextty/bufferplugin/help.lua` of yours can change them):
   <CR>, <C-]>     follow the link under the cursor, else look up the word
                   (`help-follow`)
@@ -88,7 +88,7 @@ In the help window, in NORMAL mode (the help's bufferplugin, |bufferplugin|: a
   `gx`            follow a link (|gx|); a mouse click with ctrl in the app window
 
                                                                 *K*
-K                   In NORMAL mode, in any window: the help for the WORD under
+K                   In normal mode, in any window: the help for the WORD under
                     the cursor. Marks around it are left out, so `K` works on
                     `|:tabnew|`, `'leader'.` and `rextty.keymap.set(),`. On a
                     link, a box with where it goes (|link-preview|).

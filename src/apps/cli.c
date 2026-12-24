@@ -3,23 +3,23 @@
 
 static void cli_usage(FILE *f)
 {
-    fputs("usage: rextty [SESSION]              a window attached to SESSION (created if it doesn't\n"
+    fputs("usage: rextty [session]              a window attached to {session} (created if it doesn't\n"
           "                                     exist), or to the server's current session\n"
-          "       rextty --tui [SESSION]        the same in this terminal (with no display: always)\n"
+          "       rextty --tui [session]        the same in this terminal (with no display: always)\n"
           "       rextty --clean ...            the same with the defaults: no init.lua\n"
-          "       rextty -S SERVER ...          the same on another Rex server: a label of `rex hosts`,\n"
-          "                                     a host, https://HOST, http://HOST:PORT or\n"
-          "                                     ssh://[USER@]HOST (also $REX_SERVER)\n"
+          "       rextty -S {server} ...        the same on another Rex server: a label of `rex hosts`,\n"
+          "                                     a host, https://{host}, http://{host}:{port} or\n"
+          "                                     ssh://[{user}@]{host} (also $REX_SERVER)\n"
           "       rextty sessions               list the sessions\n"
-          "       rextty sessionrestore [NAME]  bring back a saved session and attach to it\n"
-          "                                     (open already: attach; no NAME: list them)\n"
-          "       rextty sessionclose NAME      end a session and its programs\n"
+          "       rextty sessionrestore [name]  bring back a saved session and attach to it\n"
+          "                                     (open already: attach; no name: list them)\n"
+          "       rextty sessionclose {name}    end a session and its programs\n"
           "       rextty serverstop [-y]        close every session and stop the Rex server\n"
           "       rextty events [N]             print the server's events for N seconds (10)\n"
-          "       rextty help [TOPIC]           read the help (:help) from TOPIC on\n"
+          "       rextty help [topic]           read the help (:help) from {topic} on\n"
           "\n"
           "The commands are the ones of rextty's command line (:sessions, :sessionrestore...).\n"
-          "Configuration: ~/.config/rextty/init.lua. Keys: space f k, or :keys.\n",
+          "Configuration: ~/.config/rextty/init.lua. Keys: <Space>fk, or :keys.\n",
           f);
 }
 

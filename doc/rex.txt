@@ -1,7 +1,7 @@
 *rex.txt*  The Rex server, and how rextty uses it
 
 ==============================================================================
-THE SERVER                                                     *rex* *rex-server*
+The server                                                     *rex* *rex-server*
 
 Rex is a server that holds terminals and the programs in them. Clients (the
 Rex app, rextty, the `rex` command) attach to it and show them;
@@ -15,7 +15,7 @@ clean session. `rextty serverstop -y` does it from a shell. To stop the server
 and have it bring the sessions back when it next starts: `rex server stop`.
 
 ==============================================================================
-WHAT REX HOLDS                                                   *rex-objects*
+What Rex holds                                                   *rex-objects*
 
 Rex's words and rextty's, which are Neovim's:
 
@@ -32,7 +32,7 @@ Every client sees the same sessions. Two clients on one session show the same
 windows; the one you used last sets the windows' sizes (|window-size|).
 
 ==============================================================================
-ACTIONS                                                          *rex-actions*
+Actions                                                          *rex-actions*
 
 You use rextty with its commands and Lua. Actions are Rex's side: the names
 Rex's own init.lua binds keys to, the same in every Rex client. You meet them
@@ -53,7 +53,7 @@ Only on this machine's server: a command can run programs here (`:lua`,
 `:open`), so such a binding of another machine's server is left out.
 
 ==============================================================================
-REX'S KEYMAP                                                      *rex-keymap*
+Rex's keymap                                                      *rex-keymap*
 
 rextty sends Rex its defaults, and Rex gives back the keymap in force with its
 init.lua's keys in it. Your mappings, which are keys (|mapping|), stay in
@@ -100,7 +100,7 @@ nothing matching answers the text typed.
 A call another client asks rextty to make for it is declined at once.
 
 ==============================================================================
-THE REX COMMAND                                                      *rex-cli*
+The Rex command                                                      *rex-cli*
 
 The `rex` command works with rextty too. The ones you'll use most:
 
@@ -124,7 +124,7 @@ socket: `rex -S unix:///path/to.sock --autostart=false ls`. The `rex` command
 doesn't read `REX_SOCKET`.
 
 ==============================================================================
-PROGRAM STATUS                                                 *rex-status*
+Program status                                                 *rex-status*
 
 Programs tell Rex what they are doing with OSC 7501: working, done, failed,
 or waiting for you, with why (needs permission, has a question, needs a

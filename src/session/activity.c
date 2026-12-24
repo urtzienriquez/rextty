@@ -1268,6 +1268,8 @@ static s32 command_activity(Args *a)
         choice_add(id, (char *)row.p);
     }
     scratch_end(scratch);
-    choice_align("state\tsession\tprogram\tmessage");
-    return choice_open("activity ", activity_on_pick, NULL, "no program is doing anything");
+    return choice_open((PickerOptions){.prompt = "activity ",
+                                       .titles = "state\tsession\tprogram\tmessage",
+                                       .keys = {{"<CR>", "go to it"}}},
+                       activity_on_pick, "no program is doing anything");
 }

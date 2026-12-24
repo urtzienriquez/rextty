@@ -304,21 +304,6 @@ static bool help_line_is_rule(const char *line, u64 size)
     return true;
 }
 
-// a heading: words in capitals before its tags ("OPTIONS  *options*")
-static bool help_line_is_heading(const char *line, u64 size)
-{
-    s32 letters = 0;
-    for (u64 i = 0; i < size && line[i] != '*'; i++)
-    {
-        if (islower((u8)line[i]))
-        {
-            return false;
-        }
-        letters += isupper((u8)line[i]) != 0;
-    }
-    return letters >= 2;
-}
-
 // one page: example blocks (after a line ending in ">", until "<" or a line that isn't indented) in their colour
 static void help_render_page(Buffer *out, const char *text, bool ansi)
 {
@@ -327,7 +312,7 @@ static void help_render_page(Buffer *out, const char *text, bool ansi)
         buffer_append_text(out, text);
         return;
     }
-    bool example = false;
+    bool example = false, after_rule = false;
     for (const char *line = text; *line;)
     {
         const char *newline = strchr(line, '\n');
@@ -352,7 +337,7 @@ static void help_render_page(Buffer *out, const char *text, bool ansi)
         {
             bool starts_example = size && line[size - 1] == '>' && (size == 1 || line[size - 2] == ' ');
             u64 shown = starts_example ? size - 1 : size;
-            bool heading = help_line_is_heading(line, shown);
+            bool heading = after_rule && shown && line[0] != ' '; // ("Options  *options*")
             if (heading)
             {
                 buffer_append_text(out, HELP_SGR_HEADING);
@@ -364,6 +349,7 @@ static void help_render_page(Buffer *out, const char *text, bool ansi)
             }
             example = starts_example;
         }
+        after_rule = help_line_is_rule(line, size) && line[0] == '=';
         buffer_append_byte(out, '\n');
         line += size + (newline != NULL);
     }
@@ -376,7 +362,7 @@ static void help_index(Buffer *out)
     buffer_append_text(out, "*index.txt*  Every command, option, action and key, in one list\n\n"
                             "rextty writes this page itself, from its own tables.\n\n");
     buffer_append_text(out, "==============================================================================\n"
-                            "COMMANDS                                                     *index-commands*\n\n");
+                            "Commands                                                     *index-commands*\n\n");
     for (u64 i = 0; i < array_count(commands); i++)
     {
         char tag[64];
@@ -384,7 +370,7 @@ static void help_index(Buffer *out)
         buffer_printf(out, "%-22s %s\n", tag, commands[i].help);
     }
     buffer_append_text(out, "\n==============================================================================\n"
-                            "OPTIONS                                                       *index-options*\n\n");
+                            "Options                                                       *index-options*\n\n");
     for (u64 i = 0; i < array_count(options); i++)
     {
         char tag[64];
@@ -392,7 +378,7 @@ static void help_index(Buffer *out)
         buffer_printf(out, "%s\n", tag);
     }
     buffer_append_text(out, "\n==============================================================================\n"
-                            "ACTIONS                                                       *index-actions*\n\n"
+                            "Actions                                                       *index-actions*\n\n"
                             "Rex's actions that rextty performs: what a key in Rex's init.lua can be bound\n"
                             "to (|rex-actions|). Each runs the command named; |:action| runs one.\n\n");
     for (u64 i = 0; i < array_count(actions); i++)
@@ -407,9 +393,9 @@ static void help_index(Buffer *out)
         buffer_append_byte(out, '\n');
     }
     buffer_append_text(out, "\n==============================================================================\n"
-                            "NORMAL MODE                                                    *index-normal*\n\n"
-                            "NORMAL mode's commands by name (in a mapping: |<Plug>|), with their\n"
-                            "keys (|normal.txt|). n: NORMAL, v: visual, o: after an operator.\n\n");
+                            "Normal mode                                                    *index-normal*\n\n"
+                            "Normal mode's commands by name (in a mapping: |<Plug>|), with their\n"
+                            "keys (|normal.txt|). n: normal, v: visual, o: after an operator.\n\n");
     for (s32 cmd = 0; cmd < NCMDS; cmd++)
     {
         char keys[160] = "";
@@ -427,9 +413,9 @@ static void help_index(Buffer *out)
     keymap_leader_name(leader, sizeof leader);
     buffer_printf(out,
                   "\n==============================================================================\n"
-                  "DEFAULT KEYS                                                    *index-keys*\n\n"
+                  "Default keys                                                    *index-keys*\n\n"
                   "rextty's own keys (|keys.txt|), with the leader (|'leader'|) as it is now:\n"
-                  "%s. In TERMINAL mode: t; in NORMAL mode: n; in both: nt.\n\n",
+                  "%s. In terminal mode: t; in normal mode: n; in both: nt.\n\n",
                   leader);
     for (u64 i = 0; i < array_count(keymap_defaults); i++)
     {

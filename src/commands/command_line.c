@@ -91,17 +91,17 @@ static s32 command_search(Args *a)
 static s32 command_normalcommands(Args *a)
 {
     Buffer b = {0};
-    s32 wn = 4;
     for (s32 i = 0; i < NCMDS; i++)
     {
-        wn = MAX(wn, screen_text_columns(normal_commands[i].name));
+        picker_cell(&b, normal_commands[i].name);
+        picker_cell(&b, normal_commands[i].desc);
+        buffer_append_byte(&b, '\n');
     }
-    for (s32 i = 0; i < NCMDS; i++)
-    {
-        draw_text_cell(&b, normal_commands[i].name, MIN(wn, 30));
-        buffer_printf(&b, "  %s\n", normal_commands[i].desc);
-    }
-    PickerOptions o = {.prompt = "normal command ", .note = "a mapping runs one as <Plug>(name)", .keep_order = true};
+    PickerOptions o = {.prompt = "normal command ",
+                       .titles = "name\tdescription",
+                       .note = "a mapping runs one as <Plug>(name)",
+                       .keys = {{"<CR>", "close"}},
+                       .keep_order = true};
     s32 r = ui_pick_text((char *)b.p, b.len, &o, NULL, NULL, 0);
     buffer_free(&b);
     return r;
@@ -127,7 +127,7 @@ static s32 command_action(Args *a)
 {
     if (!a->rest)
     {
-        fail("action: NAME [ARGS]");
+        fail("action: {name} [args]");
         return -1;
     }
     return action_line(a->rest);
@@ -137,8 +137,8 @@ static s32 command_commands(Args *a);
 
 // Every command: its name, its function, the words its first argument takes (for completion:
 // words, or @session @pane @hidden @saved @tab @action @option @theme @help @lesson for the names of those; :set
-// completes its own, in command_complete), and its help, "ARGS what it does". Names are the object and the verb fused,
-// as in Neovim (CLAUDE.md, The API).
+// completes its own, in command_complete), and its help, "{args} what it does". Names are the object and the verb
+// fused, as in Neovim (CLAUDE.md, The API).
 typedef struct
 {
     const char *name;
@@ -161,50 +161,50 @@ static const Command commands[] = {
     {"serverstop",      command_serverstop,      NULL,                                 "close every session and stop the Rex server (! skips the question)"},
     {"redraw",          command_redraw,          NULL,                                 "draw the screen again, and clear this buffer's done or failed mark"},
     {"reload",          command_reload,          NULL,                                 "run init.lua again (Rex's too)"},
-    {"lua",             command_lua,             NULL,                                 "CODE run Lua"},
-    {"echo",            command_echo,            NULL,                                 "[TEXT] show a message (none: clear the one shown)"},
+    {"lua",             command_lua,             NULL,                                 "{code} run Lua"},
+    {"echo",            command_echo,            NULL,                                 "[text] show a message (none: clear the one shown)"},
     {"messages",        command_messages,        "clear",                              "[clear] the messages so far, the last first (clear: forget them)"},
-    {"open",            command_open,            NULL,                                 "URL open a link (or a file) in the desktop's app for it"},
-    {"help",            command_help,            "@help",                              "[TOPIC] the help for a topic: a command (:tabnew), option ('leader'), key, Lua function"},
-    {"tutor",           command_tutor,           "@lesson",                            "[LESSON] learn rextty by doing: lessons beside a shell, in a session of their own"},
-    {"action",          command_action,          "@action",                            "NAME [ARGS] perform an action (pane.split direction=down)"},
+    {"open",            command_open,            NULL,                                 "{url} open a link (or a file) in the desktop's app for it"},
+    {"help",            command_help,            "@help",                              "[topic] the help for a topic: a command (:tabnew), option ('leader'), key, Lua function"},
+    {"tutor",           command_tutor,           "@lesson",                            "[lesson] learn rextty by doing: lessons beside a shell, in a session of their own"},
+    {"action",          command_action,          "@action",                            "{name} [args] perform an action (pane.split direction=down)"},
     {"undo",            command_undo,            NULL,                                 "bring back what you closed or hid last, its programs still running"},
     {"historyback",     command_historyback,     NULL,                                 "go back to the window you were in (in any session)"},
     {"historyforward",  command_historyforward,  NULL,                                 "return to where historyback left"},
     {"marks",           command_marks,           NULL,                                 "this buffer's marks and the global ones (m), to go to one"},
-    {"markdelete",      command_markdelete,      NULL,                                 "MARKS delete marks: letters and ranges (a b, a-d, A)"},
+    {"markdelete",      command_markdelete,      NULL,                                 "{marks} delete marks: letters and ranges (a b, a-d, A)"},
     {"jumps",           command_jumps,           NULL,                                 "the jump list (<C-o> and <C-i>), to go to a place on it"},
     {"jumpclear",       command_jumpclear,       NULL,                                 "empty the jump list"},
-    {"mode",            command_mode,            "normal terminal",                    "normal|terminal NORMAL: rextty's keys and the buffer's text; TERMINAL: keys go to the program"},
-    {"set",             command_set,             "@option",                            "[NAME? NAME=VALUE NAME noNAME] show or set options, as Neovim's (none: list them)"},
-    {"normal",          command_normal,          NULL,                                 "[KEYS] run keys as typed in NORMAL mode (<leader>ff, 3k), then back (! as if none were mapped); none: one command typed next"},
-    {"search",          command_search,          "backward forward next previous",     "[backward|next|previous] search the buffer's text (NORMAL mode); next, previous: the last search's next match, or the one before"},
+    {"mode",            command_mode,            "normal terminal",                    "normal|terminal keys for rextty and the buffer's text, or for the program"},
+    {"set",             command_set,             "@option",                            "[{name}? {name}={value} {name} no{name}] show or set options, as Neovim's (none: list them)"},
+    {"normal",          command_normal,          NULL,                                 "[keys] run keys as typed in normal mode (<leader>ff, 3k), then back (! as if none were mapped); none: one command typed next"},
+    {"search",          command_search,          "backward forward next previous",     "[backward|next|previous] search the buffer's text (normal mode); next, previous: the last search's next match, or the one before"},
     // keys, as Neovim's :map and its family (the letter: the mode; with nore, the keys aren't mapped again)
-    {"map",             command_map,             NULL,                                 "[LHS RHS] map keys to keys in NORMAL mode, selecting and after an operator (none: list them)"},
-    {"nmap",            command_map,             NULL,                                 "[LHS RHS] the same, in NORMAL mode"},
-    {"vmap",            command_map,             NULL,                                 "[LHS RHS] the same, while selecting"},
-    {"xmap",            command_map,             NULL,                                 "[LHS RHS] the same, while selecting"},
-    {"omap",            command_map,             NULL,                                 "[LHS RHS] the same, after an operator"},
-    {"tmap",            command_map,             NULL,                                 "[LHS RHS] the same, in TERMINAL mode"},
-    {"noremap",         command_map,             NULL,                                 "[LHS RHS] as :map, and RHS has its keys' built-in meaning"},
-    {"nnoremap",        command_map,             NULL,                                 "[LHS RHS] as :nmap, and RHS has its keys' built-in meaning"},
-    {"vnoremap",        command_map,             NULL,                                 "[LHS RHS] as :vmap, and RHS has its keys' built-in meaning"},
-    {"xnoremap",        command_map,             NULL,                                 "[LHS RHS] as :xmap, and RHS has its keys' built-in meaning"},
-    {"onoremap",        command_map,             NULL,                                 "[LHS RHS] as :omap, and RHS has its keys' built-in meaning"},
-    {"tnoremap",        command_map,             NULL,                                 "[LHS RHS] as :tmap, and RHS has its keys' built-in meaning"},
-    {"unmap",           command_unmap,           NULL,                                 "LHS remove a mapping of :map's modes"},
-    {"nunmap",          command_unmap,           NULL,                                 "LHS remove a mapping of NORMAL mode, or a default key"},
-    {"vunmap",          command_unmap,           NULL,                                 "LHS the same, while selecting"},
-    {"xunmap",          command_unmap,           NULL,                                 "LHS the same, while selecting"},
-    {"ounmap",          command_unmap,           NULL,                                 "LHS the same, after an operator"},
-    {"tunmap",          command_unmap,           NULL,                                 "LHS the same, in TERMINAL mode"},
+    {"map",             command_map,             NULL,                                 "[{lhs} {rhs}] map keys to keys in normal mode, selecting and after an operator (none: list them)"},
+    {"nmap",            command_map,             NULL,                                 "[{lhs} {rhs}] the same, in normal mode"},
+    {"vmap",            command_map,             NULL,                                 "[{lhs} {rhs}] the same, while selecting"},
+    {"xmap",            command_map,             NULL,                                 "[{lhs} {rhs}] the same, while selecting"},
+    {"omap",            command_map,             NULL,                                 "[{lhs} {rhs}] the same, after an operator"},
+    {"tmap",            command_map,             NULL,                                 "[{lhs} {rhs}] the same, in terminal mode"},
+    {"noremap",         command_map,             NULL,                                 "[{lhs} {rhs}] as :map, and {rhs} has its keys' built-in meaning"},
+    {"nnoremap",        command_map,             NULL,                                 "[{lhs} {rhs}] as :nmap, and {rhs} has its keys' built-in meaning"},
+    {"vnoremap",        command_map,             NULL,                                 "[{lhs} {rhs}] as :vmap, and {rhs} has its keys' built-in meaning"},
+    {"xnoremap",        command_map,             NULL,                                 "[{lhs} {rhs}] as :xmap, and {rhs} has its keys' built-in meaning"},
+    {"onoremap",        command_map,             NULL,                                 "[{lhs} {rhs}] as :omap, and {rhs} has its keys' built-in meaning"},
+    {"tnoremap",        command_map,             NULL,                                 "[{lhs} {rhs}] as :tmap, and {rhs} has its keys' built-in meaning"},
+    {"unmap",           command_unmap,           NULL,                                 "{lhs} remove a mapping of :map's modes"},
+    {"nunmap",          command_unmap,           NULL,                                 "{lhs} remove a mapping of normal mode, or a default key"},
+    {"vunmap",          command_unmap,           NULL,                                 "{lhs} the same, while selecting"},
+    {"xunmap",          command_unmap,           NULL,                                 "{lhs} the same, while selecting"},
+    {"ounmap",          command_unmap,           NULL,                                 "{lhs} the same, after an operator"},
+    {"tunmap",          command_unmap,           NULL,                                 "{lhs} the same, in terminal mode"},
     // lists to choose from
     {"keys",            command_keys,            NULL,                                 "what every key does, and where it comes from"},
     {"commands",        command_commands,        NULL,                                 "the commands, with their keys (enter: type one)"},
     {"sessions",        command_sessions,        NULL,                                 "the sessions, to switch to one (ctrl-x closes it, ctrl-r renames it)"},
     {"clients",         command_clients,         NULL,                                 "the Rex server's clients (other rextty, rex, apps, phones), to go to one's session"},
     {"servers",         command_servers,         NULL,                                 "this machine's Rex server and those of `rex hosts`, to attach to one"},
-    {"normalcommands",  command_normalcommands,  NULL,                                 "what NORMAL mode's text keys can do"},
+    {"normalcommands",  command_normalcommands,  NULL,                                 "what normal mode's text keys can do"},
     {"activity",        command_activity,        NULL,                                 "what programs are doing, in every session"},
     {"activitynext",    command_activitynext,    NULL,                                 "go to the next agent that needs you, in every session"},
     {"activityprevious", command_activityprevious, NULL,                               "go to the previous agent that needs you, in every session"},
@@ -212,40 +212,40 @@ static const Command commands[] = {
     {"themes",          command_themes,          NULL,                                 "the themes, each shown as you move to it (enter keeps it)"},
     {"buffers",        command_buffers,         NULL,                                 "the session's buffers, hidden ones too, to show one here (:ls)"},
     {"allbuffers",      command_allbuffers,      NULL,                                 "the buffers of every session, to go to one"},
-    {"buffer",         command_buffer,          "@buffer",                            "N|NAME|# show a buffer in this window (:ls lists them)"},
+    {"buffer",         command_buffer,          "@buffer",                            "{N}|{name}|# show a buffer in this window (:ls lists them)"},
     {"ports",           command_ports,           NULL,                                 "the ports the tab's programs listen on (enter opens it)"},
     {"floats",          command_floats,          NULL,                                 "the tab's floating windows, to bring one back (ctrl-x minimizes it)"},
     // sessions
-    {"session",         command_session,         "@session #",                         "NAME|# switch to a session (#: the one shown before)"},
-    {"server",          command_server,          "@server",                            "[SERVER] attach to another Rex server: a label of `rex hosts` or an address (none: say which)"},
-    {"sessionnew",      command_sessionnew,      NULL,                                 "[NAME] create a session and switch to it"},
+    {"session",         command_session,         "@session #",                         "{name}|# switch to a session (#: the one shown before)"},
+    {"server",          command_server,          "@server",                            "[server] attach to another Rex server: a label of `rex hosts` or an address (none: say which)"},
+    {"sessionnew",      command_sessionnew,      NULL,                                 "[name] create a session and switch to it"},
     {"sessionnext",     command_sessionnext,     NULL,                                 "switch to the next session"},
     {"sessionprevious", command_sessionprevious, NULL,                                 "switch to the previous session"},
-    {"sessionrename",   command_sessionrename,   NULL,                                 "[NAME] rename this session"},
-    {"sessionclose",    command_sessionclose,    "@session",                           "[NAME] end a session and its programs (! skips the question)"},
-    {"sessionsave",     command_sessionsave,     "@saved",                             "[NAME] save this session to disk, to restore it any time later (! replaces another session's save without asking)"},
-    {"sessionrestore",  command_sessionrestore,  "@saved",                             "[NAME] bring back a saved session, or show it if open (none: choose one; ! a copy)"},
-    {"sessiondelete",   command_sessiondelete,   "@saved",                             "NAME delete a saved session (! skips the question)"},
+    {"sessionrename",   command_sessionrename,   NULL,                                 "[name] rename this session"},
+    {"sessionclose",    command_sessionclose,    "@session",                           "[name] end a session and its programs (! skips the question)"},
+    {"sessionsave",     command_sessionsave,     "@saved",                             "[name] save this session to disk, to restore it any time later (! replaces another session's save without asking)"},
+    {"sessionrestore",  command_sessionrestore,  "@saved",                             "[name] bring back a saved session, or show it if open (none: choose one; ! a copy)"},
+    {"sessiondelete",   command_sessiondelete,   "@saved",                             "{name} delete a saved session (! skips the question)"},
     // tabs
     {"tabs",            command_tabs,            NULL,                                 "the tabs, to go to one (as Neovim's :tabs)"},
-    {"tabnew",          command_tabnew,          NULL,                                 "[LABEL] open a tab after this one (:0tabnew first, :$tabnew last, :Ntabnew after tab N)"},
+    {"tabnew",          command_tabnew,          NULL,                                 "[label] open a tab after this one (:0tabnew first, :$tabnew last, :Ntabnew after tab N)"},
     {"tab",             command_tab,             "split",                              "split a new tab with a window on this buffer"},
     {"tabnext",         command_tabnext,         "@tab $ #",                           "[N|+N|-N|$|#] go to the next tab (after the last: the first), or to that tab (:Ntabnext)"},
     {"tabprevious",     command_tabprevious,     NULL,                                 "[N] go N tabs back (before the first: the last)"},
     {"tabfirst",        command_tabfirst,        NULL,                                 "go to the first tab"},
     {"tablast",         command_tablast,         NULL,                                 "go to the last tab"},
-    {"tabrename",       command_tabrename,       NULL,                                 "[NAME] rename this tab"},
+    {"tabrename",       command_tabrename,       NULL,                                 "[name] rename this tab"},
     {"tabmute",         command_tabmute,         NULL,                                 "mute this tab: no bells, marks or notifications (again: unmute)"},
     {"tabunread",       command_tabunread,       NULL,                                 "mark this tab unread: • until it is shown again"},
     {"tabmove",         command_tabmove,         "backward forward $",                 "[N|+N|-N|#|$|backward|forward] move the tab after tab N (0: first), N places, or last"},
-    {"tabtosession",    command_tabtosession,    "@session next previous",             "[next|previous|NAME] move the tab to another session"},
+    {"tabtosession",    command_tabtosession,    "@session next previous",             "[next|previous|{name}] move the tab to another session"},
     {"tabclose",        command_tabclose,        "@tab $ #",                           "[N|+N|-N|$|#] close this tab, or that one (its buffers keep running)"},
     {"tabonly",         command_tabonly,         "@tab $ #",                           "[N|+N|-N|$|#] close every other tab (but that one)"},
     // windows
-    {"split",          command_split,           "down up right left auto",            "[down|up|right|left|auto] [PROGRAM] a second window on this buffer (with a program: a new buffer that runs it)"},
-    {"vsplit",         command_vsplit,          "right left down up auto",            "[right|left|down|up|auto] [PROGRAM] the same, side by side"},
-    {"new",            command_new,             "down up right left auto",            "[down|up|right|left|auto] [PROGRAM] a new window with a new shell, or the program"},
-    {"vnew",           command_vnew,            "right left down up auto",            "[right|left|down|up|auto] [PROGRAM] the same, side by side"},
+    {"split",          command_split,           "down up right left auto",            "[down|up|right|left|auto] [program] a second window on this buffer (with a program: a new buffer that runs it)"},
+    {"vsplit",         command_vsplit,          "right left down up auto",            "[right|left|down|up|auto] [program] the same, side by side"},
+    {"new",            command_new,             "down up right left auto",            "[down|up|right|left|auto] [program] a new window with a new shell, or the program"},
+    {"vnew",           command_vnew,            "right left down up auto",            "[right|left|down|up|auto] [program] the same, side by side"},
     {"close",          command_close,           NULL,                                 "close the window; its buffer keeps running, hidden if no other window shows it ('hidden')"},
     {"quit",           command_close,           NULL,                                 "the same as :close (:detach leaves rextty)"},
     {"only",           command_only,            NULL,                                 "close every other window in the tab"},
@@ -259,22 +259,22 @@ static const Command commands[] = {
     {"windowzoom",     command_windowzoom,      NULL,                                 "zoom the window (again to undo)"},
     {"windowbalance",  command_windowbalance,   NULL,                                 "share the space evenly between the windows"},
     {"windowfloat",    command_windowfloat,     NULL,                                 "float the window, or put a float back in the layout"},
-    {"windowscroll",   command_windowscroll,    "pageup pagedown top bottom prompt",  "N|pageup|pagedown|top|bottom|prompt next|prompt previous scroll the window (prompt: to the shell's prompt, in NORMAL mode)"},
+    {"windowscroll",   command_windowscroll,    "pageup pagedown top bottom prompt",  "{N}|pageup|pagedown|top|bottom|prompt next|prompt previous scroll the window (prompt: to the shell's prompt, in normal mode)"},
     // buffers
-    {"edit",           command_edit,            NULL,                                 "[FILE[:LINE]] open a file in your editor, in this window (none: the one under the cursor)"},
-    {"sfind",          command_sfind,           NULL,                                 "[FILE[:LINE]] open a file in your editor, in a split (none: the one under the cursor)"},
-    {"terminal",       command_terminal,        NULL,                                 "[PROGRAM] a new shell in this window, or the program (the buffer it showed is hidden)"},
+    {"edit",           command_edit,            NULL,                                 "[file[:line]] open a file in your editor, in this window (none: the one under the cursor)"},
+    {"sfind",          command_sfind,           NULL,                                 "[file[:line]] open a file in your editor, in a split (none: the one under the cursor)"},
+    {"terminal",       command_terminal,        NULL,                                 "[program] a new shell in this window, or the program (the buffer it showed is hidden)"},
     {"bnext",          command_bnext,           NULL,                                 "show the next buffer in this window"},
     {"bprevious",      command_bprevious,       NULL,                                 "show the previous buffer in this window"},
-    {"sbuffer",        command_sbuffer,         "right left down up @buffer",         "[right|left|down|up] [BUFFER] show a buffer in a split (none: the one hidden last)"},
-    {"bdelete",        command_bdelete,         "@buffer",                            "[BUFFER] end the buffer and its program, and close its windows (a hidden one running a program: ! skips the question)"},
-    {"bufferrename",   command_bufferrename,    NULL,                                 "[NAME] name this buffer (empty: give back its own name)"},
-    {"buffertosession",command_buffertosession, "@session next previous",             "[next|previous|NAME] move the buffer to another session, in a tab of its own"},
-    {"buffersend",     command_buffersend,      NULL,                                 "[TEXT] type text into the buffer, keys in Neovim's notation (make<CR>, <C-c>, <leader>); none: the next key you press, as it is"},
-    {"bufferclear",    command_bufferclear,     "@buffer",                            "[BUFFER] clear its screen and scrollback, keeping the line typed (not while a full-screen program runs)"},
-    {"bufferreset",    command_bufferreset,     "@buffer",                            "[BUFFER] reset its terminal: its modes and colours as at the start, the screen cleared; the program keeps running"},
+    {"sbuffer",        command_sbuffer,         "right left down up @buffer",         "[right|left|down|up] [buffer] show a buffer in a split (none: the one hidden last)"},
+    {"bdelete",        command_bdelete,         "@buffer",                            "[buffer] end the buffer and its program, and close its windows (a hidden one running a program: ! skips the question)"},
+    {"bufferrename",   command_bufferrename,    NULL,                                 "[name] name this buffer (empty: give back its own name)"},
+    {"buffertosession",command_buffertosession, "@session next previous",             "[next|previous|{name}] move the buffer to another session, in a tab of its own"},
+    {"buffersend",     command_buffersend,      NULL,                                 "[text] type text into the buffer, keys in Neovim's notation (make<CR>, <C-c>, <leader>); none: the next key you press, as it is"},
+    {"bufferclear",    command_bufferclear,     "@buffer",                            "[buffer] clear its screen and scrollback, keeping the line typed (not while a full-screen program runs)"},
+    {"bufferreset",    command_bufferreset,     "@buffer",                            "[buffer] reset its terminal: its modes and colours as at the start, the screen cleared; the program keeps running"},
     // floats
-    {"floatnew",        command_floatnew,        NULL,                                 "[PROGRAM] open a floating shell, or the program"},
+    {"floatnew",        command_floatnew,        NULL,                                 "[program] open a floating shell, or the program"},
     {"floatmove",       command_floatmove,       "left down up right",                 "left|down|up|right [N] move the float N cells"},
     {"floatresize",     command_floatresize,     "left down up right",                 "left|down|up|right [N] move the float's right or bottom edge N cells"},
     {"floatraise",      command_floatraise,      NULL,                                 "bring the float in front of the others"},
@@ -282,7 +282,7 @@ static const Command commands[] = {
     {"floatclose",      command_floatclose,      NULL,                                 "close the float (its buffers keep running)"},
     {"floatminimize",   command_floatminimize,   "all",                                "[all] minimize the float (all: every float), or bring the floats back"},
     // the theme
-    {"theme",           command_theme,           "@theme",                             "[NAME] show a theme, for dark and light (none: say which is shown)"},
+    {"theme",           command_theme,           "@theme",                             "[name] show a theme, for dark and light (none: say which is shown)"},
     // the font (in a window)
     {"fontincrease",    command_font,            NULL,                                 "make the text bigger (in a window)"},
     {"fontdecrease",    command_font,            NULL,                                 "make the text smaller (in a window)"},
@@ -551,7 +551,8 @@ static u64 command_complete(void *context, const char *line, u64 cur)
             }
             for (s32 i = 0; i < c->save_count; i++)
             {
-                picker_complete_add(c->saves[i].name, c->saves[i].desc);
+                char described[300];
+                picker_complete_add(c->saves[i].name, saved_describe(&c->saves[i], described, sizeof described));
             }
         }
         else if (!strcmp(w, "@tab"))
@@ -699,45 +700,38 @@ static void command_keys_of(const char *name, const CommandKey *keys, s32 count,
     }
 }
 
+#define COMMAND_KEYS_WIDTH 28 // (columns at most: the rest is in :keys)
+
 static s32 command_commands(Args *a)
 {
     ArenaTemp scratch = scratch_begin(NULL);
     CommandKey *bound;
     s32 bound_count = command_bound_keys(scratch.arena, &bound);
     s32 total = (s32)array_count(commands) + app.user_command_count;
-    char **keys = arena_push_array(scratch.arena, char *, total);
-    s32 width = 4, keys_width = 0;
-    for (s32 i = 0; i < total; i++)
-    {
-        const char *name =
-            i < (s32)array_count(commands) ? commands[i].name : app.user_commands[i - (s32)array_count(commands)].name;
-        Buffer text = {.arena = scratch.arena};
-        command_keys_of(name, bound, bound_count, &text);
-        keys[i] = text.p ? (char *)text.p : "";
-        width = MAX(width, screen_text_columns(name));
-        keys_width = MAX(keys_width, screen_text_columns(keys[i]));
-    }
-    keys_width = MIN(keys_width, 28); // (the rest is in :keys)
-    Buffer b = {0};
+    Buffer b = {0}, keys = {.arena = scratch.arena};
     for (s32 i = 0; i < total; i++)
     {
         bool builtin = i < (s32)array_count(commands);
         const UserCommand *user = builtin ? NULL : &app.user_commands[i - (s32)array_count(commands)];
-        draw_text_cell(&b, builtin ? commands[i].name : user->name, width);
-        buffer_append_text(&b, "  ");
-        if (keys_width)
+        const char *name = builtin ? commands[i].name : user->name;
+        buffer_clear(&keys);
+        command_keys_of(name, bound, bound_count, &keys);
+        buffer_append_byte(&keys, 0);
+        if (screen_text_columns((char *)keys.p) > COMMAND_KEYS_WIDTH)
         {
-            draw_text_cell(&b, keys[i], keys_width);
-            buffer_append_text(&b, "  ");
+            char *all = arena_copy_text(scratch.arena, (char *)keys.p);
+            buffer_clear(&keys);
+            draw_text_cell(&keys, all, COMMAND_KEYS_WIDTH);
+            buffer_append_byte(&keys, 0);
         }
-        for (const char *c = builtin ? commands[i].help : user->desc ? user->desc : "(Lua)"; *c; c++)
-        {
-            buffer_append_byte(&b, *c == '\n' ? ' ' : (u8)*c); // (a row each)
-        }
+        picker_cell(&b, name);
+        picker_cell(&b, (char *)keys.p);
+        picker_cell(&b, builtin ? commands[i].help : user->desc ? user->desc : "(Lua)");
         buffer_append_byte(&b, '\n');
     }
     scratch_end(scratch);
     PickerOptions o = {.prompt = "command ",
+                       .titles = "name\tkeys\tdescription",
                        .keys = {{"<CR>", "type it on the command line"}}}; // (typed: the best matches first)
     s32 r = ui_pick_text((char *)b.p, b.len, &o, command_on_chosen, NULL, 0);
     buffer_free(&b);

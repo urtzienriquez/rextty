@@ -3,7 +3,7 @@
 |'mouse'| = false leaves the mouse to the terminal rextty runs in.
 
 ==============================================================================
-IN BOTH                                                             *mouse*
+In both                                                             *mouse*
 
   click a window         focus it
   click in the line at a shell's prompt
@@ -13,8 +13,8 @@ IN BOTH                                                             *mouse*
                        size as you drag (|window-size|)
   click a tab          show it (in the bar, |'bar'|)
   the wheel on the bar the next tab, the one before
-  the wheel on a window  scroll back through its history; in TERMINAL mode
-                       this goes to NORMAL mode, and back at the bottom
+  the wheel on a window  scroll back through its history; in terminal mode
+                       this goes to normal mode, and back at the bottom
                        (|'scroll_enters_normal'|). A program on the
                        alternate screen (a pager, an editor) gets arrow keys.
 
@@ -23,14 +23,14 @@ clicks, drags and the wheel. A program can also ask for a pointer of its own
 (OSC 22); the app window shows it.
 
 ==============================================================================
-IN A TERMINAL                                                    *mouse-tui*
+In a terminal                                                    *mouse-tui*
 
 Selecting text is the terminal's: hold shift to select with it, as in any
-terminal (Ghostty: shift+drag). To select with Neovim's keys, use NORMAL mode
+terminal (Ghostty: shift+drag). To select with Neovim's keys, use normal mode
 (|yanking|).
 
 ==============================================================================
-IN REXTTY-GUI                                               *mouse-gui*
+In the app window                                           *mouse-gui*
 
   drag                 select; selecting copies to the primary selection
   double-click         a word

@@ -150,7 +150,7 @@ static const char *lua_api_keymap_buffer(lua_State *l, s32 index, const char *mo
     const char *word = mapping_mode_of(mode);
     if (own && !(word && text_list_has("normal visual operator", word)))
     {
-        luaL_error(l, "keymap: a buffer's own keys are NORMAL mode's: n, v or o (not \"%s\")", mode);
+        luaL_error(l, "keymap: a buffer's own keys are normal mode's: n, v or o (not \"%s\")", mode);
     }
     if (own && !app.focused_buffer[0])
     {
@@ -2041,7 +2041,7 @@ static s32 lua_api_mark_set(lua_State *l)
     }
     if (at.y < 0 && !(normal_where(&normal_pane_now, &at) && normal_pane_now == pane))
     {
-        return luaL_error(l, "mark.set: a line, or NORMAL mode on the buffer");
+        return luaL_error(l, "mark.set: a line, or normal mode on the buffer");
     }
     if (mark_set_at(name, pane, at))
     {

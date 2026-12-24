@@ -14,7 +14,7 @@ static void normal_enter(bool by_wheel)
     Pane *pane = pane_focused();
     if (!pane || !pane->term)
     {
-        notify(true, "NORMAL mode: no window");
+        notify(true, "normal mode: no window");
         return;
     }
     if (normal_state.on)

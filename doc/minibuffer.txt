@@ -1,21 +1,22 @@
 *minibuffer.txt*  Lists, prompts, questions and messages
 
 ==============================================================================
-THE MINIBUFFER                                                  *minibuffer*
+The minibuffer                                                  *minibuffer*
 
 Everything you type or answer opens at the bottom of the screen, as in Emacs
 or Neovim's command line: the `:` command line (|cmdline.txt|), choosing a
-session, `:commands`, `:keys`, names, y/n questions, NORMAL mode's
+session, `:commands`, `:keys`, names, y/n questions, normal mode's
 searches, and questions from your Rex actions (|rex-ui|). It takes only the
 lines it needs (at most |'minibuffer_lines'| of choices); no fzf is needed.
 
 ==============================================================================
-CHOOSING FROM A LIST                                        *minibuffer-list*
+Choosing from a list                                        *minibuffer-list*
 
 Type to filter. Matching is fuzzy: the letters in order, not together.
 Words separated by spaces must all match, in any order. A capital letter makes
 the match care about case. The matched letters show in `match`'s colour, the
-chosen line in `select`'s (|rextty.color.set()|).
+chosen line in `select`'s (|rextty.color.set()|). A list in columns has their
+names above it; a column with nothing in it isn't there.
 
   <CR>                     pick the chosen line
   <Esc> <C-g> <C-c> <C-[>  cancel
@@ -38,7 +39,7 @@ them first. It works on every line you type too, and typing goes on below it.
 The line you typed is edited as any other (|cmdline-editing|).
 
 ==============================================================================
-PROMPTS AND QUESTIONS                                     *minibuffer-prompt*
+Prompts and questions                                     *minibuffer-prompt*
 
 A prompt asks for a line of text (a name, a search) and keeps a history of
 its own (|cmdline-history|); <CR> takes it, <Esc> cancels.
@@ -51,7 +52,7 @@ Lua asks through the same minibuffer: |rextty.ui.select()|,
 |rextty.ui.input()|.
 
 ==============================================================================
-MESSAGES                                                          *messages*
+Messages                                                          *messages*
 
 Messages show in a small box in the top-right corner and go after 3 seconds,
 6 for a warning or an error. Warnings are the theme's yellow (orange with no

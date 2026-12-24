@@ -1,7 +1,7 @@
 *sessions.txt*  Sessions, saving and restoring them, Program Resume
 
 ==============================================================================
-SESSIONS                                                          *session*
+Sessions                                                          *session*
 
 A session is a set of tabs with a name, held by Rex: it keeps running when
 rextty quits (`:detach`, `ZD`) and while no client shows it. `rextty {name}`
@@ -25,7 +25,7 @@ back with what Program Resume can restart (|program-resume|). Not after
 after you close it, save it.
 
 ==============================================================================
-SAVING AND RESTORING                                        *saved-sessions*
+Saving and restoring                                        *saved-sessions*
 
 `:sessionsave [name]` (<leader>ss: the session's own name) saves the session
 to disk. `:sessionrestore` (<leader>fs) lists what you saved and brings one
@@ -60,7 +60,7 @@ Each save is a folder in `~/.local/share/rextty/sessions`, readable only by
 you: commands can hold secrets.
 
 ==============================================================================
-PROGRAM RESUME                                              *program-resume*
+Program resume                                              *program-resume*
 
 When the Rex server restarts, it starts again the programs it trusts. Tell it
 to trust one in Rex's init.lua; for Neovim: >

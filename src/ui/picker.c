@@ -413,11 +413,12 @@ static void picker_cell(Buffer *row, const char *text)
     buffer_append_text(row, text);
     for (u64 i = start; i < row->len; i++)
     {
-        row->p[i] = row->p[i] == '\t' ? ' ' : row->p[i]; // (a tab ends the cell)
+        row->p[i] = row->p[i] == '\t' || row->p[i] == '\n' ? ' ' : row->p[i]; // (a tab ends the cell)
     }
     buffer_append_byte(row, '\t');
 }
 
+// a list's rows, of cells, padded in place (into the arena), and the titles as the rows are (PickerOptions.titles)
 static char *picker_align(Arena *arena, const char **rows, s32 count, const char *titles)
 {
     ArenaTemp scratch = scratch_begin(arena);
@@ -459,15 +460,14 @@ static char *picker_align(Arena *arena, const char **rows, s32 count, const char
         *(i < count ? &rows[i] : (const char **)&shown_titles) = (char *)row.p;
     }
     scratch_end(scratch);
-    return titles ? shown_titles : NULL;
+    return shown_titles;
 }
 
-static s32 picker_start(const char *const *items, const char *const *descs, s32 n, const PickerOptions *o,
-                        PickDone done, const void *context, u64 context_size);
+static void picker_start(const char *const *items, s32 n, const PickerOptions *o, PickDone done, const void *context,
+                         u64 context_size);
 
-// (descs: dim text after each item, or NULL)
-static s32 picker_open_desc(const char *const *items, const char *const *descs, s32 n, const PickerOptions *o,
-                            PickDone done, const void *context, u64 context_size)
+static s32 picker_open(const char *const *items, s32 n, const PickerOptions *o, PickDone done, const void *context,
+                       u64 context_size)
 {
     if (context_size > PICKER_CONTEXT_SIZE)
     {
@@ -477,16 +477,16 @@ static s32 picker_open_desc(const char *const *items, const char *const *descs, 
     }
     if (!app.pick.on)
     {
-        return picker_start(items, descs, n, o, done, context, context_size);
+        picker_start(items, n, o, done, context, context_size);
+        return 0;
     }
     // Closing the open picker runs its callback, which may free the list items points
     // into (a picker opened again while it's open): take a copy first.
     ArenaTemp scratch = scratch_begin(NULL);
-    char **copy = arena_push_array(scratch.arena, char *, 2 * n);
+    char **copy = arena_push_array(scratch.arena, char *, MAX(n, 1));
     for (s32 i = 0; i < n; i++)
     {
         copy[i] = arena_copy_text(scratch.arena, items[i]);
-        copy[n + i] = descs ? arena_copy_text(scratch.arena, descs[i]) : NULL;
     }
     u8 context_copy[PICKER_CONTEXT_SIZE];
     if (context_size)
@@ -494,26 +494,18 @@ static s32 picker_open_desc(const char *const *items, const char *const *descs, 
         memcpy(context_copy, context, context_size);
     }
     picker_close();
-    s32 r = picker_start((const char *const *)copy, descs ? (const char *const *)copy + n : NULL, n, o, done,
-                         context_copy, context_size);
+    picker_start((const char *const *)copy, n, o, done, context_copy, context_size);
     scratch_end(scratch);
-    return r;
+    return 0;
 }
 
-static s32 picker_open(const char *const *items, s32 n, const PickerOptions *o, PickDone done, const void *context,
-                       u64 context_size)
-{
-    return picker_open_desc(items, NULL, n, o, done, context, context_size);
-}
-
-static s32 picker_start(const char *const *items, const char *const *descs, s32 n, const PickerOptions *o,
-                        PickDone done, const void *context, u64 context_size)
+static void picker_start(const char *const *items, s32 n, const PickerOptions *o, PickDone done, const void *context,
+                         u64 context_size)
 {
     picker_close();
     app.pick.on = true;
     snprintf(app.pick.prompt, sizeof app.pick.prompt, "%s", o && o->prompt ? o->prompt : "> ");
     snprintf(app.pick.note, sizeof app.pick.note, "%s", o && o->note ? o->note : "");
-    snprintf(app.pick.badge, sizeof app.pick.badge, "%s", o && o->badge ? o->badge : "");
     snprintf(app.pick.refresh, sizeof app.pick.refresh, "%s", o && o->refresh ? o->refresh : "");
     app.pick.keep_order = o && o->keep_order;
     for (s32 i = 0; o && i < PICKER_MAX_KEYS; i++)
@@ -534,13 +526,25 @@ static s32 picker_start(const char *const *items, const char *const *descs, s32 
     {
         memcpy(app.pick.context, context, context_size);
     }
+    ArenaTemp scratch = scratch_begin(app.pick.items_arena);
+    const char **rows = arena_push_array(scratch.arena, const char *, n + 1), *titles = o ? o->titles : NULL;
     for (s32 i = 0; i < n; i++)
     {
-        picker_item_add(items[i] ? items[i] : "", descs ? descs[i] : NULL);
+        rows[i] = items[i] ? items[i] : "";
     }
-    app.pick.header = o && o->header ? picker_one_line(o->header) : NULL;
+    rows[n] = o ? o->header : NULL; // (in the same columns)
+    if (titles)
+    {
+        titles = picker_align(scratch.arena, rows, n + (rows[n] != NULL), titles);
+    }
+    for (s32 i = 0; i < n; i++)
+    {
+        picker_item_add(rows[i], NULL);
+    }
+    app.pick.header = rows[n] ? picker_one_line(rows[n]) : NULL;
+    app.pick.titles = titles ? picker_one_line(titles) : NULL;
+    scratch_end(scratch);
     app.pick.rows = app.pick.input ? 0 : MIN(app.pick.item_count, MAX(app.opt.minibuffer_lines, 1));
-    app.pick.titles = o && o->titles ? picker_one_line(o->titles) : NULL;
     app.pick.rows += (app.pick.header ? 1 : 0) + (app.pick.titles ? 1 : 0);
     buffer_clear(&app.pick.query);
     buffer_reserve(&app.pick.query, 0);
@@ -562,7 +566,6 @@ static s32 picker_start(const char *const *items, const char *const *descs, s32 
     app.pick.moved = o ? o->moved : NULL;
     app.pick.moved_item = picker_chosen();
     app.layout_dirty = true;
-    return 0;
 }
 
 // end it: done runs after the minibuffer is gone (it may open another)
@@ -1241,7 +1244,8 @@ static void picker_draw(void)
     Screen *s = &app.scr;
     const Options *o = &app.opt;
     s32 h = picker_height(), y0 = s->rows - h;
-    s32 titles = app.pick.titles && h > (app.pick.header ? 3 : 2) ? 1 : 0; // (a very low screen: the choices first)
+    bool room = h > (app.pick.header ? 3 : 2) || !app.pick.item_count; // (a very low screen: the choices first)
+    s32 titles = app.pick.titles && room ? 1 : 0;
     s32 header = titles + (app.pick.header && h > 1 ? 1 : 0), list = h - 1 - header;
     if (app.pick.sel >= 0 && app.pick.sel < app.pick.top)
     {
@@ -1257,7 +1261,7 @@ static void picker_draw(void)
     x += screen_text(s, x, y0, s->cols - x, app.pick.prompt, o->c_match, o->c_bar_bg, GHOSTTY_STYLE_FLAG_BOLD);
     s32 qx = x;
     x += screen_text(s, x, y0, s->cols - x, picker_query_text(), COLOR_DEFAULT, o->c_bar_bg, 0);
-    s32 right = s->cols;
+    s32 right = s->cols + 1; // (no count: the hint ends where the count would)
     if (!app.pick.input || app.pick.match_count)
     {
         char count[48];
@@ -1343,18 +1347,7 @@ static void picker_draw(void)
         const char *d = app.pick.descs[idx];
         if (d && 2 + dcol < s->cols - 1)
         {
-            s32 desc_x = 2 + dcol;
-            u64 badge_length = strlen(app.pick.badge);
-            if (badge_length && !strncmp(d, app.pick.badge, badge_length))
-            {
-                desc_x += screen_text(s, desc_x, y, s->cols - 1 - desc_x, app.pick.badge, o->c_ok, bg,
-                                      GHOSTTY_STYLE_FLAG_BOLD);
-                d += badge_length;
-            }
-            if (desc_x < s->cols - 1)
-            {
-                screen_text(s, desc_x, y, s->cols - 1 - desc_x, d, o->c_bar_fg, bg, 0);
-            }
+            screen_text(s, 2 + dcol, y, s->cols - 3 - dcol, d, o->c_bar_fg, bg, 0);
         }
     }
     if (!app.pick.match_count && list > 0 && !app.pick.input)

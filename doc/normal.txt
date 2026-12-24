@@ -1,9 +1,9 @@
-*normal.txt*  NORMAL mode: moving through a buffer's text, searching, yanking,
+*normal.txt*  Normal mode: moving through a buffer's text, searching, yanking,
 changing the command line
 
-NORMAL mode reads the focused buffer's text, scrollback included, as Neovim
+Normal mode reads the focused buffer's text, scrollback included, as Neovim
 reads a buffer. The keys are Neovim's, and a count goes before most of them
-(`5j`, `3w`, `2yy`). Each key runs a NORMAL command by name, shown here after
+(`5j`, `3w`, `2yy`). Each key runs a normal command by name, shown here after
 it; a mapping runs one as `<Plug>(next-word)` (|mapping|), and
 `:normalcommands` lists them all (|index-normal|).
 
@@ -94,7 +94,7 @@ The names for a mapping (|<Plug>|) are `inner-word`, `a-word`, `inner-WORD`,
 `inner-X`, `a-X` with X one of " ' ` ( [ { <.
 
 `yio` copies all that the command the cursor is on printed. On the prompt that
-waits for a command, where NORMAL mode starts, it is the last command's. `yao`
+waits for a command, where normal mode starts, it is the last command's. `yao`
 copies the command too. When so much was printed that the command left the
 scrollback, a message says so. As `[[`, they need the shell to mark its prompts
 (|shell-integration|).
@@ -163,7 +163,7 @@ yy  Y            yank the line, [N]yy N lines; selecting:   `yank-line`  *yy* *Y
                                                                  *clipboard*
 A yank goes to the clipboard. The app window puts it in the primary selection
 too. In a terminal, rextty sends it with OSC 52, so the terminal puts it on
-the clipboard (Ghostty does). |'yank_enters_terminal'| goes back to TERMINAL
+the clipboard (Ghostty does). |'yank_enters_terminal'| goes back to terminal
 mode after.
 
 ==============================================================================
@@ -183,7 +183,7 @@ yanks from anywhere, as before.
 d                delete what the motion or object after     `delete`         *d*
                  covers: `dw`, `d$`, `diw`, `dt)`, `d2b`
 dd               delete the command's line (`3dd`: 3)       `lines`         *dd*
-c                change: delete, then TERMINAL mode to      `change`         *c*
+c                change: delete, then terminal mode to      `change`         *c*
                  type in its place (`cw`, `ciw`, `ci"`)
 cc  S            change the line; on a command run before:  `lines` *cc* *S*
                  put it at the prompt, to change and run    `substitute-line`
@@ -209,12 +209,12 @@ u                undo the last change                       `undo`           *u*
 <C-r>            redo the change undone                     `redo`       *<C-r>*
 .                the last change again, here (`ciw` and     `repeat`         *.*
                  what was typed: on the next word, `.`)
-i  a             TERMINAL mode, the shell's cursor before   `insert`  (|i|)
-                 or after NORMAL mode's on the command      `append`
+i  a             terminal mode, the shell's cursor before   `insert`  (|i|)
+                 or after normal mode's on the command      `append`
                  (in Neovim, and other editors that read the
                  mouse, theirs goes where you moved it; in
                  NeoMutt too, if it can: its README)
-I  A             TERMINAL mode at the command's start,      `insert-start`
+I  A             terminal mode at the command's start,      `insert-start`
                  end (from anywhere)                        `append-end`
 
                                                                   *text-box*
@@ -225,7 +225,7 @@ the program's cursor: it goes to both ends of what is to change, and only then
 are the characters between them deleted (backspaces) and the new ones typed. If
 it can't get to them, nothing changes. A long change can take a moment; keys
 typed meanwhile wait. `u` and `<C-r>` are rextty's here too: they undo the
-changes made from NORMAL mode, as long as their line is as they left it.
+changes made from normal mode, as long as their line is as they left it.
 
 Selecting, on the command:
 d  x             delete the selection                       *v_d* *v_x*
@@ -258,7 +258,7 @@ After m, ' or `, the clue box lists the marks there are, with their lines
 
 Marks rextty sets:                                            *special-marks*
   '  `           where the last jump came from: `''` goes back   *''* *``*
-  "              where NORMAL mode last left this window
+  "              where normal mode last left this window
   [  ]           the start and the end of the last yank
   <  >           the start and the end of the last selection
 
@@ -309,7 +309,7 @@ shell is in now.
 ==============================================================================
 9. rextty's own keys                                          *normal-rextty*
 
-These are in Rex's keymap, not NORMAL's text keys (|rextty-keys|):
+These are in Rex's keymap, not normal mode's text keys (|rextty-keys|):
 
 :                the command line (|cmdline.txt|)                           *:*
 <C-l>            redraw, and clear this window's done or failed mark    *<C-l>*

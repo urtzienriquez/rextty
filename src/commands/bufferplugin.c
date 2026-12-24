@@ -38,8 +38,8 @@ static const struct
              "map({ 'n', 'v', 'o' }, '[[', '<Plug>(previous-heading)')\n"
              "for _, key in ipairs({ 'i', 'a', 'I', 'A' }) do\n"
              "  map('n', key, function()\n"
-             "    rextty.notify('the help is read in NORMAL mode (q closes it)')\n"
-             "  end, 'the help is read in NORMAL mode')\n"
+             "    rextty.notify('the help is read in normal mode (q closes it)')\n"
+             "  end, 'the help is read in normal mode')\n"
              "end\n"},
     {"tutor", "local function map(lhs, rhs, desc)\n"
               "  rextty.keymap.set('n', lhs, rhs, { buffer = true, desc = desc })\n"
@@ -48,8 +48,8 @@ static const struct
               "map('<C-]>', '<Plug>(help-follow)', 'open the help at the link')\n"
               "for _, key in ipairs({ 'i', 'a', 'I', 'A' }) do\n"
               "  map(key, function()\n"
-              "    rextty.notify('the tutor is read in NORMAL mode: type in the shell beside it')\n"
-              "  end, 'the tutor is read in NORMAL mode')\n"
+              "    rextty.notify('the tutor is read in normal mode: type in the shell beside it')\n"
+              "  end, 'the tutor is read in normal mode')\n"
               "end\n"},
 };
 

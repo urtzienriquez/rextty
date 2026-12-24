@@ -192,6 +192,29 @@ static void check_rendering(void)
     buffer_free(&plain);
 }
 
+// words in capitals are the bar's, for the mode, and nothing else's (a key in <>, one letter and a name such as URL
+// aren't words)
+static void check_quiet(const char *text)
+{
+    static const char *const names[] = {"URL", "ID", "OSC", "CLI"};
+    for (const char *s = text; s && *s;)
+    {
+        u64 size = strspn(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+        bool word = size > 1 && !isalpha((u8)s[size]) && (s == text || (!isalpha((u8)s[-1]) && s[-1] != '<'));
+        for (u64 i = 0; i < array_count(names); i++)
+        {
+            word = word && (strlen(names[i]) != size || strncmp(s, names[i], size));
+        }
+        if (word)
+        {
+            printf("FAIL a word in capitals: %s\n", text);
+            failures++;
+            return;
+        }
+        s += MAX(size, 1);
+    }
+}
+
 s32 main(void)
 {
     help_load();
@@ -238,6 +261,18 @@ s32 main(void)
     for (u64 i = 0; i < array_count(normal_defaults); i++)
     {
         check_normal_key(normal_defaults[i].modes, normal_defaults[i].lhs);
+    }
+    for (u64 i = 0; i < array_count(commands); i++)
+    {
+        check_quiet(commands[i].help);
+    }
+    for (s32 i = 0; i < NCMDS; i++)
+    {
+        check_quiet(normal_commands[i].desc);
+    }
+    for (u64 i = 0; i < array_count(keymap_defaults); i++)
+    {
+        check_quiet(keymap_defaults[i].desc);
     }
     check_lua_module();
     check_lookup();

@@ -1,7 +1,7 @@
 *remote.txt*  Rex servers on other machines: -S, :servers, Tailscale, ssh
 
 ==============================================================================
-ANOTHER MACHINE'S SERVER                                  *remote* *rextty-S*
+Another machine's server                                  *remote* *rextty-S*
 
 rextty attaches to this machine's Rex server unless told another:
 
@@ -36,7 +36,7 @@ another session of the server, or says so. `rextty --tui -S {server} {name}`
 picks one.
 
 ==============================================================================
-SECURITY                                                      *remote-security*
+Security                                                      *remote-security*
 
 A server on another machine isn't trusted, as in Neovim: it shows its programs,
 but opens no file or link here and runs no command here (|remote-limits|). A
@@ -55,7 +55,7 @@ again, and `:server` goes to another one once it has answered. Only starting
 rextty waits for its server: up to half a minute if it doesn't answer.
 
 ==============================================================================
-TAILSCALE                                                     *remote-tailscale*
+Tailscale                                                     *remote-tailscale*
 
 Rex serves itself on your tailnet with a Tailscale node of its own: on the
 machine with the sessions, `rex server tailscale on` (sign in once; HTTPS
@@ -70,7 +70,7 @@ again after the server restarts, unless the server starts with `--tailscale`.
 `rex hosts add` names a server, so `rextty -S name` reaches it.
 
 ==============================================================================
-WHAT WORKS ONLY ON THIS MACHINE'S SERVER                         *remote-limits*
+What works only on this machine's server                         *remote-limits*
 
 The programs of another machine's server run there, so what passes files or
 ports of this machine to them says so instead, for now:

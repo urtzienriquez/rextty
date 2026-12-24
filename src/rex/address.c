@@ -3,7 +3,8 @@
 
 static s32 address_fail(const char *text)
 {
-    fail("%s: not a server address (a host, HOST:PORT, https://HOST, http://HOST:PORT, ssh://[USER@]HOST[/SOCKET] "
+    fail("%s: not a server address (a host, {host}:{port}, https://{host}, http://{host}:{port}, "
+         "ssh://[{user}@]{host}[/{socket}] "
          "or a socket path)",
          text);
     return -1;

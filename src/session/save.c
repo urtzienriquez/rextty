@@ -297,7 +297,7 @@ static s32 save_now_in(const char *name, char *msg, u64 msglen)
     }
     if (!data_dir("sessions", dir, sizeof dir))
     {
-        fail("no HOME to save in");
+        fail("$HOME isn't set: nowhere to save");
         return -1;
     }
     file_make_dirs(dir, 0700);

@@ -210,26 +210,26 @@ static s32 command_clients(Args *a)
             }
             char program[100], where[200];
             snprintf(program, sizeof program, "%s%s%s", *c->name ? c->name : "?", *c->version ? " " : "", c->version);
-            snprintf(where, sizeof where, "%.100s%s%s%s", c->session_count ? session : "(no session)",
-                     c->session_count > 1 ? " and more" : "", c->lost ? "  (connection lost)" : "",
-                     c->current ? "  (this one)" : "");
+            snprintf(where, sizeof where, "%.100s%s", c->session_count ? session : "(no session)",
+                     c->session_count > 1 ? " and more" : "");
             Buffer row = {.arena = scratch.arena};
+            picker_cell(&row, c->current ? "%" : "");
             picker_cell(&row, program);
             picker_cell(&row, *c->platform ? c->platform : c->kind);
             picker_cell(&row, c->user);
             picker_cell(&row, c->transport);
             picker_cell(&row, where);
+            picker_cell(&row, c->lost ? "connection lost" : "");
             buffer_append_byte(&row, 0);
             lines[pick.count] = (char *)row.p;
             pick.session_ids[pick.count++] = c->session_count ? c->session_ids[0] : NULL;
         }
     }
-    PickerOptions picker_options = {
-        .prompt = "client ",
-        .keys = {{"<CR>", "go to its session"}},
-        .keep_order = true,
-        .titles = picker_align(scratch.arena, lines, pick.count, "client\tsystem\tuser\tvia\tsession"),
-        .arena = arena};
+    PickerOptions picker_options = {.prompt = "client ",
+                                    .keys = {{"<CR>", "go to its session"}},
+                                    .keep_order = true,
+                                    .titles = "\tprogram\tsystem\tuser\tvia\tsession\tstate",
+                                    .arena = arena};
     s32 result = picker_open(lines, pick.count, &picker_options, clients_on_pick, &pick, sizeof pick);
     scratch_end(scratch);
     return result;

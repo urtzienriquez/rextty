@@ -1,7 +1,7 @@
 *keys.txt*  Key notation, the leader, rextty's keys, mapping keys
 
 ==============================================================================
-KEY NOTATION                                                  *key-notation*
+Key notation                                                  *key-notation*
 
 Keys are written in Neovim's notation:
 
@@ -20,9 +20,9 @@ Rex spells the same keys its own way, `ctrl+x`, `alt+shift+h`, `shift+5` for
 `%`, and so does |'leader'| when you give it so.
 
 ==============================================================================
-THE LEADER                                                    *leader-keys*
+The leader                                                    *leader-keys*
 
-In NORMAL mode the leader is <Space> (|'leader'|). It holds what Neovim has no
+In normal mode the leader is <Space> (|'leader'|). It holds what Neovim has no
 key for; windows, splits and tabs use Neovim's keys (|CTRL-W|).
 
   <leader><Space>    every command, with its keys (|:commands|) *<leader><Space>*
@@ -60,12 +60,12 @@ key for; windows, splits and tabs use Neovim's keys (|CTRL-W|).
   <leader>bd         end it, and its program (|:bdelete|)            *<leader>bd*
 
 ==============================================================================
-REXTTY'S KEYS                                                  *rextty-keys*
+rextty's keys                                                  *rextty-keys*
 
-rextty's default keys, besides the leader's and NORMAL's text keys
+rextty's default keys, besides the leader's and normal mode's text keys
 (|normal.txt|). |index-keys| lists every one with its command.
 
-In NORMAL mode:
+In normal mode:
   :                  the command line                           (|:|)
   <C-l>              redraw, clear a done or failed mark        (|<C-l>|)
   +  -  =            zoom                                       (|+|)
@@ -75,9 +75,9 @@ In NORMAL mode:
   g?                 this help                                  (|:help|)   *g?*
   <C-w>…             windows, splits and tabs                     (|CTRL-W|)
   ZD  ZZ  ZQ         detach, close the session, quit everything (|ZQ|)
-In TERMINAL mode:
-  <C-\><C-n>         NORMAL mode                                (|<C-\><C-n>|)
-  <M-Space>          one NORMAL command, then TERMINAL again    (|<M-Space>|)
+In terminal mode:
+  <C-\><C-n>         normal mode                                (|<C-\><C-n>|)
+  <M-Space>          one normal command, then back again        (|<M-Space>|)
 In both:                                                        *alt-keys*
   <M-h> <M-j> <M-k> <M-l>       focus the window left, down, up, right; in a
                                 Neovim buffer, Neovim's windows first
@@ -85,11 +85,11 @@ In both:                                                        *alt-keys*
   <M-S-h> <M-S-j> <M-S-k> <M-S-l>  resize the window (|:resize|)
   <C-M-h>  <C-M-l>              the tab before, the next tab
 
-In TERMINAL mode these keys don't reach the program (zsh's <M-h>, say): map
+In terminal mode these keys don't reach the program (zsh's <M-h>, say): map
 them away if you need them there (|rextty.keymap.del()|).
 
 ==============================================================================
-MAPPING KEYS                                                       *mapping*
+Mapping keys                                                       *mapping*
 
 As in Neovim: some keys (the left side) type others (the right side), in
 init.lua (|lua.txt|): >
@@ -112,7 +112,7 @@ you would type them, and may have:
                     operator what the command selects is what it acts on
                     (as with `:`). A text object of your own, the line's
                     first word: `:onoremap F :<C-u>normal! 0ve<CR>`
-  <Plug>({name})    one of NORMAL's commands by name: `<Plug>(next-word)`,
+  <Plug>({name})    one of normal mode's commands by name: `<Plug>(next-word)`,
                     in whatever mode rextty is (|index-normal|)       *<Plug>*
   <Nop>             nothing: the key does nothing                      *<Nop>*
 
@@ -143,23 +143,23 @@ brings that back, and with no mapping there takes the default itself away.
 Keys can be bound in Rex's init.lua too (|rex-keymap|).
 
 How a key is resolved, the first that has it:
-  1. the focused buffer's own mappings (|bufferplugin|), in NORMAL mode;
+  1. the focused buffer's own mappings (|bufferplugin|), in normal mode;
   2. a Rex mode that is on (|rex-modes|);
   3. your mappings of the mode, then those of `""`;
   4. Rex's keymap: its init.lua's keys and rextty's defaults. While selecting
-     they are NORMAL mode's;
-  5. in NORMAL mode, its text keys (|normal.txt|); in TERMINAL mode, the key
+     they are normal mode's;
+  5. in normal mode, its text keys (|normal.txt|); in terminal mode, the key
      goes to the program.
-In the middle of NORMAL's own keys (the character of `f`, the rest of `gu`)
+In the middle of normal mode's own keys (the character of `f`, the rest of `gu`)
 they come first, and after an operator Rex's keymap comes last. After a count
 (`3`) the key's command gets it (`3gt`: |:count|). A key that starts a longer
 sequence waits for the next (|clue-box|).
 
 `:keys` (<leader>fk) lists what every key does, its description and where it
-is from; `:normalcommands` lists NORMAL's commands.
+is from; `:normalcommands` lists normal mode's commands.
 
 ==============================================================================
-A BUFFER'S OWN KEYS                                               *bufferplugin*
+A buffer's own keys                                               *bufferplugin*
 
 As Neovim's filetypes and ftplugins. Each buffer has a buffertype: `help` and
 `tutor` for rextty's own, else the program running in it (`nvim`, `lazygit`,
@@ -173,6 +173,6 @@ There, `{ buffer = true }` makes a key of that buffer only: >
     -- ~/.config/rextty/bufferplugin/lazygit.lua
     rextty.keymap.set("n", "q", ":close<CR>", { buffer = true })
 <
-A buffer's own keys are NORMAL mode's (`n`, `v`, `o`), and come before every
-other key of NORMAL mode, Rex's keymap's too. `:keys` and the clue box show
+A buffer's own keys are normal mode's (`n`, `v`, `o`), and come before every
+other key of normal mode, Rex's keymap's too. `:keys` and the clue box show
 them first.

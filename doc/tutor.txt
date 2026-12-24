@@ -1,45 +1,45 @@
-                         THE REXTTY TUTOR                          *tutor-top*
+                         The rextty tutor                          *tutor-top*
 
 rextty is a terminal you use like Neovim. These nine lessons teach it by
 doing: each exercise has a mark, ✗, that turns to ✓ when rextty sees it done.
 This window is the tutor; the one on the right is a shell to practise in.
 
-Read the tutor in NORMAL mode: `j` and `k` move a line, <C-d> and <C-u> half a
+Read the tutor in normal mode: `j` and `k` move a line, <C-d> and <C-u> half a
 screen. A link (underlined) opens the help: put the cursor on it and press
 <CR>. `:tutor 3` goes to lesson 3. The marks last while rextty runs.
 
 ==============================================================================
-LESSON 1: MODES                                                    *tutor-1*
+Lesson 1: modes                                                    *tutor-1*
 
-rextty has two modes. In NORMAL mode, keys are rextty's: they move through
-text and run commands, and nothing reaches the program. In TERMINAL mode,
+rextty has two modes. In normal mode, keys are rextty's: they move through
+text and run commands, and nothing reaches the program. In terminal mode,
 every key goes to the program. The bar (or the bottom-right corner) shows
 which. |modes.txt|
 
 {x:terminal} 1. Move to the shell on the right: <C-w>l (ctrl+w, then l). Press `i` for
-     TERMINAL mode, and type `ls` and <CR>.
+     terminal mode, and type `ls` and <CR>.
 
-{x:normal} 2. Come back to NORMAL mode with <C-\><C-n> (ctrl+\, then ctrl+n). It
+{x:normal} 2. Come back to normal mode with <C-\><C-n> (ctrl+\, then ctrl+n). It
      works in any terminal, even inside Neovim's.
 
-{x:once} 3. For one NORMAL command, you needn't leave: press `i` again, then
+{x:once} 3. For one normal command, you needn't leave: press `i` again, then
      <M-Space> (alt+space) and `yy`. The line is yanked, and you are back in
-     TERMINAL mode. Moving first is fine: <M-Space> `k` `k` `yy`.
+     terminal mode. Moving first is fine: <M-Space> `k` `k` `yy`.
 
 Come back to this window with <M-Space> <C-w>h (one command again), and read on
 with `j`.
 
 ==============================================================================
-LESSON 2: READING                                                  *tutor-2*
+Lesson 2: reading                                                  *tutor-2*
 
-NORMAL mode reads a buffer's text, its history too, as Neovim reads a file.
+Normal mode reads a buffer's text, its history too, as Neovim reads a file.
 Do these in this window. |normal.txt|
 
 {x:top} 1. `gg` goes to the top.
 
 {x:bottom} 2. `G` goes to the bottom.
 
-{x:search} 3. Search your way back: type `/LESSON 2` and <CR>. The search covers
+{x:search} 3. Search your way back: type `/lesson 2` and <CR>. The search covers
      the buffer's whole history.
 
 {x:next} 4. `n` goes to the next match, `N` to the one before.
@@ -49,7 +49,7 @@ Do these in this window. |normal.txt|
 {x:yank} 6. `y` yanks it to the clipboard. `yy` yanks a line, `yw` a word.
 
 ==============================================================================
-LESSON 3: WINDOWS AND BUFFERS                                      *tutor-3*
+Lesson 3: windows and buffers                                      *tutor-3*
 
 A buffer is a running shell; a window is a place that shows one. Both work as
 in Neovim, and so do the keys: <C-w> and a letter. |layout.txt|
@@ -79,7 +79,7 @@ in Neovim, and so do the keys: <C-w> and a letter. |layout.txt|
 `:bd` (or `exit` in it) ends a buffer (|buffers|).
 
 ==============================================================================
-LESSON 4: FLOATS                                                   *tutor-4*
+Lesson 4: floats                                                   *tutor-4*
 
 A float is a window over the others: a shell for a moment, a log to watch.
 |float|
@@ -94,7 +94,7 @@ A float is a window over the others: a shell for a moment, a log to watch.
 Close it with <C-w>q, or `exit` in it.
 
 ==============================================================================
-LESSON 5: TABS                                                     *tutor-5*
+Lesson 5: tabs                                                     *tutor-5*
 
 A tab is a layout of windows. |tab|
 
@@ -109,7 +109,7 @@ first.
      hidden.
 
 ==============================================================================
-LESSON 6: THE COMMAND LINE                                         *tutor-6*
+Lesson 6: the command line                                         *tutor-6*
 
 `:` opens the command line at the bottom, as in Neovim. <Tab> completes, <Up>
 goes back through what you ran. |cmdline.txt|
@@ -126,7 +126,7 @@ goes back through what you ran. |cmdline.txt|
      starts with what is typed); <CR> runs it again.
 
 ==============================================================================
-LESSON 7: SESSIONS                                                 *tutor-7*
+Lesson 7: sessions                                                 *tutor-7*
 
 A session is a set of tabs that lives in the Rex server: it keeps running
 when rextty quits. This tutor is a session. |sessions.txt|
@@ -145,7 +145,7 @@ when rextty quits. This tutor is a session. |sessions.txt|
 brings you back.
 
 ==============================================================================
-LESSON 8: HELP                                                     *tutor-8*
+Lesson 8: help                                                     *tutor-8*
 
 rextty's help is as Neovim's: short pages, with links. |help.txt|
 
@@ -160,7 +160,7 @@ rextty's help is as Neovim's: short pages, with links. |help.txt|
      here.
 
 ==============================================================================
-LESSON 9: YOUR CONFIG                                              *tutor-9*
+Lesson 9: your config                                              *tutor-9*
 
 rextty reads `~/.config/rextty/init.lua`. What you put there you can try first
 with `:lua`. |lua.txt|

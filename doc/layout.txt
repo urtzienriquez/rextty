@@ -1,7 +1,7 @@
 *layout.txt*  Windows, buffers, tabs and floats
 
 ==============================================================================
-TABS                                                                  *tab*
+Tabs                                                                  *tab*
 
 As in Neovim:
 
@@ -38,7 +38,7 @@ g<Tab>              The tab you were on before (|:tabnext| `#`).       *g<Tab>*
 `:tabfirst`, `:tablast`… : |commands-tabs|.
 
 ==============================================================================
-WINDOWS                                                             *window*
+Windows                                                             *window*
 
 Windows split the tab between them; the focused one has the bright border
 (`border_active`). Splitting shows the same buffer twice, as in Neovim: no new
@@ -46,7 +46,7 @@ shell starts, and the new window has the cursor and the view of the one it was
 split from. Then show another buffer in one of them (`:b`, `:te`).
 
                                                                     *CTRL-W*
-<C-w> and a key, as in Neovim, in NORMAL mode; the second key works with ctrl
+<C-w> and a key, as in Neovim, in normal mode; the second key works with ctrl
 held too (<C-w><C-v>):
 
 <C-w>v  <C-w>s      split, on the same buffer (|:vsplit|, |:split|)
@@ -128,14 +128,14 @@ the focus from there. It counts only from the focused window, once, within a
 second of <M-h/j/k/l> going to it, so what a program prints can't move your
 focus. It works over ssh too. A script can use |rex-do| instead.
 
-In NORMAL mode the cursor goes to Neovim's in the window it moved to, and
+In normal mode the cursor goes to Neovim's in the window it moved to, and
 stays with it until a key moves it. A selection stays as it is.
 
 Borders are |'window_borders'|; the windows without the focus fade by
 |'window_dim_unfocused'|.
 
 ==============================================================================
-FLOATS                                                       *float* *floats*
+Floats                                                       *float* *floats*
 
 A float is a window over the others (a Rex "layer"), with a frame and its name
 on it. `:floatnew` (<leader>wf) opens a floating shell, `:windowfloat`
@@ -149,7 +149,7 @@ and `:floats` lists them: <CR> brings one back, <C-x> minimizes it. A tab
 keeps one window visible, so its last visible windows can't be minimized.
 
 ==============================================================================
-BUFFERS                                             *buffers* *hidden-buffers*
+Buffers                                             *buffers* *hidden-buffers*
 
 A buffer is a running shell or program. It lives until its program ends
 (`exit`, <C-d>) or you delete it (`:bd`), whether a window shows it or not. One
@@ -186,7 +186,7 @@ Rex has no second window on a terminal: there it is a block of its own, named
 empty.
 
 ==============================================================================
-UNDO                                                                  *undo*
+Undo                                                                  *undo*
 
 `:undo` (<leader>u) brings back what you closed last: a hidden buffer's window
 or a tab goes back where it was. One that ended (`:bd`, a session) comes back

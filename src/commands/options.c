@@ -11,7 +11,7 @@ typedef enum
     OPTION_KEY,      // a key, in any notation ("<C-b>", "ctrl+b", " ")
     OPTION_TEXT,     // text, at most `max` bytes
     OPTION_FUNCTION, // a Lua function or nil
-    OPTION_THEME,    // a theme's name, or {dark = NAME, light = NAME}, or false (none)
+    OPTION_THEME,    // a theme's name, or { dark = name, light = name }, or false (none)
 } OptionKind;
 
 typedef enum
@@ -202,7 +202,7 @@ static void options_value_text(s32 index, char *text, u64 size)
             break;
         }
         case OPTION_KEY: {
-            key_spelling_name(key_spelling_normalize(*(Key *)field), text, size);
+            key_name(*(Key *)field, text, size);
             break;
         }
         case OPTION_TEXT: {
@@ -402,7 +402,7 @@ static s32 options_set(lua_State *lua)
                 lua_getfield(lua, 3, "light");
                 if (lua_type(lua, -2) != LUA_TSTRING || lua_type(lua, -1) != LUA_TSTRING)
                 {
-                    return luaL_error(lua, "theme: {dark = NAME, light = NAME}, both names");
+                    return luaL_error(lua, "theme: { dark = name, light = name }, both names");
                 }
                 copy_text(dark, sizeof dark, lua_tostring(lua, -2));
                 copy_text(light, sizeof light, lua_tostring(lua, -1));
@@ -410,7 +410,7 @@ static s32 options_set(lua_State *lua)
             }
             else if (!lua_isnil(lua, 3) && !(lua_isboolean(lua, 3) && !lua_toboolean(lua, 3)))
             {
-                return luaL_error(lua, "theme: a theme's name, {dark = NAME, light = NAME}, or false");
+                return luaL_error(lua, "theme: a theme's name, { dark = name, light = name }, or false");
             }
             if (theme_set(dark,
                           light)) // (at once, in init.lua too, as :colorscheme: rextty.color.set after it changes it)
@@ -580,10 +580,11 @@ static s32 command_set(Args *a)
         {
             char value[300];
             options_value_text((s32)i, value, sizeof value);
-            draw_text_cell(&list, options[i].name, 24);
-            buffer_printf(&list, "  %s\n", value);
+            picker_cell(&list, options[i].name);
+            picker_cell(&list, value);
+            buffer_append_byte(&list, '\n');
         }
-        PickerOptions o = {.prompt = "option ", .keys = {{"<CR>", "change it"}}};
+        PickerOptions o = {.prompt = "option ", .titles = "name\tvalue", .keys = {{"<CR>", "change it"}}};
         s32 result = ui_pick_text((char *)list.p, list.len, &o, options_on_chosen, NULL, 0);
         buffer_free(&list);
         return result;
@@ -611,7 +612,7 @@ static s32 command_set(Args *a)
             off = option != NULL;
             if (off && option->kind != OPTION_BOOL && !option->false_is_min && option->kind != OPTION_THEME)
             {
-                fail("%s can't be off: :set %s=VALUE", option->name, option->name);
+                fail("%s can't be off: :set %s={value}", option->name, option->name);
                 result = -1;
                 break;
             }

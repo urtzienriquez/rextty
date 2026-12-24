@@ -53,10 +53,13 @@ static s32 command_messages(Args *a)
         {
             strftime(at, sizeof at, "%H:%M:%S", &tm);
         }
-        const char *level = note->level == MESSAGE_ERROR ? "error" : note->level == MESSAGE_WARN ? "warning" : "";
-        buffer_printf(&b, "%s  %-7s  %s\n", at, level, note->text);
+        picker_cell(&b, at);
+        picker_cell(&b, note->level == MESSAGE_ERROR ? "error" : note->level == MESSAGE_WARN ? "warning" : "");
+        picker_cell(&b, note->text);
+        buffer_append_byte(&b, '\n');
     }
-    PickerOptions o = {.prompt = "messages ", .keys = {{"<CR>", "copy it"}}, .keep_order = true};
+    PickerOptions o = {
+        .prompt = "message ", .titles = "time\tlevel\tmessage", .keys = {{"<CR>", "copy it"}}, .keep_order = true};
     s32 result = ui_pick_text(b.p ? (char *)b.p : "", b.len, &o, messages_on_pick, &newest, sizeof newest);
     buffer_free(&b);
     return result;
@@ -233,9 +236,9 @@ static void ui_pick_session(void)
         buffer_append_byte(&row, 0);
         items[i] = (char *)row.p;
     }
-    picker_align(scratch.arena, items, l.n + 1, NULL);
     PickerOptions o = {.prompt = "session ",
                        .header = items[l.n],
+                       .titles = "\tname\tagents",
                        .keys = {{"<CR>", "switch to it, or make it"}, {"<C-x>", "close it"}, {"<C-r>", "rename it"}},
                        .keep_order = false,
                        .refresh = "sessions",
@@ -244,7 +247,7 @@ static void ui_pick_session(void)
     scratch_end(scratch);
 }
 
-// a list of lines (one choice each) in the minibuffer
+// a list of lines (one choice each; with titles, of cells) in the minibuffer
 static s32 ui_pick_text(const char *text, u64 len, const PickerOptions *o, PickDone done, const void *context,
                         u64 context_size)
 {

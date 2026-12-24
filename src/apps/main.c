@@ -167,7 +167,7 @@ s32 main(s32 argc, char **argv)
     // (another server, or a session named: rextty runs, and won't show the session it is in)
     if ((getenv("REX_BLOCK") || (tp && !strcmp(tp, "rex"))) && !app_server && !cmd && !getenv("REXTTY_NESTED"))
     {
-        fputs("rextty: this terminal is already inside a Rex session (switch sessions with space f f;\n"
+        fputs("rextty: this terminal is already inside a Rex session (switch sessions with <Space>ff;\n"
               "        name another session or server, or set REXTTY_NESTED=1, to nest anyway)\n",
               stderr);
         return 1;
