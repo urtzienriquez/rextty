@@ -78,15 +78,22 @@ static void title_set_program(const char *block_id, const Json *foreground)
     bufferplugin_update(); // (the buffertype is the program's)
 }
 
+typedef struct
+{
+    char session_id[96], block_id[96];
+} TitleAsked;
+
 static void title_on_process(void *context, const Json *payload, const Json *error)
 {
-    char *id = context;
+    const TitleAsked *asked = context;
+    const char *id = asked->block_id;
     const Json *foreground = json_get(payload, "foreground");
     if (json_get_str(foreground, "name", NULL) && !error)
     {
         title_set_program(id, foreground);
-        activity_event(app.session_id, id, "process_changed", payload); // (its directory, for new shells)
-        app.bar_dirty = true;
+        // (its directory, for new shells; the session asked, which may not be the one shown any more)
+        activity_event(asked->session_id, id, "process_changed", payload);
+        app_title_mark_dirty();
     }
 }
 
@@ -105,6 +112,15 @@ static void title_on_reply(void *context, const Json *payload, const Json *error
     }
 }
 
+static void title_ask(const char *block_id)
+{
+    TitleAsked asked = {0};
+    copy_text(asked.session_id, sizeof asked.session_id, app.session_id);
+    copy_text(asked.block_id, sizeof asked.block_id, block_id);
+    pane_block_method_with(block_id, "process", "{}", title_on_process, &asked, sizeof asked);
+    pane_block_method_with(block_id, "title", "{}", title_on_reply, block_id, strlen(block_id) + 1);
+}
+
 // A tab's name: what runs in its focused pane, and the title that program set. Asked
 // once per pane (events keep them current); a tab in the background has no Pane.
 static void title_ask_names(const char *block_id)
@@ -114,8 +130,7 @@ static void title_ask_names(const char *block_id)
         return; // (asked already, or known from events)
     }
     title_entry(block_id);
-    pane_block_method_with(block_id, "process", "{}", title_on_process, block_id, strlen(block_id) + 1);
-    pane_block_method_with(block_id, "title", "{}", title_on_reply, block_id, strlen(block_id) + 1);
+    title_ask(block_id);
 }
 
 // the names of closed panes go (else they pile up for as long as the session lives)

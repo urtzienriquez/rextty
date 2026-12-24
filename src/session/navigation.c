@@ -127,7 +127,7 @@ static s32 command_undo(Args *a)
     {
         return 0; // (hidden, not closed: put back here)
     }
-    rex_call(&app.rex, "client.undo_close", "{}", navigation_on_undo, NULL);
+    rex_call(&app.rex, "client.undo_close", "{}", navigation_on_undo);
     return 0;
 }
 
@@ -183,7 +183,7 @@ static s32 command_historyback(Args *a)
     }
     buffer_append_byte(&b, '}');
     app.hist_moving = true;
-    s32 r = rex_call(&app.rex, "focus_history.reverse", (char *)b.p, navigation_on_back, NULL);
+    s32 r = rex_call(&app.rex, "focus_history.reverse", (char *)b.p, navigation_on_back);
     if (r)
     { // (no reply will come: the place just kept for historyforward goes again)
         app.hist_moving = false;

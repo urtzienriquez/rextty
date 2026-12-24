@@ -11,13 +11,14 @@ typedef struct
     char programs[256];
     s32 pane_count;
     bool write_failed; // a file of it couldn't be written whole (a full disk): nothing is saved
+    s32 nvims_waiting; // Neovims at a prompt (-- More --): their sessions can't be asked for
 } SaveContext;
 
 static void saved_add_program(SaveContext *c, const char *name);
 static void saved_add_warning(SaveContext *c, const char *fmt, const char *arg);
 static bool saved_resume_record(const char *sid, const char *bid, s32 pid, Buffer *run);
 static bool saved_is_claude(const Json *fg);
-static bool saved_claude_conversation(SaveContext *c, s32 pid, const char *cwd, char *id, u64 n);
+static bool saved_claude_command(SaveContext *c, s32 pid, const char *cwd, Buffer *run);
 static bool nvim_save_session(SaveContext *c, s32 pid, const char *file);
 static bool proc_cmdline(s32 pid, const char *name, const char *path, Buffer *run);
 

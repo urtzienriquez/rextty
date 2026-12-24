@@ -4,8 +4,28 @@
 static void normal_place_drop(Pane *pane)
 {
     ghostty_tracked_grid_ref_free(pane->normal_cursor); // (NULL: nothing)
-    pane->normal_cursor = NULL;
+    ghostty_tracked_grid_ref_free(pane->normal_history);
+    pane->normal_cursor = pane->normal_history = NULL;
     pane->normal_kept = false;
+}
+
+// the rows a pane has as its place is kept (normal_read_pane first)
+static void normal_place_note_rows(Pane *pane)
+{
+    s32 y;
+    ghostty_tracked_grid_ref_free(pane->normal_history);
+    pane->normal_rows = normal_rows;
+    pane->normal_screen = normal_screen(pane->term);
+    pane->normal_history = normal_track_history(&y);
+}
+
+static bool normal_place_is_lost(const Pane *pane, u64 rows)
+{
+    GhosttyPointCoordinate at;
+    return normal_screen(pane->term) != pane->normal_screen ||
+           (rows < (u64)pane->normal_rows &&
+            !(pane->normal_history &&
+              ghostty_tracked_grid_ref_point(pane->normal_history, GHOSTTY_POINT_TAG_SCREEN, &at) == GHOSTTY_SUCCESS));
 }
 
 // NORMAL mode leaves its pane for another (normal_begin first): its cursor is kept on its text
@@ -17,7 +37,7 @@ static void normal_place_keep(void)
     pane->normal_follow = normal_state.follow;
     pane->normal_bottom = normal_state.follow_bottom;
     pane->normal_want_x = normal_state.want_x;
-    pane->normal_rows = normal_rows;
+    normal_place_note_rows(pane);
     if (!normal_state.follow && !normal_state.follow_bottom)
     {
         pane->normal_cursor = normal_track_point(normal_state.cur); // (NULL: not there, and it goes on the program's)
@@ -109,7 +129,6 @@ static void normal_place_around(PlaceText *place, Point at, bool all)
 static void normal_place_remember(Pane *pane, Point at)
 {
     PlaceText *place = &pane->normal_text;
-    normal_row_text.valid = false;
     place->count = 0, place->found = false;
     if (at.y < normal_rows - PLACE_MAX_ROWS)
     {
@@ -157,7 +176,6 @@ static void normal_place_resize_begin(Pane *pane)
 static void normal_place_resize_end(Pane *pane)
 {
     normal_read_pane(pane);
-    normal_row_text.valid = false;
     const PlaceText *place = &pane->normal_text;
     Point at;
     if ((normal_state.on && pane->gen == normal_state.gen) || !place->count || place->view_row < 0 ||
@@ -224,7 +242,6 @@ static void normal_place_find(Pane *pane)
         return;
     }
     normal_read_pane(pane);
-    normal_row_text.valid = false;
     s32 enough = MIN(PLACE_MIN_MATCH, place->count + place->before_count);
     Point at;
     if (normal_place_cursor(pane, &at) && !place->found)
@@ -275,7 +292,7 @@ static void normal_place_find(Pane *pane)
         pane->normal_kept = true;
         pane->normal_follow = pane->normal_bottom = false;
         pane->normal_want_x = at.x;
-        pane->normal_rows = normal_rows;
+        normal_place_note_rows(pane);
         pane->normal_cursor = normal_track_point(at);
     }
     if (place->view_row >= 0)
@@ -321,7 +338,7 @@ static void normal_place_copy(Pane *to, const Pane *from)
     to->normal_text = from->normal_text;
     normal_read_pane(to);
     s32 below = normal_rows - (s32)MAX(rows.total, 1);
-    to->normal_rows = normal_rows;
+    normal_place_note_rows(to);
     to->normal_text.y += below;
     if (has_cursor || (on && normal_state.vmode))
     {
@@ -350,8 +367,8 @@ static bool normal_place_restore(void)
         return true;
     }
     Point at = {0};
-    bool tracked =
-        !pane->normal_follow && normal_track_take(&pane->normal_cursor, &at) && normal_rows >= pane->normal_rows;
+    bool lost = normal_place_is_lost(pane, (u64)normal_rows);
+    bool tracked = !pane->normal_follow && normal_track_take(&pane->normal_cursor, &at) && !lost;
     s32 want_x = pane->normal_want_x;
     normal_place_drop(pane);
     bool at_bottom = view_off + view_len >= (u64)normal_rows;
@@ -377,13 +394,12 @@ static bool normal_place_in_view(Pane *pane, s32 *x, s32 *y)
     if (pane->normal_kept && pane->normal_bottom && pane->term)
     { // (G: on the last line, wherever output has put it; normal_place_restore goes there too)
         normal_read_pane(pane);
-        normal_row_text.valid = false;
         s32 last = normal_last_line();
         *x = normal_first_char(last), *y = last - (s32)view_off;
         return *y >= 0 && *y < (s32)view_len;
     }
     GhosttyPointCoordinate at;
-    if (!pane->normal_kept || !pane->normal_cursor ||
+    if (!pane->normal_kept || !pane->normal_cursor || normal_screen(pane->term) != pane->normal_screen ||
         ghostty_tracked_grid_ref_point(pane->normal_cursor, GHOSTTY_POINT_TAG_VIEWPORT, &at) != GHOSTTY_SUCCESS)
     {
         return false;

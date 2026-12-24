@@ -7,6 +7,8 @@ static void normal_place_drop(Pane *pane);
 // NORMAL mode leaves its window, and comes back to it (normal_begin first)
 static void normal_place_keep(void);
 static bool normal_place_restore(void);
+// the program cleared the text the kept cursor was on
+static bool normal_place_is_lost(const Pane *pane, u64 rows);
 // where a window's kept cursor is in its view (false: none there)
 static bool normal_place_in_view(Pane *pane, s32 *x, s32 *y);
 // around a resize of its terminal, around its output, and before a frame: the cursor goes back on its text

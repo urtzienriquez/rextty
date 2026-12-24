@@ -3,11 +3,25 @@
 static void gui_load_font(void)
 {
     f64 scale = gui.scale > 0 ? gui.scale : 1;
+    static char loaded_family[sizeof app.opt.font_family]; // (the last one that could be)
+    static f64 loaded_size;
     if (font_init(app.opt.font_family, app.opt.font_size, scale))
     {
         fprintf(stderr, "rextty: %s\n", error_message());
-        exit(1);
+        if (!loaded_size)
+        {
+            exit(1);
+        }
+        notify_failure("font: ");
+        copy_text(app.opt.font_family, sizeof app.opt.font_family, loaded_family);
+        app.opt.font_size = loaded_size;
+        if (font_init(app.opt.font_family, app.opt.font_size, scale))
+        {
+            die("%s", error_message());
+        }
     }
+    copy_text(loaded_family, sizeof loaded_family, app.opt.font_family);
+    loaded_size = app.opt.font_size;
     font_set_features(app.opt.font_features);
     if (gui.row_ok)
     {

@@ -47,6 +47,8 @@ static WalkResult normal_walk_changed(Point expected, s32 count);
 // the program drew something, or the time normal_walk_due says came (normal_begin first)
 static WalkResult normal_walk_look(void);
 static f64 normal_walk_due(void);
+// the keys sent to go to the line's start did nothing, though it is not there
+static bool normal_walk_stands_after_text(Point program);
 static bool normal_walk_is_on(void);
 static void normal_walk_stop(void);
 

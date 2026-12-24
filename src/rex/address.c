@@ -365,9 +365,7 @@ static s32 address_ssh_ask_socket(RexAddress *address)
     f64 deadline = time_now_ms() + 15000;
     for (;;)
     {
-        s32 left = (s32)(deadline - time_now_ms());
-        struct pollfd pfd = {out_fd, POLLIN, 0};
-        if (left <= 0 || poll(&pfd, 1, left) <= 0)
+        if (!fd_wait(out_fd, POLLIN, deadline))
         {
             break;
         }

@@ -14,7 +14,7 @@ static void event_decline_call(const Json *payload)
     json_quote_str(&b, call_id);
     buffer_append_text(&b, ",\"error\":{\"code\":\"not_supported\",\"message\":\"rextty makes no calls for other "
                            "clients\"}}");
-    rex_call(&app.rex, "client.reply", (char *)b.p, NULL, NULL);
+    rex_call(&app.rex, "client.reply", (char *)b.p, NULL);
     buffer_free(&b);
 }
 
@@ -43,8 +43,7 @@ static void event_on_dropped(const Json *payload)
         const char *name = json_get_str(payload, "block_event_name", "");
         if (*block_id && (!strcmp(name, "process_changed") || !strcmp(name, "title_changed")))
         {
-            pane_block_method_with(block_id, "process", "{}", title_on_process, block_id, strlen(block_id) + 1);
-            pane_block_method_with(block_id, "title", "{}", title_on_reply, block_id, strlen(block_id) + 1);
+            title_ask(block_id);
         }
         else if (!strcmp(name, "ports_changed"))
         {
@@ -68,7 +67,7 @@ static bool event_on_name(const Json *event)
         if (json_get_str(foreground, "name", NULL))
         {
             title_set_program(block_id, foreground);
-            app.bar_dirty = true;
+            app_title_mark_dirty();
         }
         return true;
     }
@@ -82,9 +81,8 @@ static bool event_on_name(const Json *event)
     return false;
 }
 
-static void event_on_rex(void *context, const Json *ev)
+static void event_on_rex(const Json *ev)
 {
-    (void)context;
     const char *type = json_get_str(ev, "type", "");
     const Json *pl = json_get(ev, "payload");
     if (!strcmp(type, "session_destroyed"))

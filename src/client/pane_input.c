@@ -102,6 +102,10 @@ static void pane_input_flush(PaneInputQueue *queue)
     {
         queue->writing = true;
     }
+    else if (b.len > app.rex.max_message)
+    {
+        notify_failure("not sent: ");
+    }
     buffer_free(&b);
     buffer_consume(&queue->parts, size);
 }

@@ -58,7 +58,7 @@ static s32 json_parse_string(Parser *ps, char **out, u64 *outlen)
         u8 c = (u8)*ps->p;
         if (c < 0x20)
         {
-            goto fail;
+            return -1;
         }
         if (c != '\\')
         {
@@ -72,14 +72,14 @@ static s32 json_parse_string(Parser *ps, char **out, u64 *outlen)
         }
         if (++ps->p >= ps->end)
         {
-            goto fail;
+            return -1;
         }
         if (*ps->p == 'u')
         {
             u32 cp;
             if (json_hex4(ps->p + 1, ps->end, &cp))
             {
-                goto fail;
+                return -1;
             }
             ps->p += 4;
             if (cp >= 0xD800 && cp < 0xDC00)
@@ -109,7 +109,7 @@ static s32 json_parse_string(Parser *ps, char **out, u64 *outlen)
             const char *letter = memchr(letters, *ps->p, sizeof letters - 1);
             if (!letter)
             {
-                goto fail;
+                return -1;
             }
             buffer_append_byte(b, (u8)meant[letter - letters]);
         }
@@ -117,14 +117,12 @@ static s32 json_parse_string(Parser *ps, char **out, u64 *outlen)
     }
     if (ps->p >= ps->end)
     {
-        goto fail;
+        return -1;
     }
     ps->p++; // "
     *outlen = b->len;
     *out = arena_push_text(ps->arena, (const char *)b->p, b->len);
     return 0;
-fail:
-    return -1;
 }
 
 static Json *json_parse_value(Parser *ps);
@@ -154,7 +152,7 @@ static Json *json_parse_container(Parser *ps, bool obj)
             u64 kl;
             if (ps->p >= ps->end || *ps->p != '"' || json_parse_string(ps, &key, &kl))
             {
-                goto fail;
+                return NULL;
             }
             json_skip_space(ps);
             if (ps->p >= ps->end || *ps->p != ':')
@@ -174,7 +172,7 @@ static Json *json_parse_container(Parser *ps, bool obj)
         json_skip_space(ps);
         if (ps->p >= ps->end)
         {
-            goto fail;
+            return NULL;
         }
         if (*ps->p == ',')
         {
@@ -186,12 +184,10 @@ static Json *json_parse_container(Parser *ps, bool obj)
             ps->p++;
             break;
         }
-        goto fail;
+        return NULL;
     }
     ps->depth--;
-    return j;
-fail: // (what was made stays in the arena, given back with it)
-    return NULL;
+    return j; // (on an error, what was made stays in the arena, given back with it)
 }
 
 static Json *json_parse_value(Parser *ps)
@@ -411,6 +407,7 @@ static bool json_is_number(const char *s)
     return *s == 0;
 }
 
+// Bytes that aren't UTF-8 (a folder's old name, a paste) become U+FFFD: Rex ends a connection that sends any.
 static void json_quote(Buffer *b, const char *s, u64 len)
 {
     buffer_append_byte(b, '"');
@@ -418,15 +415,21 @@ static void json_quote(Buffer *b, const char *s, u64 len)
     for (u64 i = 0; i < len; i++)
     {
         u8 c = (u8)s[i];
-        if (c >= 0x20 && c != '"' && c != '\\')
+        s32 size = 1;
+        bool valid = c < 0x80 || (utf8_decode((const u8 *)s + i, len - i, &size) >= 0 && size > 1);
+        if (valid && c >= 0x20 && c != '"' && c != '\\')
         {
-            run++;
+            run += (u64)size, i += (u64)size - 1;
             continue;
         }
         buffer_append(b, s + i - run, run);
         run = 0;
         const char *escape = c == '\n' ? "n" : c == '\r' ? "r" : c == '\t' ? "t" : NULL;
-        if (c >= 0x20 || escape)
+        if (!valid)
+        {
+            buffer_append_text(b, "\xef\xbf\xbd");
+        }
+        else if (c >= 0x20 || escape)
         {
             buffer_append_byte(b, '\\');
             buffer_append_byte(b, escape ? (u8)*escape : c);

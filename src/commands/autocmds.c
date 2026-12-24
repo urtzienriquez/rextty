@@ -349,7 +349,7 @@ static void autocmd_emit_group(const char *event, const AutocmdArgs *args, const
 static void autocmd_emit_with(const char *event, const AutocmdArgs *args)
 {
     autocmd_run(event, args, NULL, false);
-    for (s32 i = 0; !strcmp(event, "buffer_closed") && i < autocmds.count; i++)
+    for (s32 i = 0; !strcmp(event, "buffer_closed") && args->pane[0] && i < autocmds.count; i++)
     { // (its own go with it)
         if (autocmds.items[i].id && !strcmp(autocmds.items[i].buffer_id, args->pane))
         {
@@ -369,14 +369,19 @@ static s32 autocmd_emit_closing(const char *event, const AutocmdArgs *args, bool
     return autocmd_run(event, args, NULL, !force);
 }
 
-// events waiting for app_tick. A pane's bells are one a tick (a program can ring them without end, and they would
-// crowd out the rest); past 256 a flood keeps the first: an autocmd isn't a log.
+// Events waiting for app_tick. What a program can print without end mustn't crowd out the rest: a pane's bells are one
+// a tick, its other events of a kind at most AUTOCMD_FLOOD. Past 256 the first are kept: an autocmd isn't a log.
+enum
+{
+    AUTOCMD_FLOOD = 16
+};
 static struct
 {
     char event[32];
     AutocmdArgs args;
 } autocmd_queue[256];
 static s32 autocmd_queue_count;
+static s32 autocmd_queue_at; // the next to run
 static bool autocmd_queue_running;
 
 static void autocmd_emit_later(const char *event, const AutocmdArgs *args)
@@ -386,17 +391,18 @@ static void autocmd_emit_later(const char *event, const AutocmdArgs *args)
     { // (the session it happened in, not the one shown when it runs)
         copy_text(queued.session, sizeof queued.session, app.session_id);
     }
-    if (!strcmp(event, "bell"))
+    s32 same_count = 0, last_same = -1, max_same = !strcmp(event, "bell") ? 1 : AUTOCMD_FLOOD;
+    for (s32 i = 0; queued.pane[0] && i < autocmd_queue_count; i++)
     {
-        for (s32 i = 0; i < autocmd_queue_count; i++)
+        if (!strcmp(autocmd_queue[i].event, event) && !strcmp(autocmd_queue[i].args.pane, queued.pane))
         {
-            if (!strcmp(autocmd_queue[i].event, event) && !strcmp(autocmd_queue[i].args.pane, queued.pane))
-            {
-                return;
-            }
+            same_count++, last_same = i;
         }
     }
-    if (autocmd_queue_count == (s32)array_count(autocmd_queue))
+    // (too many: the newest takes the last one's place, as it says how things are now)
+    bool replace = same_count >= max_same;
+    s32 at = replace ? last_same : autocmd_queue_count;
+    if (at < autocmd_queue_at || at == (s32)array_count(autocmd_queue))
     {
         return;
     }
@@ -404,8 +410,9 @@ static void autocmd_emit_later(const char *event, const AutocmdArgs *args)
     {
         autocmd_name(autocmd_event_index(event), &queued);
     }
-    copy_text(autocmd_queue[autocmd_queue_count].event, sizeof autocmd_queue[0].event, event);
-    autocmd_queue[autocmd_queue_count++].args = queued;
+    copy_text(autocmd_queue[at].event, sizeof autocmd_queue[0].event, event);
+    autocmd_queue[at].args = queued;
+    autocmd_queue_count += !replace;
 }
 
 static void autocmd_emit_queued(void)
@@ -420,8 +427,9 @@ static void autocmd_emit_queued(void)
         AutocmdArgs args = autocmd_queue[i].args; // (copies: what an autocmd queues can't change them)
         char event[32];
         copy_text(event, sizeof event, autocmd_queue[i].event);
+        autocmd_queue_at = i + 1;
         autocmd_emit_with(event, &args);
     }
-    autocmd_queue_count = 0;
+    autocmd_queue_count = autocmd_queue_at = 0;
     autocmd_queue_running = false;
 }

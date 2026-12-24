@@ -31,8 +31,17 @@ static s32 config_busy(void)
     return config_in_setup ? 2 : config_running > 0;
 }
 
+#define CONFIG_DEPTH_MAX 50
+
 static s32 config_try(s32 nargs, s32 nresults)
 {
+    if (config_running >= CONFIG_DEPTH_MAX)
+    { // (a command that runs itself, as one that wraps :close under its name: the C stack would end)
+        lua_pop(config_lua, nargs + 1);
+        clear_error();
+        fail("functions that run each other without end");
+        return -1;
+    }
     s32 base = lua_gettop(config_lua) - nargs;
     lua_pushcfunction(config_lua, config_traceback);
     lua_insert(config_lua, base);
@@ -133,7 +142,7 @@ static char *config_call_string(Arena *arena, s32 ref, const char *window_id)
 }
 
 // a user's command: its function gets {name, args, fargs, bang}, as Neovim's
-static s32 config_user_command(s32 ref, s32 argc, char **argv, bool bang)
+static s32 config_user_command(s32 ref, const Args *a)
 {
     if (!config_lua)
     {
@@ -141,26 +150,19 @@ static s32 config_user_command(s32 ref, s32 argc, char **argv, bool bang)
     }
     lua_rawgeti(config_lua, LUA_REGISTRYINDEX, ref);
     lua_createtable(config_lua, 0, 4);
-    lua_pushstring(config_lua, argv[0]);
+    lua_pushstring(config_lua, a->argv[0]);
     lua_setfield(config_lua, -2, "name");
-    lua_pushboolean(config_lua, bang);
+    lua_pushboolean(config_lua, a->bang);
     lua_setfield(config_lua, -2, "bang");
-    lua_createtable(config_lua, argc - 1, 0);
-    Buffer args = {0};
-    for (s32 i = 1; i < argc; i++)
+    lua_createtable(config_lua, a->argc - 1, 0);
+    for (s32 i = 1; i < a->argc; i++)
     {
-        lua_pushstring(config_lua, argv[i]);
+        lua_pushstring(config_lua, a->argv[i]);
         lua_rawseti(config_lua, -2, i);
-        if (i > 1)
-        {
-            buffer_append_byte(&args, ' ');
-        }
-        buffer_append_text(&args, argv[i]);
     }
     lua_setfield(config_lua, -2, "fargs");
-    lua_pushstring(config_lua, args.p ? (char *)args.p : "");
+    lua_pushstring(config_lua, a->rest ? a->rest : ""); // (as typed)
     lua_setfield(config_lua, -2, "args");
-    buffer_free(&args);
     return config_pcall(1, 0);
 }
 

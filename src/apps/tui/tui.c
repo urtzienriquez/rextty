@@ -3,7 +3,8 @@
 
 static bool host_reply(const u8 *r, u64 n);
 
-static Buffer tui_output; // what we write to the host this frame
+static Buffer tui_output;          // what we write to the host this frame
+#define TUI_OUTPUT_KEPT (1u << 20) // its room is kept for the next one, unless an image made it larger
 
 // the shortest time between two frames to the host (ms): 250 a second, above the refresh of the displays in use
 // (to 240 Hz), so the host has a new frame for each of its own; at 8 ms a 144 Hz display showed one frame in seven
@@ -100,6 +101,7 @@ static void tui_on_stdin(const u8 *data, u64 n)
                 break;
             case IN_PASTE:
                 app.in_paste = true;
+                buffer_free(&app.paste); // (one that a question cut short)
                 if (tui_pane_wants_brackets())
                 {
                     app_forward(raw, used);
@@ -218,7 +220,6 @@ static void tui_set_clipboard(const char *text, u64 n)
     buffer_free(&b);
 }
 
-// compose and write what changed; true if a pane is holding (draw again soon)
 // one frame to the host; false when nothing changed (*held: a pane holds its output back, as in a synchronized update)
 static bool tui_draw(bool *held_out)
 {
@@ -228,7 +229,7 @@ static bool tui_draw(bool *held_out)
     bool changed = app_compose(&held);
     *held_out = held;
     bool new_title = app_title(title, sizeof title);
-    bool images = images_serial != images_seen; // (they can change without any text)
+    bool images = images_serial != images_seen || host_images_due(); // (they can change without any text)
     images_seen = images_serial;
     if (!changed && !new_title && !images)
     {
@@ -278,6 +279,10 @@ static bool tui_draw(bool *held_out)
     {
         term_write(tui_output.p, tui_output.len);
     }
+    if (tui_output.cap > TUI_OUTPUT_KEPT)
+    {
+        buffer_free(&tui_output);
+    }
     return true;
 }
 
@@ -289,8 +294,8 @@ static struct
 {
     GhosttyColorRgb fg, bg, cursor, pal[16];
     bool fg_ok, bg_ok, cursor_ok;
-    s32 scheme;  // 997's: 1 dark, 2 light
-    bool asking; // a batch of questions is tui_output; the DA1 answer ends it
+    s32 scheme; // 997's: 1 dark, 2 light
+    s32 asking; // the batches of questions sent and not answered: a DA1 answer ends each
 } host;
 
 static void host_ask(void)
@@ -304,7 +309,7 @@ static void host_ask(void)
     buffer_append_text(&b, "\x1b\\\x1b[?996n\x1b[c"); // (DA1 last: every terminal answers it, after the rest)
     term_write(b.p, b.len);
     buffer_free(&b);
-    host.asking = true;
+    host.asking++;
 }
 
 // "rgb:RRRR/GGGG/BBBB" (1 to 4 hex digits each)
@@ -363,7 +368,6 @@ static void host_tell_scheme(void)
 
 static void host_apply(void)
 {
-    host.asking = false;
     if (!host.fg_ok || !host.bg_ok || app.theme_on)
     {
         host_tell_scheme();
@@ -459,7 +463,10 @@ static bool host_reply(const u8 *r, u64 n)
         {
             return false;
         }
-        host_apply();
+        if (--host.asking == 0)
+        {
+            host_apply();
+        }
         return true;
     }
     return false;
@@ -494,6 +501,40 @@ static void tui_restore_terminal(void)
     term_restore();
 }
 
+// rextty ends before its loop began: the host's answers are read here, or the user's shell gets them as typed
+static void host_drop_answers(void)
+{
+    Buffer answers = {0};
+    u64 counted = 0;                    // (up to the end of the last one)
+    f64 deadline = time_now_ms() + 200; // (a round trip over ssh; a host that never answers)
+    while (host.asking && fd_wait(STDIN_FILENO, POLLIN, deadline))
+    {
+        buffer_reserve(&answers, 4096);
+        s64 size = read(STDIN_FILENO, answers.p + answers.len, 4096);
+        if (size <= 0)
+        {
+            break;
+        }
+        answers.len += (u64)size;
+        const u8 *last = memmem(answers.p + counted, answers.len - counted, "\x1b[?", 3); // (DA1: ESC [ ? 6 2 ; ... c)
+        while (last && host.asking)
+        {
+            u64 left = answers.len - (u64)(last - answers.p), i = 3;
+            while (i < left && (isdigit(last[i]) || last[i] == ';'))
+            {
+                i++;
+            }
+            if (i < left && last[i] == 'c')
+            {
+                host.asking--;
+                counted = (u64)(last - answers.p) + i;
+            }
+            last = memmem(last + 3, left - 3, "\x1b[?", 3);
+        }
+    }
+    buffer_free(&answers);
+}
+
 static s32 tui_run(const char *name)
 {
     options_default();
@@ -510,6 +551,7 @@ static s32 tui_run(const char *name)
     host_ask();
     if (app_start(name))
     {
+        host_drop_answers();
         term_restore();
         fprintf(stderr, "rextty: %s\n", error_message());
         app_finish();
@@ -652,6 +694,7 @@ static s32 tui_run(const char *name)
         {
             last_frame_at = now;
         }
+        timeout = host_images_timeout(timeout);
     }
     app_leave();
     arena_release(poll_arena);

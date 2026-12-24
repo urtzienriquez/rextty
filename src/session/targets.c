@@ -223,6 +223,11 @@ static s32 target_pane_like(const PaneInfo *items, s32 count, const char *text)
     return -1;
 }
 
+enum
+{
+    USED_BUFFERS_MAX = 512 // (buffers whose last use is remembered)
+};
+
 static UsedBuffer *target_used(const char *block_id)
 {
     for (s32 i = 0; i < app.used_buffer_count; i++)
@@ -242,6 +247,15 @@ static void target_note_used(const char *block_id)
         return;
     }
     UsedBuffer *used = target_used(block_id);
+    if (!used && app.used_buffer_count >= USED_BUFFERS_MAX)
+    { // (the one used longest ago gives its place)
+        used = app.used_buffers;
+        for (s32 i = 1; i < app.used_buffer_count; i++)
+        {
+            used = app.used_buffers[i].order < used->order ? &app.used_buffers[i] : used;
+        }
+        copy_text(used->block_id, sizeof used->block_id, block_id);
+    }
     if (!used)
     {
         used = arena_array_push(app_arena(), app.used_buffers, app.used_buffer_count, app.used_buffer_capacity);

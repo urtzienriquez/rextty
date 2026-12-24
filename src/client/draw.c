@@ -289,6 +289,25 @@ static s32 draw_activity_sessions(s32 x, s32 row, s32 max, u32 fg, u32 bg)
 
 // the bar: the mode, the session, the other sessions' agents and the tabs at the left; the keys of a sequence so far,
 // NORMAL's line and rextty.opt.bar_right's text at the right
+// the text a function of init.lua gives for the bar. One that fails isn't called again (Neovim's rule for a status
+// line's): its error would come back at every redraw.
+static char *draw_call(Arena *arena, s32 *ref, const char *tab_id)
+{
+    if (!*ref)
+    {
+        return NULL;
+    }
+    clear_error();
+    char *text = config_call_string(arena, *ref, tab_id);
+    if (!text && error_message()[0])
+    {
+        config_unref(*ref);
+        *ref = 0;
+        clear_error();
+    }
+    return text;
+}
+
 static void draw_bar(void)
 {
     if (!app.opt.bar)
@@ -365,7 +384,7 @@ static void draw_bar(void)
     {
         snprintf(where, sizeof where, " %s ", status.where);
     }
-    char *custom = o->bar_right_ref ? config_call_string(scratch.arena, o->bar_right_ref, NULL) : NULL;
+    char *custom = draw_call(scratch.arena, &app.opt.bar_right_ref, NULL);
     s32 keys_columns = screen_text_columns(keys), where_columns = screen_text_columns(where);
     s32 custom_columns = custom ? MIN(screen_text_columns(custom), s->cols / 2) : 0;
     s32 right = MIN(keys_columns + where_columns + custom_columns, MAX(s->cols - x, 0));
@@ -375,7 +394,7 @@ static void draw_bar(void)
         const Tab tab_copy = app.tabs[i]; // (a copy: tab_title's Lua may change the view, and app.tabs is the view's)
         const Tab *w = &tab_copy;
         char name[160], tab[220];
-        char *title = o->tab_title_ref ? config_call_string(scratch.arena, o->tab_title_ref, w->id) : NULL;
+        char *title = draw_call(scratch.arena, &app.opt.tab_title_ref, w->id);
         const char *wn = title ? title : tab_name(w, name, sizeof name);
         s32 wl = text_cut(wn, 40);
         char minimized[24] = ""; // (its floating panes that are minimized: easy to forget otherwise)

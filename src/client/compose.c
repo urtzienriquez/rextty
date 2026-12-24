@@ -71,7 +71,7 @@ static bool pane_cursor_unfocused(Pane *pane, s32 *x, s32 *y)
     GhosttyTerminalScrollbar rows = {0};
     ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &rows);
     if (app.mode == MODE_NORMAL && pane->normal_kept && !pane->normal_follow &&
-        (pane->normal_bottom || rows.total >= (u64)pane->normal_rows))
+        (pane->normal_bottom || !normal_place_is_lost(pane, rows.total)))
     {
         if (normal_place_in_view(pane, x, y))
         {
@@ -161,6 +161,10 @@ static bool app_compose(bool *held_out)
     for (s32 i = 0; i < app.pane_count; i++)
     {
         Pane *pane = app.panes[i];
+        if (pane->w <= 0)
+        {
+            continue; // (out of sight: another tab's, behind a zoom, minimized)
+        }
         viewport_update(pane);
         if (!pane->dirty && !full)
         {
@@ -233,13 +237,14 @@ static bool app_compose(bool *held_out)
     {
         draw_bar();
     }
+    toast = toast || toast_wanted(); // (a function of init.lua that names the tabs may just have failed)
+    app.overlay_count = 0;
     link_box_draw();
     draw_sizes();
     if (overlay)
     {
         overlay_draw(otext);
     }
-    app.overlay_count = 0;
     clue_draw();
     if (toast)
     {

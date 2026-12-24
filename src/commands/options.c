@@ -362,7 +362,8 @@ static s32 options_set(lua_State *lua)
             const char *given = luaL_checkstring(lua, 3);
             char spelled[64];
             Key key;
-            if (!key_spelling_from_any(given, spelled, sizeof spelled) || !key_spelling_parse(spelled, &key))
+            if (!key_spelling_from_any(given, spelled, sizeof spelled) || !key_spelling_parse(spelled, &key) ||
+                (key.cp >= 128 && key.cp < KEY_UP)) // (Rex gets the defaults, spelled with the leader)
             {
                 return luaL_error(lua, "%s: not a key, '%s'", name, given);
             }
@@ -539,6 +540,21 @@ static void options_show(Buffer *message, const Option *option)
     }
 }
 
+// a value as :set takes it: a backslash keeps a space
+static void options_escape(const char *value, char *out, u64 size)
+{
+    u64 used = 0;
+    for (const char *c = value; *c && used + 3 < size; c++)
+    {
+        if (*c == ' ' || *c == '\\')
+        {
+            out[used++] = '\\';
+        }
+        out[used++] = *c;
+    }
+    out[used] = 0;
+}
+
 // :set's list: enter types `:set NAME=VALUE` to change it
 static void options_on_chosen(void *context, s32 index, const char *query, const char *key)
 {
@@ -546,18 +562,10 @@ static void options_on_chosen(void *context, s32 index, const char *query, const
     {
         return;
     }
-    char value[300], line[700];
+    char value[300], escaped[600], line[700];
     options_value_text(index, value, sizeof value);
-    u64 used = (u64)snprintf(line, sizeof line, "set %s=", options[index].name);
-    for (const char *c = value; *c && used + 3 < sizeof line; c++)
-    {
-        if (*c == ' ' || *c == '\\')
-        {
-            line[used++] = '\\';
-        }
-        line[used++] = *c;
-    }
-    line[used] = 0;
+    options_escape(value, escaped, sizeof escaped);
+    snprintf(line, sizeof line, "set %s=%s", options[index].name, escaped);
     command_line(line);
 }
 
@@ -666,16 +674,7 @@ static void options_complete_values(Arena *arena, const char *name)
     }
     char value[300], escaped[600];
     options_value_text((s32)(option - options), value, sizeof value);
-    u64 used = 0;
-    for (const char *c = value; *c && used + 3 < sizeof escaped; c++)
-    { // (as :set takes it: a backslash keeps a space)
-        if (*c == ' ' || *c == '\\')
-        {
-            escaped[used++] = '\\';
-        }
-        escaped[used++] = *c;
-    }
-    escaped[used] = 0;
+    options_escape(value, escaped, sizeof escaped);
     switch (option->kind)
     {
         case OPTION_BOOL: {

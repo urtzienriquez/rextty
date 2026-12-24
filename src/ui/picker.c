@@ -586,8 +586,9 @@ static void picker_finish(s32 idx, const char *query, const char *key)
     }
     arena_release(app.pick.items_arena);
     buffer_free(&app.pick.query);
+    buffer_free(&app.pick.typed);
     app.pick = (Picker){.history = -1};
-    app_redraw_all();
+    app.layout_dirty = app.bar_dirty = true;
     if (done)
     {
         done(context, idx, q, key ? k : NULL);
@@ -604,11 +605,21 @@ static void picker_close(void)
 
 static void picker_refresh(const char *command)
 {
-    if (!app.pick.on || strcmp(app.pick.refresh, command) != 0)
+    app.pick.refresh_due = app.pick.refresh_due || (app.pick.on && !strcmp(app.pick.refresh, command));
+}
+
+// (once a tick, however many events said so: a list can ask the server, and wait for it. What was typed stays, and
+// the item chosen, wherever it is now)
+static void picker_refresh_tick(void)
+{
+    if (!app.pick.on || !app.pick.refresh_due)
     {
         return;
     }
     ArenaTemp scratch = scratch_begin(NULL);
+    char *command = arena_copy_text(scratch.arena, app.pick.refresh);
+    s32 item = picker_chosen();
+    char *item_text = item >= 0 ? arena_copy_text(scratch.arena, app.pick.items[item]) : NULL;
     char *query = arena_push(scratch.arena, app.pick.query.len + 1);
     memcpy(query, app.pick.query.p, app.pick.query.len);
     u64 query_size = app.pick.query.len;
@@ -625,6 +636,14 @@ static void picker_refresh(const char *command)
     {
         picker_text(query, query_size);
         app.pick.sel = MAX(0, MIN(chosen, app.pick.match_count - 1));
+        for (s32 i = 0; item_text && i < app.pick.match_count; i++)
+        {
+            if (!strcmp(app.pick.items[app.pick.match[i]], item_text))
+            {
+                app.pick.sel = i;
+                break;
+            }
+        }
         app.pick.help = help;
     }
     scratch_end(scratch);
@@ -917,13 +936,15 @@ static void picker_history_move(s32 d)
     if (i >= n)
     {
         i = n;
-        snprintf(app.pick.hprefix, sizeof app.pick.hprefix, "%s", picker_query_text());
+        buffer_clear(&app.pick.typed);
+        buffer_append(&app.pick.typed, app.pick.query.p, app.pick.query.len);
     }
-    u64 pl = strlen(app.pick.hprefix);
+    const char *typed = app.pick.typed.p ? (char *)app.pick.typed.p : "";
+    u64 typed_size = app.pick.typed.len;
     do
     {
         i += d;
-    } while (i >= 0 && i < n && strncmp(picker_histories[app.pick.history].line[i], app.pick.hprefix, pl) != 0);
+    } while (i >= 0 && i < n && strncmp(picker_histories[app.pick.history].line[i], typed, typed_size) != 0);
     if (i < 0)
     {
         return;
@@ -934,7 +955,7 @@ static void picker_history_move(s32 d)
     }
     app.pick.hpos = i;
     app.pick.in_history = true;
-    picker_set_text(i == n ? app.pick.hprefix : picker_histories[app.pick.history].line[i]);
+    picker_set_text(i == n ? typed : picker_histories[app.pick.history].line[i]);
     app.pick.in_history = false;
 }
 

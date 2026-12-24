@@ -5,17 +5,17 @@
 // what keys do by the user's own word: rextty.keymap.set, :map and its family, a bufferplugin
 typedef struct
 {
-    char *mode;                // "normal", "visual", "operator", "terminal", a Rex mode's name; NULL: every mode
+    const char *mode;          // "normal", "visual", "operator", "terminal", a Rex mode's name; NULL: every mode
     char buffer_id[96];        // only while this buffer is focused; "": in every one
-    char *lhs;                 // as it was given
+    const char *lhs;           // as it was given
     Key keys[KEYMAP_MAX_KEYS]; // the same, normalized (key_spelling_normalize)
     s32 key_count;
-    char *rhs;   // the keys it types (NULL: a function runs)
-    s32 lua_ref; // the function
-    bool expr;   // the function returns the keys to type
-    bool remap;  // the keys it types can be mapped too
-    bool nowait; // it runs though a longer mapping starts with its keys
-    char *desc;
+    const char *rhs; // the keys it types (NULL: a function runs)
+    s32 lua_ref;     // the function
+    bool expr;       // the function returns the keys to type
+    bool remap;      // the keys it types can be mapped too
+    bool nowait;     // it runs though a longer mapping starts with its keys
+    const char *desc;
 } Mapping;
 
 typedef struct

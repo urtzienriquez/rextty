@@ -36,6 +36,9 @@ static void buffer_clear(Buffer *b);
 static void buffer_free(Buffer *b);
 // monotonic
 static f64 time_now_ms(void);
+// wait for poll's events on fd until the deadline, whatever signals come. False: the time is over, or fd can't be
+// polled
+static bool fd_wait(s32 fd, s32 events, f64 deadline);
 static bool random_fill(void *p, u64 n);
 static bool text_list_has(const char *list, const char *word);
 static void copy_text(char *dst, u64 n, const char *src);

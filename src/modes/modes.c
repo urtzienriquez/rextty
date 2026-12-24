@@ -20,6 +20,14 @@ typedef struct
 } ModeTrip;
 static ModeTrip mode_trip;
 
+static void mode_note(s32 mode)
+{
+    app.mode = mode;
+    AutocmdArgs args = {0};
+    copy_text(args.mode, sizeof args.mode, mode == MODE_NORMAL ? "normal" : "terminal");
+    autocmd_emit_later("mode_changed", &args);
+}
+
 static void mode_set(s32 mode)
 {
     if (mode == app.mode)
@@ -31,7 +39,7 @@ static void mode_set(s32 mode)
         return;
     }
     mode_trip = (ModeTrip){0}; // (another mode ends the trip, whoever asked)
-    app.mode = mode;
+    mode_note(mode);
     if (mode == MODE_TERMINAL)
     {
         normal_exit();
@@ -43,9 +51,6 @@ static void mode_set(s32 mode)
     }
     app.bar_dirty = app.layout_dirty = true;
     clue_update();
-    AutocmdArgs args = {0};
-    copy_text(args.mode, sizeof args.mode, mode == MODE_NORMAL ? "normal" : "terminal");
-    autocmd_emit_later("mode_changed", &args);
 }
 
 static void mode_trip_start(void)

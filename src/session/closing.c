@@ -63,8 +63,8 @@ static s32 closing_windows(const Closing *closing, bool force)
         copy_text(args.pane, sizeof args.pane, window->buffer_id);
         result = autocmd_emit_closing("window_closing", &args, force);
         // the buffer ends too: no other window shows it, and it isn't hidden (hidden_take_out, hidden_close_pane)
-        bool ends =
-            closing->ends || !app.opt.hidden || !stay_count || (window->label && help_block_is_unsaved(window->label));
+        bool ends = !app.opt.hidden || (!stay_count && (closing->block_id || !hidden_recent())) ||
+                    (window->label && help_block_is_unsaved(window->label));
         for (s32 j = 0; j < count && ends; j++)
         { // (one shown in several windows that close: said once, with the last)
             ends = j == i || (windows[j].closes && j < i) || strcmp(windows[j].buffer_id, window->buffer_id) != 0;

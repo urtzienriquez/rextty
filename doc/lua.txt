@@ -127,8 +127,9 @@ Modes are Neovim's letters or names, one spelling each:
 
 rextty.command.set({name}, {fn} [, {opts}])             *rextty.command.set()*
         A command `:{name}`, as `nvim_create_user_command`. {fn} gets
-        `{ name, args, fargs, bang }`: the words as one string and as a
-        list, and whether it ran as `:{name}!`. `opts.desc` is its help in
+        `{ name, args, fargs, bang }`: the text as typed, its words as a
+        list (31 at most, without their quotes), and whether it ran as
+        `:{name}!`. `opts.desc` is its help in
         `:commands`. >
             rextty.command.set("work", function(c)
               rextty.cmd.session("work")

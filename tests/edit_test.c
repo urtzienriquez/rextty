@@ -56,7 +56,8 @@ static s32 output_rows(NormalCommandId object, s32 y)
 
 static s32 matches(const char *needle)
 {
-    normal_search_run(needle, normal_has_capital(needle));
+    normal_search_begin(needle, normal_has_capital(needle));
+    normal_search_continue(INFINITY);
     return normal_state.match_count;
 }
 

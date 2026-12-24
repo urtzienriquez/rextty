@@ -83,7 +83,7 @@ static void expect_keys_of_servers(void)
 
 static void expect_links(const char *dir)
 {
-    char path[PATH_MAX], url[PATH_MAX + 64], jar[PATH_MAX + 16];
+    char path[PATH_MAX + 16], url[PATH_MAX + 64], jar[PATH_MAX + 16];
     snprintf(jar, sizeof jar, "%s/evil.jar", dir);
     file_write(jar, "x", 1);
     static const char *const names[] = {"evil.jar", "evil%2ejar", "evil%2Ejar#x"};
@@ -98,6 +98,27 @@ static void expect_links(const char *dir)
     CHECK("another machine's file", !link_file_path(url, path));
     snprintf(url, sizeof url, "file://%s/evil\\056jar", dir);
     CHECK("printf's escapes", !link_file_path(url, path));
+    static const struct
+    {
+        const char *starts;
+        bool runs;
+    } files[] = {{"MZ\x90", true},
+                 {"\x7f"
+                  "ELF",
+                  true},
+                 {"#!/bin/sh", true},
+                 {"[Desktop Entry]\nExec=x", true},
+                 {"# a comment\n[Desktop Entry]\nExec=x", true},
+                 {"!<arch>\ndebian-binary", true},
+                 {"\xed\xab\xee\xdb", true},
+                 {"Mail", false}};
+    for (u64 i = 0; i < array_count(files); i++)
+    { // (the desktop goes by what is in it)
+        snprintf(path, sizeof path, "%s/notes", dir);
+        file_write(path, files[i].starts, strlen(files[i].starts));
+        CHECK("a program with a plain name", link_opens_a_program(path) == files[i].runs);
+        unlink(path);
+    }
     clear_error();
 
     FilePlace place = {0};
@@ -267,6 +288,130 @@ static void expect_a_question_over_ssh(void)
     normal_edit_is_waiting();
     app.mode = MODE_TERMINAL;
     normal_sync();
+    pane = make_pane("block:mosh", 60, 12);
+    title_set(pane->block_id, "mosh-client");
+    print(pane, "\x1b[?2004h\x1b]133;A\x07$ \x1b]133;B\x07");
+    focus(pane);
+    buffer_clear(&normal_state.register_text);
+    buffer_append_text(&normal_state.register_text, "one\ntwo");
+    for (s32 i = 0; i < 2; i++)
+    {
+        sent_to(pane);
+        buffer_clear(&pane_input_queue(app.session_id, pane->buffer_id)->parts);
+        app.mode = MODE_NORMAL;
+        normal_sync();
+        press("Gp");
+        CHECK("p of lines asks", app.pick.on && !*sent_to(pane));
+        press(i ? "y" : "n");
+        CHECK("and puts them if told to", !app.pick.on && (strstr(sent_to(pane), "one\\ntwo") != NULL) == (i == 1));
+        normal_edit_is_waiting();
+        app.mode = MODE_TERMINAL;
+        normal_sync();
+    }
+}
+
+static void start_normal(Pane *pane)
+{
+    app.mode = MODE_TERMINAL;
+    normal_sync();
+    focus(pane);
+    app.mode = MODE_NORMAL;
+    normal_sync();
+}
+
+// a remote shell without marks whose cursor never answers: nothing typed for a change that can't be done goes to the
+// command that is there, and lines are asked about
+static void expect_nothing_run_far_away(void)
+{
+    static const char *const changes[] = {"cwmain\r", "ccmake install\r", "0cwrm -i old\r"};
+    for (u64 i = 0; i < array_count(changes); i++)
+    {
+        char id[] = "block:far0";
+        id[sizeof id - 2] += (char)i;
+        Pane *pane = make_pane(id, 60, 12);
+        title_set(pane->block_id, "ssh");
+        sent_to(pane);
+        buffer_clear(&pane_input_queue(app.session_id, pane->buffer_id)->parts);
+        print(pane, "\x1b[?2004h$ echo this is the old line");
+        start_normal(pane);
+        press(changes[i]);
+        for (f64 stop = time_now_ms() + 4000; normal_edit_is_waiting() && time_now_ms() < stop;)
+        {
+            f64 wake = INFINITY;
+            normal_tick(time_now_ms(), &wake);
+            usleep(5000);
+        }
+        CHECK("a refused change runs nothing", app.mode == MODE_NORMAL && !strstr(sent_to(pane), "\\r") &&
+                                                   !strstr(sent_to(pane), "make") && !strstr(sent_to(pane), "old"));
+    }
+    Pane *pane = make_pane("block:prompt", 60, 12);
+    title_set(pane->block_id, "ssh");
+    print(pane, "\x1b[?2004h$ ");
+    start_normal(pane);
+    sent_to(pane);
+    buffer_clear(&pane_input_queue(app.session_id, pane->buffer_id)->parts);
+    buffer_clear(&normal_state.register_text);
+    buffer_append_text(&normal_state.register_text, "one\ntwo");
+    press("p");
+    CHECK("p of lines asks without marks too", app.pick.on && !*sent_to(pane));
+    press("n");
+    CHECK("no: nothing", !app.pick.on && !*sent_to(pane));
+}
+
+// a program that opens the other screen, and closes it: the cursor goes with it
+static void expect_the_other_screen(void)
+{
+    Pane *pane = make_pane("block:screens", 40, 12);
+    for (s32 i = 0; i < 100; i++)
+    {
+        print(pane, "line\r\n");
+    }
+    print(pane, "$ ");
+    start_normal(pane);
+    press("3k");
+    print(pane, "\x1b[?1049h\x1b[H\x1b[2Jone\r\ntwo\r\nthree\x1b[2;3H");
+    normal_begin();
+    CHECK("on the program's cursor", normal_state.cur.x == 2 && normal_state.cur.y == 1);
+    press("k");
+    print(pane, "\x1b[?1049l");
+    normal_begin();
+    CHECK("and back at the prompt", normal_state.cur.y == 100 && view_off + view_len >= (u64)normal_rows);
+}
+
+// as Neovim's
+static void expect_neovim_words(void)
+{
+    Pane *pane = make_pane("block:words", 40, 12);
+    print(pane, "x.y bar (b)\r\none\r\n\r\ntwo\r\nthree\r\n\r\nfour\r\n");
+    start_normal(pane);
+    static const struct
+    {
+        const char *keys, *yanked;
+    } yanks[] = {{"gg0wyw", "."},   {"gg0wwyw", "y "}, {"gg0wwyt ", "y"},       {"gg0Wy2w", "bar ("},
+                 {"gg03lyiw", " "}, {"gg0yt ", "x.y"}, {"gg0y$", "x.y bar (b)"}};
+    for (u64 i = 0; i < array_count(yanks); i++)
+    {
+        press(yanks[i].keys);
+        const Buffer *text = &normal_state.register_text;
+        bool same = text->len == strlen(yanks[i].yanked) && !memcmp(text->p, yanks[i].yanked, text->len);
+        CHECK(yanks[i].keys, same);
+    }
+    print(pane, "\x1b[2J\x1b[H日 foo bar\r\nab cd  ef\r\n\r\n  x");
+    press("gg0yw");
+    CHECK("yw on a wide character", normal_state.register_text.len == 4);
+    press("2G05lvhhhy");
+    CHECK("a selection backwards",
+          normal_state.register_text.len == 4 && !memcmp(normal_state.register_text.p, " cd ", 4));
+    press("4G0wge");
+    normal_begin();
+    CHECK("ge stops on an empty line", normal_state.cur.y == 2);
+    print(pane, "\x1b[2J\x1b[Hx.y bar (b)\r\none\r\n\r\ntwo\r\nthree\r\n\r\nfour\r\n");
+    press("4G{"); // (not j: a server bound it above)
+    normal_begin();
+    CHECK("{ from a paragraph's first line", normal_state.cur.y == 2);
+    press("5G}");
+    normal_begin();
+    CHECK("} from its last", normal_state.cur.y == 5);
 }
 
 // i puts an editor's cursor where NORMAL mode's was moved, with a click; no other program gets one
@@ -504,9 +649,8 @@ static void expect_no_escape_from_a_snapshot(void)
 static s32 events_seen;
 
 // the first event's handler goes to another server (a key that runs :server does)
-static void switch_server_on_event(void *context, const Json *event)
+static void switch_server_on_event(const Json *event)
 {
-    (void)context, (void)event;
     events_seen++;
     rex_disconnect(&app.rex);
     app.rex = (Rex){.ws.fd = -1, .connection = 1000, .on_event = switch_server_on_event};
@@ -528,9 +672,8 @@ static void expect_no_message_of_the_old_server(void)
 }
 
 // a handler that asks the server something, which sends another event before it answers
-static void ask_on_event(void *context, const Json *event)
+static void ask_on_event(const Json *event)
 {
-    (void)context, (void)event;
     static const char message[] = "{\"type\":\"event\",\"payload\":{}}";
     if (++events_seen < 1000)
     {
@@ -543,7 +686,7 @@ static void expect_events_take_turns(void)
     events_seen = 0;
     app.rex.connection = 999;
     app.rex.on_event = ask_on_event;
-    ask_on_event(NULL, NULL);
+    ask_on_event(NULL);
     rex_dispatch_queued(&app.rex);
     CHECK("an event's own events wait for the next tick", events_seen == 2 && app.rex.queued_count == 1);
     rex_disconnect(&app.rex);
@@ -572,6 +715,378 @@ static void expect_few_activities(void)
     app.activity_count = 0;
 }
 
+static s32 images_placed(Pane *pane)
+{
+    GhosttyKittyGraphics graphics = NULL;
+    GhosttyKittyGraphicsPlacementIterator placement = NULL;
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics);
+    ghostty_kitty_graphics_placement_iterator_new(NULL, &placement);
+    ghostty_kitty_graphics_get(graphics, GHOSTTY_KITTY_GRAPHICS_DATA_PLACEMENT_ITERATOR, &placement);
+    s32 count = 0;
+    while (ghostty_kitty_graphics_placement_next(placement))
+    {
+        count++;
+    }
+    ghostty_kitty_graphics_placement_iterator_free(placement);
+    return count;
+}
+
+// a small file of one-pixel images: each placed one makes the next slower
+static void expect_few_images(void)
+{
+    Pane *pane = make_pane("block:images", 80, 24);
+    print(pane, "\x1b_Gf=24,s=1,v=1,a=T,q=2,i=1;AAAA\x1b\\");
+    CHECK("an image is placed", images_placed(pane) == 1);
+    Buffer text = {0};
+    for (s32 i = 1; i <= 10000; i++)
+    {
+        buffer_printf(&text, "\x1b_Gf=24,s=1,v=1,a=T,q=2,i=%d;AAAA\x1b\\", i);
+    }
+    print(pane, (char *)text.p);
+    buffer_free(&text);
+    CHECK("images without end", images_placed(pane) <= IMAGES_PLACED_MAX);
+    print(pane, "\x1b_Gf=24,s=1,v=1,a=T,q=2,i=9;AAAA\x1b\\");
+    CHECK("and images still come after", images_placed(pane) > 0);
+}
+
+// commands of 20 bytes that each put a whole image together again: some are done, the rest left out
+static void expect_image_budget(void)
+{
+    Pane *pane = make_pane("block:frames", 80, 24);
+    enum
+    {
+        SIDE = 1000,
+        PIXELS_BYTES = SIDE * SIDE * 4
+    };
+    ArenaTemp scratch = scratch_begin(NULL);
+    u8 *pixels = arena_push(scratch.arena, PIXELS_BYTES);
+    Buffer text = {0};
+    buffer_printf(&text, "\x1b_Ga=t,f=32,q=2,i=7,s=%d,v=%d;", SIDE, SIDE);
+    buffer_append_base64(&text, pixels, PIXELS_BYTES);
+    buffer_append_text(&text, "\x1b\\");
+    buffer_append_text(&text, "\x1b_Ga=f,q=2,i=7,f=32,s=1,v=1;AAAAAA==\x1b\\");
+    for (s32 i = 0; i < 3000; i++)
+    { // (both ways to write what starts one)
+        buffer_append_text(&text, i % 2 ? "\x1b_Ga=c,q=2,i=7,r=1,c=2\x1b\\" : "\x1b\x01_Ga=c,q=2,i=7,r=1,c=2\x1b\\");
+    }
+    image_budget.second_at = 0;
+    f64 began = time_now_ms();
+    print(pane, (char *)text.p);
+    CHECK("an animation's commands without end", time_now_ms() - began < 5000);
+    CHECK("the budget was spent", image_budget.spent_ms > 0);
+    print(pane, "still here");
+    buffer_free(&text);
+    scratch_end(scratch);
+    image_budget.spent_ms = 0;
+}
+
+// large pictures one after the other, as a folder of photos: all of them are kept
+static void expect_pictures_kept(void)
+{
+    images_init();
+    Pane *pane = make_pane("block:photos", 80, 24);
+    enum
+    {
+        SIDE = 1500
+    };
+    ArenaTemp scratch = scratch_begin(NULL);
+    u8 *pixels = arena_push(scratch.arena, SIDE * SIDE * 3);
+    for (u64 i = 0; i < SIDE * SIDE * 3; i++)
+    {
+        pixels[i] = (u8)(i * 2654435761u >> 24);
+    }
+    png_image png = {.version = PNG_IMAGE_VERSION, .width = SIDE, .height = SIDE, .format = PNG_FORMAT_RGB};
+    png_alloc_size_t size = PNG_IMAGE_PNG_SIZE_MAX(png);
+    u8 *file = arena_push(scratch.arena, size);
+    CHECK("a PNG", png_image_write_to_memory(&png, file, &size, 0, pixels, 0, NULL));
+    Buffer text = {0};
+    image_budget.second_at = time_now_ms(), image_budget.spent_ms = 0;
+    for (s32 i = 1; i <= 8; i++)
+    {
+        buffer_clear(&text);
+        buffer_printf(&text, "\x1b_Ga=T,f=100,q=2,i=%d;", i);
+        buffer_append_base64(&text, file, size);
+        buffer_append_text(&text, "\x1b\\");
+        print(pane, (char *)text.p);
+        CHECK("a large picture is kept", pane_image_exists(pane, (u32)i));
+    }
+    buffer_free(&text);
+    scratch_end(scratch);
+}
+
+// sequences that take long each: a turn ends, and what is left comes in the next ones, whole and in order
+static void expect_output_in_turns(void)
+{
+    Pane *pane = make_pane("block:turns", 80, 24);
+    pane->state = PANE_LIVE;
+    Buffer text = {0};
+    buffer_append_text(&text, "\x1b[4h");
+    for (s32 i = 0; i < 200; i++)
+    {
+        buffer_append_text(&text, "x\x1b[65535b");
+    }
+    buffer_append_text(&text, "\x1b[4l\x1b[2J\x1b[Hthe end");
+    pane_turn_until = time_now_ms() + 1;
+    pane_on_stream_bytes(pane, text.p, text.len);
+    CHECK("the rest waits", pane->waiting.len > 0);
+    pane_on_stream_bytes(pane, (const u8 *)", really", 8); // (more comes: after it)
+    s32 turns = 1;
+    for (; pane->waiting.len && turns < 10000; turns++)
+    {
+        pane_turn_until = time_now_ms() + 1;
+        pane_take_waiting(pane);
+    }
+    pane_turn_until = INFINITY;
+    char shown[32] = "";
+    for (s32 x = 0; x < 15; x++)
+    {
+        GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_ACTIVE, .value = {.coordinate = {.x = (u16)x, .y = 0}}};
+        GhosttyGridRef ref = {0};
+        GhosttyCell cell = 0;
+        u32 codepoint = 0;
+        ghostty_terminal_grid_ref(pane->term, point, &ref);
+        ghostty_grid_ref_cell(&ref, &cell);
+        ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &codepoint);
+        shown[x] = (char)codepoint;
+    }
+    CHECK("all of it, in order", turns > 2 && !strcmp(shown, "the end, really"));
+    buffer_free(&text);
+}
+
+// an image must not cover a float, a message or the box that says where a link goes
+static void expect_images_under_boxes(void)
+{
+    Pane pane = {.w = 80, .h = 24};
+    PaneImage image = {.col = 1, .row = 1, .w = 80, .h = 160};
+    FloatLayer layer = {.x = 3, .y = 3, .w = 4, .h = 4};
+    app.floats[0] = layer, app.float_count = 1;
+    app.overlays[0] = (OverlayBox){.x = 0, .y = 0, .w = 80, .h = 2}, app.overlay_count = 1;
+    ImageRect pieces[IMAGE_PIECES_MAX];
+    s32 count = pane_image_pieces(&pane, &image, 24, 8, 16, pieces);
+    s64 area = 0;
+    bool covers = false;
+    for (s32 i = 0; i < count; i++)
+    {
+        area += (pieces[i].x1 - pieces[i].x0) * (pieces[i].y1 - pieces[i].y0);
+        covers |=
+            pieces[i].y0 < 32 || (pieces[i].x0 < 56 && pieces[i].x1 > 24 && pieces[i].y0 < 112 && pieces[i].y1 > 48);
+    }
+    CHECK("an image under a float and a message", !covers && area == 80 * 144 - 32 * 64);
+    pane.z = 1;
+    count = pane_image_pieces(&pane, &image, 24, 8, 16, pieces);
+    CHECK("the float's own image", count == 1);
+    app.float_count = app.overlay_count = 0;
+}
+
+// a record of Rex's that comes a byte at a time, and very long: read once, not again from its start for each byte
+static void expect_long_record(void)
+{
+    Pane *pane = make_pane("block:record", 80, 24);
+    print(pane, "\x1b_rex1;1234;{\"type\":\"child_exited\",\"exit_code\":7,\"more\":\"");
+    for (s32 i = 0; i < 300000; i++)
+    {
+        print(pane, "x");
+    }
+    print(pane, "\"}");
+    print(pane, "\x1b");
+    CHECK("a record not ended", !pane->exited);
+    print(pane, "\\after");
+    CHECK("a record in small pieces", pane->exited && pane->exit_code == 7);
+    print(pane, "\x1b_rex1;1234;{\"type\x1b[1mtext");
+    CHECK("an ESC ends one that isn't", !pane->pre.len);
+}
+
+static bool row_is(s32 y, const char *text)
+{
+    for (s32 x = 0; text[x]; x++)
+    {
+        if (normal_codepoint_at((Point){x, y}) != (u32)text[x])
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// at the scrollback's limit the oldest rows go, hundreds at once: what is read in NORMAL mode stays where it is
+static void expect_reading_goes_on(void)
+{
+    Pane *pane = make_pane("block:full", 80, 24);
+    u64 bytes = 4 << 20, before = 0, total = 0;
+    ghostty_terminal_set(pane->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &bytes);
+    char line[40];
+    s32 n = 0;
+    for (; total >= before && n < 100000; n++)
+    {
+        snprintf(line, sizeof line, "line %06d\r\n", n);
+        print(pane, line);
+        before = total;
+        total = mark_rows(pane->term);
+    }
+    focus(pane);
+    app.mode = MODE_NORMAL;
+    normal_sync();
+    press("<C-u><C-u><C-u>");
+    char read[40];
+    snprintf(read, sizeof read, "line %06d", n - 60);
+    normal_begin();
+    normal_state.saved = normal_state.cur;
+    normal_on_search_changed(NULL, read);
+    while (normal_search_tick())
+    {
+    }
+    Point at = normal_state.cur;
+    CHECK("a search in it", normal_state.match_count == 1 && row_is(at.y, read));
+    s32 trims = 0;
+    for (s32 i = 0; i < 1000; i++)
+    {
+        s32 y = normal_state.cur.y;
+        print(pane, "more\r\n");
+        normal_begin();
+        trims += normal_state.cur.y < y;
+    }
+    CHECK("rows went", trims > 0);
+    CHECK("the cursor on its text", normal_state.cur.y < at.y && row_is(normal_state.cur.y, read));
+    CHECK("the match too", normal_state.match_count == 1 && normal_state.matches[0].start.y == normal_state.cur.y);
+    CHECK("the view in the scrollback", view_off + view_len < (u64)normal_rows);
+    print(pane, "\x1b[3J\x1b[H\x1b[2Jnew");
+    normal_begin();
+    CHECK("cleared: at the bottom", view_off + view_len >= (u64)normal_rows && !normal_state.match_count);
+    app.mode = MODE_TERMINAL;
+    normal_sync();
+}
+
+static void expect_few_matches(void)
+{
+    Pane *pane = make_pane("block:same", 80, 24);
+    Buffer text = {0};
+    for (s32 i = 0; i < 400000; i++)
+    {
+        buffer_append_byte(&text, 'a');
+    }
+    u64 bytes = 16 << 20;
+    ghostty_terminal_set(pane->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &bytes);
+    print(pane, (char *)text.p);
+    buffer_free(&text);
+    print(pane, "ab\x7f"
+                "cd");
+    focus(pane);
+    app.mode = MODE_NORMAL;
+    normal_sync();
+    normal_begin();
+    CHECK("a DEL is a blank", normal_codepoint_at((Point){2, normal_rows - 1}) != 0x7f);
+    normal_search_begin("a", false);
+    normal_search_continue(INFINITY);
+    CHECK("matches without end", normal_state.match_more && normal_state.match_count < 2 * SEARCH_MATCHES_MAX);
+    s32 twice = 0;
+    for (s32 i = 1; i < normal_state.match_count; i++)
+    {
+        twice += normal_point_compare(normal_state.matches[i - 1].start, normal_state.matches[i].start) >= 0;
+    }
+    CHECK("each once, in order", !twice);
+    s32 kept = normal_state.matches[0].start.y;
+    CHECK("the first is above those kept", kept > 100 && normal_go_match((Point){79, normal_rows - 1}, false) &&
+                                               normal_state.cur.x == 0 && normal_state.cur.y == 0);
+    CHECK("the next, one by one", normal_go_match((Point){79, 3}, false) && normal_state.cur.x == 0 &&
+                                      normal_state.cur.y == 4 && normal_state.cur_match == -1);
+    CHECK("the one before", normal_go_match((Point){0, 4}, true) && normal_state.cur.x == 79 &&
+                                normal_state.cur.y == 3 && normal_state.cur_match == -1);
+    CHECK("into those kept",
+          normal_go_match((Point){normal_state.matches[0].start.x - 1, kept}, false) && normal_state.cur_match == 0);
+    CHECK("and back out of them", normal_go_match(normal_state.matches[0].start, true) && normal_state.cur_match == -1);
+    CHECK("back from the top: the last",
+          normal_go_match((Point){0, 0}, true) && normal_state.cur_match == normal_state.match_count - 1);
+    normal_state.cur = (Point){0, 0};
+    Point first, again;
+    CHECK("n and 81n", normal_motion(M_SEARCH_NEXT, normal_state.cur, 1, 0, &first) && first.x == 1 && first.y == 0 &&
+                           normal_motion(M_SEARCH_NEXT, normal_state.cur, 81, 0, &again) && again.x == 1 &&
+                           again.y == 1);
+    f64 began = time_now_ms();
+    CHECK("99999n ends", normal_motion(M_SEARCH_NEXT, normal_state.cur, 99999, 0, &again) &&
+                             time_now_ms() - began < 3 * SEARCH_COUNT_MS);
+    normal_search_begin("A", true);
+    normal_search_continue(INFINITY);
+    CHECK("none with this case", !normal_has_matches());
+    app.mode = MODE_TERMINAL;
+    normal_sync();
+}
+
+// a match above those kept, in every way it can be written: wrapped, wide, with accents, in capitals
+static void expect_old_matches(void)
+{
+    Pane *pane = make_pane("block:old", 10, 24);
+    u64 bytes = 256 << 20;
+    ghostty_terminal_set(pane->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &bytes);
+    print(pane, "xxxxxxxNeedle\r\n12345678\u4e16\u754c!\r\ncafe\u0301s\r\nneedles");
+    Buffer text = {0};
+    static const char *const needles[] = {"needle", "Needle", "\u4e16\u754c", "e\u0301s"};
+    static const Point places[] = {{7, 0}, {7, 0}, {8, 2}, {3, 4}};
+    s32 found = 0;
+    for (u64 i = 0; i < array_count(needles); i++)
+    {
+        buffer_clear(&text);
+        for (s32 j = 0; j < SEARCH_MATCHES_MAX + 5000; j++)
+        {
+            buffer_printf(&text, "%s ", needles[i]);
+        }
+        buffer_append_text(&text, "\r\n");
+        print(pane, (char *)text.p);
+        focus(pane);
+        app.mode = MODE_NORMAL;
+        normal_sync();
+        normal_begin();
+        normal_search_begin(needles[i], normal_has_capital(needles[i]));
+        normal_search_continue(INFINITY);
+        bool went = normal_go_match((Point){9, normal_rows - 1}, false);
+        found += went && normal_state.match_more && !normal_point_compare(normal_state.cur, places[i]);
+        app.mode = MODE_TERMINAL;
+        normal_sync();
+    }
+    CHECK("the first match of each, in text above those kept", found == (s32)array_count(needles));
+    buffer_free(&text);
+}
+
+// yw on a line's last word leaves the line break, which would run the line it is put in
+static void expect_word_without_break(void)
+{
+    Pane *pane = make_pane("block:words", 60, 12);
+    print(pane, "foo bar\r\n    next");
+    focus(pane);
+    app.mode = MODE_NORMAL;
+    normal_sync();
+    press("ggwyw");
+    CHECK("yw on the last word",
+          normal_state.register_text.len == 3 && !memcmp(normal_state.register_text.p, "bar", 3));
+    app.mode = MODE_TERMINAL;
+    normal_sync();
+}
+
+// messages whole in a frame, in fragments, with a ping between them, and cut anywhere
+static void expect_messages(void)
+{
+    static const u8 frames[] = {0x81, 2, 'h', 'i', 0x01, 1, 'a', 0x89, 1, 'p', 0x80, 1, 'b', 0x82, 0, 0x81, 1, 'z'};
+    for (u64 cut = 0; cut <= sizeof frames; cut++)
+    {
+        WebSocket ws = {.fd = -1};
+        char all[32] = "";
+        u64 length = 0;
+        for (s32 part = 0; part < 2; part++)
+        {
+            buffer_append(&ws.in, frames + (part ? cut : 0), part ? sizeof frames - cut : cut);
+            s32 op;
+            const u8 *data;
+            u64 size;
+            while (websocket_next(&ws, &op, &data, &size) > 0)
+            {
+                length +=
+                    (u64)snprintf(all + length, sizeof all - length, "%d%.*s,", op, (s32)size, (const char *)data);
+            }
+        }
+        CHECK("messages cut in two reads", !strcmp(all, "1hi,1ab,2,1z,"));
+        buffer_free(&ws.in), buffer_free(&ws.msg), buffer_free(&ws.out);
+    }
+}
+
 s32 main(void)
 {
     char dir[] = "/tmp/rextty-hostile-test-XXXXXX", real[PATH_MAX];
@@ -596,6 +1111,9 @@ s32 main(void)
                                    expect_a_click_for_editors,
                                    expect_a_place_for_neomutt,
                                    expect_a_question_over_ssh,
+                                   expect_nothing_run_far_away,
+                                   expect_the_other_screen,
+                                   expect_neovim_words,
                                    expect_changes_after_an_accent,
                                    expect_views_end,
                                    expect_followers_end,
@@ -607,6 +1125,17 @@ s32 main(void)
                                    expect_events_take_turns,
                                    expect_sane_sizes,
                                    expect_few_activities,
+                                   expect_few_images,
+                                   expect_image_budget,
+                                   expect_pictures_kept,
+                                   expect_output_in_turns,
+                                   expect_images_under_boxes,
+                                   expect_long_record,
+                                   expect_reading_goes_on,
+                                   expect_few_matches,
+                                   expect_old_matches,
+                                   expect_word_without_break,
+                                   expect_messages,
                                    expect_no_escape_from_a_snapshot};
     for (u64 i = 0; i < array_count(tests); i++)
     {

@@ -327,7 +327,7 @@ static s32 server_stop(Rex *rex)
         { // (not waited for: we may be gone before the reply)
             Buffer b = {.arena = scratch.arena};
             session_payload(&b, own_session_id);
-            rex_call(rex, "session.destroy", (char *)b.p, NULL, NULL);
+            rex_call(rex, "session.destroy", (char *)b.p, NULL);
         }
         json_free(rex_call_sync(rex, "server.stop", "{}", 10000));
         all_closed = true;

@@ -42,6 +42,64 @@ static bool images_decode_png(void *context, const GhosttyAllocator *alloc, cons
     return true;
 }
 
+// Images are decoded and put together as output is read, and a few bytes can ask for much (a small PNG or zlib stream
+// for hundreds of MB, an animation's command of 20 bytes for all of an image's pixels again): the programs of all panes
+// get this much of a second together, and the rest of their image commands is left out (one, however long it takes, is
+// always done).
+#define IMAGE_BUDGET_MS 250.0
+#define IMAGE_BYTES_A_MS 1024  // (more for what it sends: pictures are large, and take some 20 ms a MB)
+#define IMAGE_COMMANDS_MAX 100 // (in a row before the images are counted: pane_images_limit)
+
+static struct
+{
+    f64 second_at, spent_ms;
+} image_budget;
+
+// Output to a terminal, its image commands within the budget.
+static void images_vt_write(Pane *pane, const u8 *data, u64 size)
+{
+    s32 command_count = 0;
+    f64 began = time_now_ms();
+    for (u64 at = 0; at < size;)
+    { // (the library's own parser says where a command starts and ends: there are more spellings than ESC _ G)
+        GhosttyTerminalWriteStop stop = GHOSTTY_INIT_SIZED(GhosttyTerminalWriteStop);
+        if (ghostty_terminal_vt_write_until(pane->term, data + at, size - at,
+                                            GHOSTTY_TERMINAL_BOUNDARY_APC_START | GHOSTTY_TERMINAL_BOUNDARY_APC_END,
+                                            &stop) != GHOSTTY_SUCCESS)
+        {
+            break;
+        }
+        at += stop.consumed;
+        image_budget.spent_ms = MAX(image_budget.spent_ms - (f64)stop.consumed / IMAGE_BYTES_A_MS, -IMAGE_BUDGET_MS);
+        if (!stop.reached)
+        {
+            continue;
+        }
+        f64 now = time_now_ms();
+        if (stop.reached & GHOSTTY_TERMINAL_BOUNDARY_APC_END)
+        {
+            image_budget.spent_ms += now - began;
+            if (++command_count % IMAGE_COMMANDS_MAX == 0)
+            {
+                pane_images_limit(pane);
+            }
+        }
+        if (now - image_budget.second_at >= 1000)
+        {
+            image_budget.second_at = now, image_budget.spent_ms = MIN(image_budget.spent_ms, 0);
+        }
+        if (stop.reached & GHOSTTY_TERMINAL_BOUNDARY_APC_START && image_budget.spent_ms > IMAGE_BUDGET_MS)
+        {
+            ghostty_terminal_vt_write(pane->term, (const u8 *)"?", 1); // (a command that means nothing)
+        }
+        began = now;
+    }
+    if (command_count)
+    {
+        pane_images_limit(pane);
+    }
+}
+
 static void images_init(void)
 {
     ghostty_sys_set(GHOSTTY_SYS_OPT_DECODE_PNG, (const void *)images_decode_png);
@@ -195,4 +253,96 @@ static bool pane_image_pixels(Pane *pane, u32 id, ImagePixels *out)
     out->len = px.len;
     out->format = (s32)fmt;
     return true;
+}
+
+// libghostty limits the bytes of a terminal's images, not how many there are, and each one placed makes the next
+// slower to place (30,000 of one pixel, 1 MB of output, took 9 s). More than a program that shows images has.
+#define IMAGES_PLACED_MAX 2000
+
+static void pane_images_limit(Pane *pane)
+{
+    GhosttyKittyGraphics graphics = NULL;
+    u64 stored = 0;
+    if (ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics) != GHOSTTY_SUCCESS ||
+        !graphics ||
+        ghostty_kitty_graphics_get(graphics, GHOSTTY_KITTY_GRAPHICS_DATA_GENERATION, &stored) != GHOSTTY_SUCCESS ||
+        stored == pane->images_stored)
+    {
+        return;
+    }
+    pane->images_stored = stored;
+    GhosttyKittyGraphicsPlacementIterator placement = NULL;
+    if (ghostty_kitty_graphics_placement_iterator_new(NULL, &placement) != GHOSTTY_SUCCESS)
+    {
+        return;
+    }
+    s32 count = 0;
+    if (ghostty_kitty_graphics_get(graphics, GHOSTTY_KITTY_GRAPHICS_DATA_PLACEMENT_ITERATOR, &placement) ==
+        GHOSTTY_SUCCESS)
+    {
+        while (count <= IMAGES_PLACED_MAX && ghostty_kitty_graphics_placement_next(placement))
+        {
+            count++;
+        }
+    }
+    ghostty_kitty_graphics_placement_iterator_free(placement);
+    if (count > IMAGES_PLACED_MAX)
+    {
+        LOG("pane %s: more than %d images placed: all of them go", pane->block_id, IMAGES_PLACED_MAX);
+        u64 none = 0, bytes = PANE_IMAGE_BYTES;
+        ghostty_terminal_set(pane->term, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &none);
+        ghostty_terminal_set(pane->term, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &bytes);
+    }
+}
+
+// the pieces of rectangles less what `cover` covers: how many there are now
+static s32 image_rects_subtract(ImageRect *rects, s32 count, ImageRect cover)
+{
+    ImageRect left[IMAGE_PIECES_MAX];
+    s32 left_count = 0;
+    for (s32 i = 0; i < count; i++)
+    {
+        ImageRect a = rects[i];
+        s64 top = MIN(MAX(a.y0, cover.y0), a.y1), bottom = MAX(MIN(a.y1, cover.y1), top);
+        ImageRect parts[4] = {{a.x0, a.y0, a.x1, top},
+                              {a.x0, bottom, a.x1, a.y1},
+                              {a.x0, top, MIN(a.x1, cover.x0), bottom},
+                              {MAX(a.x0, cover.x1), top, a.x1, bottom}};
+        for (s32 j = 0; j < 4; j++)
+        {
+            if (parts[j].x0 < parts[j].x1 && parts[j].y0 < parts[j].y1 && left_count < IMAGE_PIECES_MAX)
+            {
+                left[left_count++] = parts[j];
+            }
+        }
+    }
+    memcpy(rects, left, sizeof *left * (u64)left_count);
+    return left_count;
+}
+
+static s32 pane_image_pieces(const Pane *pane, const PaneImage *image, s32 bottom, s32 cell_w, s32 cell_h,
+                             ImageRect *pieces)
+{
+    s64 x = (s64)image->col * cell_w + image->ox, y = (s64)image->row * cell_h + image->oy;
+    s32 columns = MIN(pane->w, app.scr.cols - pane->x), rows = MIN(pane->h, bottom - pane->y);
+    pieces[0] = (ImageRect){MAX(x, 0), MAX(y, 0), MIN(x + image->w, (s64)columns * cell_w),
+                            MIN(y + image->h, (s64)rows * cell_h)};
+    s32 count = pieces[0].x0 < pieces[0].x1 && pieces[0].y0 < pieces[0].y1;
+    for (s32 i = pane->z; i < app.float_count && count; i++)
+    { // (the floats over it: float i is at z i + 1)
+        const FloatLayer *f = &app.floats[i];
+        count = image_rects_subtract(pieces, count,
+                                     (ImageRect){(s64)(f->x - pane->x) * cell_w, (s64)(f->y - pane->y) * cell_h,
+                                                 (s64)(f->x + f->w - pane->x) * cell_w,
+                                                 (s64)(f->y + f->h - pane->y) * cell_h});
+    }
+    for (s32 i = 0; i < app.overlay_count && count; i++)
+    {
+        const OverlayBox *b = &app.overlays[i];
+        count = image_rects_subtract(pieces, count,
+                                     (ImageRect){(s64)(b->x - pane->x) * cell_w, (s64)(b->y - pane->y) * cell_h,
+                                                 (s64)(b->x + b->w - pane->x) * cell_w,
+                                                 (s64)(b->y + b->h - pane->y) * cell_h});
+    }
+    return count;
 }

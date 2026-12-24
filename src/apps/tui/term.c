@@ -62,12 +62,14 @@ static void term_on_tstp(s32 sig)
     errno = e;
 }
 
+#ifndef __SANITIZE_ADDRESS__
 static void term_on_fatal(s32 sig)
 {
     term_restore();
     signal(sig, SIG_DFL);
     raise(sig);
 }
+#endif
 
 static s32 term_write(const void *data, u64 n)
 {
@@ -136,8 +138,15 @@ static s32 term_setup(void)
     ca.sa_flags = SA_RESTART | SA_NOCLDSTOP;
     sigaction(SIGCHLD, &ca, NULL);
     signal(SIGPIPE, SIG_IGN);
+#ifdef __SANITIZE_ADDRESS__
+    __asan_set_death_callback(term_restore); // (its own handlers say what went wrong)
+#else
+    static u8 stack[64 * 1024]; // (a stack that ran over has no room for the handler)
+    stack_t apart = {.ss_sp = stack, .ss_size = sizeof stack};
+    sigaltstack(&apart, NULL);
     struct sigaction fa = {0};
     fa.sa_handler = term_on_fatal;
+    fa.sa_flags = SA_ONSTACK;
     sigemptyset(&fa.sa_mask);
     sigaction(SIGSEGV, &fa, NULL);
     sigaction(SIGABRT, &fa, NULL);
@@ -147,6 +156,7 @@ static s32 term_setup(void)
     sigaction(SIGTRAP, &fa, NULL);
     sigaction(SIGSYS, &fa, NULL);
     sigaction(SIGQUIT, &fa, NULL); // (ctrl+\ never sends it: the terminal is raw. kill -QUIT does)
+#endif
 
     // alternate screen, clear, no autowrap (the last column is drawn too)
     term_write(term_enter_sequence, sizeof term_enter_sequence - 1);

@@ -76,8 +76,7 @@ static s32 websocket_write_all(WebSocket *ws, const void *data, u64 n)
             return -1;
         }
         // (the server is slow to read: wait for room)
-        struct pollfd pfd = {ws->fd, wait_for, 0};
-        if (poll(&pfd, 1, 5000) <= 0)
+        if (!fd_wait(ws->fd, wait_for, time_now_ms() + 5000))
         {
             return -1;
         }
@@ -95,7 +94,7 @@ static s32 websocket_connect_unix(const char *sock)
         return -1;
     }
     copy_text(addr.sun_path, sizeof addr.sun_path, sock);
-    s32 fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    s32 fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0); // (a full queue: an error)
     if (fd < 0 || connect(fd, (struct sockaddr *)&addr, sizeof addr) < 0)
     {
         fail("can't connect to %s: %s", sock, strerror(errno));
@@ -151,10 +150,8 @@ static s32 websocket_connect_tcp(const char *host, s32 port, s32 timeout_ms)
             close(fd), fd = -1;
             continue;
         }
-        struct pollfd pfd = {fd, POLLOUT, 0};
-        s32 left = (s32)(deadline - time_now_ms());
         socklen_t size = sizeof error;
-        if (left <= 0 || poll(&pfd, 1, left) <= 0)
+        if (!fd_wait(fd, POLLOUT, deadline))
         {
             error = ETIMEDOUT;
             close(fd), fd = -1;
@@ -210,8 +207,6 @@ static s32 websocket_start_tls(WebSocket *ws, const char *host, f64 deadline)
             return 0;
         }
         s16 wait_for = websocket_tls_waits_for(ws->tls, result);
-        s32 left = (s32)(deadline - time_now_ms());
-        struct pollfd pfd = {ws->fd, wait_for, 0};
         if (!wait_for)
         {
             long verified = SSL_get_verify_result(ws->tls);
@@ -226,7 +221,7 @@ static s32 websocket_start_tls(WebSocket *ws, const char *host, f64 deadline)
             fail("%s: no HTTPS there (%s)", host, reason);
             return -1;
         }
-        if (left <= 0 || poll(&pfd, 1, left) <= 0)
+        if (!fd_wait(ws->fd, wait_for, deadline))
         {
             fail("%s: no TLS reply", host);
             return -1;
@@ -278,18 +273,14 @@ static s32 websocket_open(WebSocket *ws, RexAddress *address, f64 deadline)
         return -1;
     }
     ws->fd = websocket_connect_unix(socket_path);
-    if (ws->fd < 0)
-    {
-        return -1;
-    }
-    fcntl(ws->fd, F_SETFL, fcntl(ws->fd, F_GETFL) | O_NONBLOCK); // (reads after poll, as TCP's)
-    return 0;
+    return ws->fd < 0 ? -1 : 0;
 }
 
-static s32 websocket_connect(WebSocket *ws, RexAddress *address, const char *path, const char *subprotocol)
+static s32 websocket_connect(WebSocket *ws, RexAddress *address, const char *path, const char *subprotocol,
+                             s32 timeout_ms)
 {
     *ws = (WebSocket){.fd = -1};
-    f64 deadline = time_now_ms() + 10000;
+    f64 deadline = time_now_ms() + timeout_ms;
     Buffer in = {0};
     if (websocket_open(ws, address, deadline))
     {
@@ -330,9 +321,7 @@ static s32 websocket_connect(WebSocket *ws, RexAddress *address, const char *pat
         }
         if (r == 0)
         {
-            struct pollfd pfd = {ws->fd, POLLIN, 0};
-            s32 left = (s32)(deadline - time_now_ms());
-            if (left <= 0 || poll(&pfd, 1, left) <= 0)
+            if (!fd_wait(ws->fd, POLLIN, deadline))
             {
                 fail("no handshake reply from %s", address_name(address));
                 goto fail;
@@ -482,6 +471,7 @@ static s32 websocket_read(WebSocket *ws)
             break;
         }
         ws->in.len += (u64)r;
+        ws->heard_at = time_now_ms(), ws->heard_bytes += (u64)r;
         ws->in.p[ws->in.len] = 0;
         got += (u64)r;
     } while (ws->tls && (got < WEBSOCKET_READ_BYTES || SSL_pending(ws->tls) > 0));
@@ -557,8 +547,9 @@ static s32 websocket_next(WebSocket *ws, s32 *op, const u8 **data, u64 *len)
         }
         if (opcode >= 8)
         { // control frames: never fragmented
-            if (opcode == WS_PING)
-            {
+            struct pollfd room = {ws->fd, POLLOUT, 0};
+            if (opcode == WS_PING && poll(&room, 1, 0) > 0)
+            { // (a server that pings and doesn't read its answers isn't waited for)
                 websocket_send(ws, WS_PONG, payload, (u64)plen);
             }
             if (opcode == WS_CLOSE)
@@ -572,6 +563,15 @@ static s32 websocket_next(WebSocket *ws, s32 *op, const u8 **data, u64 *len)
             }
             ws->in_off += h + (u64)plen;
             continue;
+        }
+        if (opcode != 0 && fin)
+        { // (a message in one frame, as nearly all are: handed out where it lies)
+            ws->msg_op = 0;
+            ws->in_off += h + (u64)plen;
+            *op = opcode;
+            *data = payload;
+            *len = (u64)plen;
+            return 1;
         }
         if (opcode != 0)
         {

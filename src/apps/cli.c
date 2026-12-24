@@ -75,14 +75,18 @@ static s32 cli_sessionclose(const char *name)
     SessionInfo *sessions;
     s32 count = session_list_from(&rex, scratch.arena, &sessions);
     char id[96] = "";
-    for (s32 i = 0; i < count; i++)
+    s32 same_name_count, found = session_index(sessions, count, name, &same_name_count);
+    if (found >= 0)
     {
-        if (!strcmp(sessions[i].label, name) || !strcmp(sessions[i].id, name))
-        {
-            copy_text(id, sizeof id, sessions[i].id);
-        }
+        copy_text(id, sizeof id, sessions[found].id);
     }
     scratch_end(scratch);
+    if (same_name_count > 1)
+    {
+        fprintf(stderr, "rextty: %d sessions are named %s: give its id (rextty sessions)\n", same_name_count, name);
+        cli_disconnect(&rex);
+        return 1;
+    }
     if (count < 0)
     { // (not "no session": the list itself failed, and why)
         fprintf(stderr, "rextty: can't list the sessions: %s\n", error_message());

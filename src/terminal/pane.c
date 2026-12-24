@@ -66,6 +66,12 @@ static void pane_free_mirror(Pane *pane)
     pane->term = NULL;
 }
 
+static void pane_drop_waiting(Pane *pane)
+{
+    buffer_free(&pane->waiting);
+    pane->waiting_at = 0;
+}
+
 static void pane_free(Pane *pane)
 {
     if (!pane)
@@ -74,69 +80,48 @@ static void pane_free(Pane *pane)
     }
     frontend_pane_freed(pane);
     websocket_close(&pane->ws);
+    pane_drop_waiting(pane);
     pane_free_mirror(pane);
     buffer_free(&pane->pre);
     arena_release(pane->arena); // (the Pane too)
 }
 
-static s32 base64url_decode(const char *s, u8 *out, u64 cap)
+// a data ticket: 16 bytes in base64url (22 characters, and maybe ==)
+static bool pane_ticket_decode(const char *ticket, u8 out[16])
 {
-    u64 n = 0;
-    u32 acc = 0;
-    s32 bits = 0;
-    for (; *s && *s != '='; s++)
+    char text[25] = "======================"
+                    "==";
+    u64 size = strcspn(ticket, "=");
+    u8 bytes[18];
+    if (size != 22)
     {
-        s32 v;
-        char c = *s;
-        if (c >= 'A' && c <= 'Z')
-        {
-            v = c - 'A';
-        }
-        else if (c >= 'a' && c <= 'z')
-        {
-            v = c - 'a' + 26;
-        }
-        else if (c >= '0' && c <= '9')
-        {
-            v = c - '0' + 52;
-        }
-        else if (c == '-' || c == '+')
-        {
-            v = 62;
-        }
-        else if (c == '_' || c == '/')
-        {
-            v = 63;
-        }
-        else
-        {
-            return -1;
-        }
-        acc = acc << 6 | (u32)v;
-        bits += 6;
-        if (bits >= 8)
-        {
-            bits -= 8;
-            if (n == cap)
-            {
-                return -1;
-            }
-            out[n++] = (u8)(acc >> bits);
-        }
+        return false;
     }
-    return (s32)n;
+    for (u64 i = 0; i < size; i++)
+    {
+        text[i] = ticket[i] == '-' ? '+' : ticket[i] == '_' ? '/' : ticket[i];
+    }
+    if (EVP_DecodeBlock(bytes, (const u8 *)text, 24) != 18)
+    {
+        return false;
+    }
+    memcpy(out, bytes, 16);
+    return true;
 }
+
+#define PANE_HANDSHAKE_MS 5000
 
 static s32 pane_open(Pane *pane, RexAddress *address, const char *ticket)
 {
     u8 t[16];
-    if (base64url_decode(ticket, t, sizeof t) != 16)
+    if (!pane_ticket_decode(ticket, t))
     {
         fail("bad data ticket");
         return -1;
     }
     websocket_close(&pane->ws);
-    if (websocket_connect(&pane->ws, address, "/api/data", "rex.data.terminal.v1"))
+    pane_drop_waiting(pane);
+    if (websocket_connect(&pane->ws, address, "/api/data", "rex.data.terminal.v1", PANE_HANDSHAKE_MS))
     {
         return -1;
     }
@@ -221,6 +206,10 @@ static void pane_note_prompt_marks(Pane *pane, const u8 *data, u64 size, u64 sea
         {
             length++;
         }
+        if (seam && (u64)(at - data) >= seam)
+        { // (this read's own: its pass has it)
+            break;
+        }
         if (seam && (u64)(at - data) + length < seam)
         { // (whole in the last read, which had it: a command that ended would begin again)
             continue;
@@ -265,7 +254,7 @@ static void pane_note_prompt_marks(Pane *pane, const u8 *data, u64 size, u64 sea
             { // (another session's: nothing here hears of it; or the buffer's own window tells it)
                 pane->command_at = 0;
             }
-            else if (*letter == 'D' && options < rest && (!seam || (start < seam && end >= seam)))
+            else if (*letter == 'D' && options < rest && (!seam || end >= seam))
             {
                 AutocmdArgs args = {0};
                 copy_text(args.pane, sizeof args.pane, pane->block_id);
@@ -296,7 +285,7 @@ static void pane_vt_write(Pane *pane, const u8 *data, u64 size)
     }
     if (pane->mark_tail_size && size)
     {
-        u8 joined[sizeof pane->mark_tail + 32];
+        u8 joined[2 * sizeof pane->mark_tail];
         u64 take = MIN(size, sizeof joined - pane->mark_tail_size);
         memcpy(joined, pane->mark_tail, pane->mark_tail_size);
         memcpy(joined + pane->mark_tail_size, data, take);
@@ -316,7 +305,7 @@ static void pane_vt_write(Pane *pane, const u8 *data, u64 size)
         pane->mark_tail_size = keep + size;
     }
     pane->output_count++;
-    ghostty_terminal_vt_write(pane->term, data, size);
+    images_vt_write(pane, data, size);
 }
 
 // whether row y (counted as tag says) continues on the row under it
@@ -568,11 +557,12 @@ static s64 pane_parse_apc(const Pane *pane, const u8 *s, u64 n, const char **jso
             {
                 return 0;
             }
-            if (s[i + 1] == '\\')
-            {
-                *json = (const char *)s + js, *json_length = i - js;
-                return (s64)(i + 2);
+            if (s[i + 1] != '\\')
+            { // (JSON holds no ESC, and one ends the sequence)
+                return -1;
             }
+            *json = (const char *)s + js, *json_length = i - js;
+            return (s64)(i + 2);
         }
         if (i - js > MAX_APC)
         {
@@ -583,6 +573,7 @@ static s64 pane_parse_apc(const Pane *pane, const u8 *s, u64 n, const char **jso
 }
 
 static void pane_live_write(Pane *pane, const u8 *d, u64 n);
+static u64 pane_live_turn(Pane *pane, const u8 *d, u64 n, f64 until);
 
 // the buffer's other windows get what came for its own
 static void pane_live_followers(const Pane *own, const u8 *d, u64 n) // (n 0: those not started yet start)
@@ -608,25 +599,55 @@ static void pane_live_followers(const Pane *own, const u8 *d, u64 n) // (n 0: th
 // output bytes: to the mirror, minus our records
 static void pane_live(Pane *pane, const u8 *d, u64 n)
 {
+    pane_live_turn(pane, d, n, INFINITY);
+}
+
+// A few sequences take long (each of `x CSI 65535 b` in insert mode, 20 ms: a read full of them, a minute), so output
+// is taken in turns of this long, a slice after another: what is left waits while keys are read and a frame is drawn,
+// and nothing more is read of that pane's stream meanwhile.
+#define PANE_TURN_MS 8.0
+#define PANE_SLICE_MAX 512
+#define PANE_SLICE_MIN 64 // (after a slow one)
+
+// the same till the turn ends, at least a slice: how much of it was taken
+static u64 pane_live_turn(Pane *pane, const u8 *d, u64 n, f64 until)
+{
+    static u64 slice = PANE_SLICE_MAX;
     normal_on_output(pane, false);
     if (pane->pre.len || memmem(d, n, APC_PREFIX, APC_PREFIX_LEN))
     { // (a resize needs the history, and that starts the buffer's other windows as copies: before any of this is in)
         pane_history_finish(pane);
     }
-    pane_live_write(pane, d, n);
+    u64 taken = 0;
+    for (f64 now = 0; taken < n && now < until;)
+    {
+        u64 size = until == INFINITY ? n : MIN(n - taken, slice);
+        f64 began = time_now_ms();
+        pane_live_write(pane, d + taken, size);
+        taken += size;
+        now = time_now_ms();
+        slice = now - began > 1 ? PANE_SLICE_MIN : MIN(slice * 2, PANE_SLICE_MAX);
+    }
     normal_on_output(pane, true);
     help_on_output(pane); // (after NORMAL's: a jump to a tag wins over holding the view still)
     if (!pane_is_second(pane))
     {
-        pane_live_followers(pane, d, n);
+        pane_live_followers(pane, d, taken);
     }
+    return taken;
 }
 
 static void pane_live_write(Pane *pane, const u8 *d, u64 n)
 {
     if (pane->pre.len)
     { // (a record split across chunks)
+        // past its nonce (longer than any), only its end is news: looked for in what came, not from its start again
+        bool begun = pane->pre.len > 64 && pane->pre.p[pane->pre.len - 1] != 0x1b;
         buffer_append(&pane->pre, d, n);
+        if (begun && pane->pre.len <= MAX_APC && !memchr(d, 0x1b, n) && !memchr(d, 0x07, n))
+        {
+            return;
+        }
         Buffer b = pane->pre;
         pane->pre = (Buffer){0};
         pane_live_write(pane, b.p, b.len);
@@ -770,6 +791,7 @@ static s32 pane_make_mirror(Pane *pane)
     {
         die("out of memory");
     }
+    pane_images_limit(pane);
     frontend_pane_created(pane);
     return 0;
 }
@@ -808,6 +830,7 @@ static bool pane_history_restore(Pane *pane, f64 stop)
         LOG("pane %s: its history can't be restored (%d)", pane->block_id, r);
     }
     pane_history_drop(pane);
+    pane_images_limit(pane);
     pane->dirty = true; // (images whose pixels came last)
     help_on_output(pane);
     if (!pane_is_second(pane))
@@ -822,11 +845,40 @@ static void pane_history_finish(Pane *pane)
     pane_history_restore(pane, INFINITY);
 }
 
+static f64 pane_turn_until = INFINITY; // (no turn: all of it is taken at once)
+
+static void pane_take(Pane *pane, const u8 *data, u64 size)
+{
+    bool waits = pane->waiting.len || time_now_ms() >= pane_turn_until;
+    u64 taken = waits ? 0 : pane_live_turn(pane, data, size, pane_turn_until);
+    if (taken < size)
+    {
+        buffer_append(&pane->waiting, data + taken, size - taken);
+    }
+}
+
+// what waited: true if it is all taken
+static bool pane_take_waiting(Pane *pane)
+{
+    if (pane->waiting.len)
+    {
+        pane->waiting_at += pane_live_turn(pane, pane->waiting.p + pane->waiting_at,
+                                           pane->waiting.len - pane->waiting_at, pane_turn_until);
+    }
+    if (pane->waiting_at < pane->waiting.len)
+    {
+        return false;
+    }
+    buffer_clear(&pane->waiting);
+    pane->waiting_at = 0;
+    return true;
+}
+
 static void pane_on_stream_bytes(Pane *pane, const u8 *d, u64 n)
 {
     if (pane->state == PANE_LIVE)
     {
-        pane_live(pane, d, n);
+        pane_take(pane, d, n);
         return;
     }
     if (pane->state != PANE_SNAPSHOT)
@@ -838,7 +890,8 @@ static void pane_on_stream_bytes(Pane *pane, const u8 *d, u64 n)
     if (!pane->term && pane->snapshot_ready)
     {
         if (pane_make_mirror(pane))
-        {
+        { // (not half of one left: it would count as a stream that was live)
+            pane_free_mirror(pane);
             pane->state = PANE_CLOSED;
             return;
         }
@@ -878,7 +931,7 @@ static void pane_on_stream_bytes(Pane *pane, const u8 *d, u64 n)
         u64 size = pane->snapshot.len - pane->snapshot_whole;
         u8 *rest = arena_push(scratch.arena, size);
         memcpy(rest, pane->snapshot.p + pane->snapshot_whole, size);
-        pane_live(pane, rest, size);
+        pane_take(pane, rest, size);
         scratch_end(scratch);
     }
 }
@@ -980,6 +1033,12 @@ static f64 pane_compress(Pane *pane, f64 now, f64 stop, bool *finished)
 
 static s32 pane_on_readable(Pane *pane)
 {
+    pane_turn_until = time_now_ms() + PANE_TURN_MS;
+    if (!pane_take_waiting(pane))
+    {
+        pane_turn_until = INFINITY;
+        return 0;
+    }
     s32 r = websocket_read(&pane->ws);
     s32 op;
     const u8 *d;
@@ -1015,6 +1074,11 @@ static s32 pane_on_readable(Pane *pane)
         }
         pane_on_stream_bytes(pane, d, len);
     }
+    pane_turn_until = INFINITY;
+    if (pane->waiting.len && pane->state == PANE_LIVE)
+    {
+        return 0; // (a stream that ended has more to show first)
+    }
     if (r < 0 || pane->ws.closed || pane->state == PANE_CLOSED)
     { // (also: rejected, or a snapshot we can't use)
         LOG("pane %s: stream closed (%d %s)", pane->block_id, pane->ws.close_code, pane->ws.close_reason);
@@ -1025,6 +1089,7 @@ static s32 pane_on_readable(Pane *pane)
         pane->state = PANE_CLOSED;
         websocket_close(&pane->ws);
         buffer_free(&pane->pre);
+        pane_drop_waiting(pane);
         return -1;
     }
     return 0;

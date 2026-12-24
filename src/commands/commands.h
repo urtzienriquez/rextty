@@ -58,15 +58,15 @@ static s32 command_windowzoom(Args *a);
 static s32 command_close(Args *a);
 // end a pane, or a tab with its panes, held for :undo
 static void command_close_block(const char *id);
+// the session with its programs, held for :undo (force: an autocmd can't stop it)
+static void session_close_now(const char *id, bool force);
 static void command_close_tab(const char *id);
 // a word for where a split goes, as Rex's direction and side; -1: none (no error recorded)
 static s32 command_split_side(const char *word, const char **direction, const char **side);
 static s32 command_only(Args *a);
 // TEXT: typed into the pane; nothing: the next key is sent to it as it is
 static s32 command_buffersend(Args *a);
-static s32 command_fontincrease(Args *a);
-static s32 command_fontdecrease(Args *a);
-static s32 command_fontreset(Args *a);
+static s32 command_font(Args *a);
 static s32 command_redraw(Args *a);
 static s32 command_reload(Args *a);
 

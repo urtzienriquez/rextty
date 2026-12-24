@@ -104,7 +104,6 @@ static void normal_run_plug(const char *name)
     {
         return;
     }
-    normal_row_text.valid = false;
     normal_run_keys(cmd, normal_state.wait_keys, 0);
 }
 
@@ -123,7 +122,6 @@ static void normal_operator_apply(s32 op)
                                       [OP_UPPER] = A_UPPER};
     if (op != OP_NONE && normal_selecting() && normal_begin())
     {
-        normal_row_text.valid = false;
         normal_run(commands_of[op], 0, 0);
     }
 }
@@ -206,7 +204,7 @@ static bool normal_leave_pane(void)
     normal_leave(!wheel); // (the pane left keeps its place: back on it, NORMAL mode is where it was)
     if (wheel)
     { // (scrolled back from TERMINAL mode: that pane only)
-        app.mode = MODE_TERMINAL;
+        mode_note(MODE_TERMINAL);
     }
     return wheel;
 }
@@ -250,7 +248,6 @@ static bool normal_key(Key k)
     {
         return false;
     }
-    normal_row_text.valid = false; // (the terminal may have changed since the last key)
     k = normal_canonical_key(k);
     bool plain = !(k.mods & (MOD_CTRL | MOD_ALT | MOD_SUPER));
     app.bar_dirty = true;
@@ -314,11 +311,10 @@ static void normal_wheel(s32 lines)
     {
         return;
     }
-    normal_row_text.valid = false;
     normal_scroll_by(lines);
     normal_state.follow = normal_state.follow_bottom = false;
     // entered by scrolling back, and scrolled to the bottom again: done
-    if (normal_state.by_wheel && !normal_state.vmode && !normal_state.match_count &&
+    if (normal_state.by_wheel && !normal_state.vmode && !normal_has_matches() &&
         view_off + view_len >= (u64)normal_rows)
     {
         mode_set(MODE_TERMINAL);
@@ -368,7 +364,9 @@ static void normal_on_output_here(Pane *pane, bool done)
         normal_hold.cur = normal_state.cur;
         normal_hold.program = normal_program_cursor();
         normal_hold.rows = normal_rows;
+        normal_hold.screen = normal_screen(normal_term);
         normal_hold.cursor = normal_track_point(normal_state.cur);
+        normal_hold.history = normal_track_history(&normal_hold.history_y);
         if (normal_state.vmode)
         {
             normal_hold.anchor = normal_track_point(normal_state.anchor);
@@ -389,9 +387,26 @@ static void normal_on_output_here(Pane *pane, bool done)
     {
         normal_state.follow = false; // (the program's cursor moves on; ours stays, but on a change being drawn)
     }
+    bool other_screen = normal_screen(normal_term) != normal_hold.screen; // (an editor or a pager began, or ended)
+    if (other_screen)
+    {
+        normal_hold_drop();
+        normal_matches_clear();
+    }
     bool cursor_tracked = normal_hold.cursor != NULL;
-    bool cursor_lost = cursor_tracked && (!normal_track_take(&normal_hold.cursor, &normal_state.cur) ||
-                                          normal_rows < normal_hold.rows); // (rows trimmed at the limit: as many)
+    Point history = {0, normal_hold.history_y}, cur = normal_state.cur, anchor = normal_state.anchor;
+    bool had_history = normal_hold.history != NULL, trimmed = normal_track_take(&normal_hold.history, &history);
+    if (trimmed && history.y < normal_hold.history_y)
+    {
+        normal_rows_moved(history.y - normal_hold.history_y);
+    }
+    else if (had_history && !trimmed)
+    {
+        normal_matches_clear(); // (what they were on is gone)
+    }
+    // (fewer rows: the program cleared them, or the oldest went at the limit, and then the text is still there)
+    bool cursor_lost = other_screen || (cursor_tracked && (!normal_track_take(&normal_hold.cursor, &normal_state.cur) ||
+                                                           (normal_rows < normal_hold.rows && !trimmed)));
     bool answered = time_now_ms() < normal_state.answer_until && !normal_state.vmode &&
                     normal_point_compare(normal_program_cursor(), normal_hold.program) != 0;
     normal_track_take(&normal_hold.anchor, &normal_state.anchor);
@@ -425,7 +440,8 @@ static void normal_on_output_here(Pane *pane, bool done)
     {
         normal_show_cursor();
     }
-    if (normal_state.vmode && cursor_tracked)
+    if (normal_state.vmode && cursor_tracked &&
+        (normal_point_compare(normal_state.cur, cur) || normal_point_compare(normal_state.anchor, anchor)))
     {
         normal_update_selection();
     }

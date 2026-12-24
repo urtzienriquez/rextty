@@ -80,8 +80,10 @@ typedef struct Pane
     char title[256];     // the program's title (OSC 0/2), via block events
     WebSocket ws;
     PaneState state;
-    u64 nonce;            // tags Rex's own APC records
-    Buffer pre;           // a record split across chunks
+    u64 nonce;      // tags Rex's own APC records
+    Buffer pre;     // a record split across chunks
+    Buffer waiting; // output that came and isn't taken yet, from waiting_at on (pane_take)
+    u64 waiting_at;
     GhosttyTerminal term; // the mirror (NULL until the snapshot's READY)
     // The snapshot, kept until its history is restored (pane_history_restore; decoder NULL: nothing waits): its bytes,
     // how many are whole records, how many the decoder has read, and whether READY and FINISH came.
@@ -127,7 +129,7 @@ typedef struct Pane
     u64 view_offset_seen;
     f64 view_moved_at;
     bool prompt_redraw_last;
-    u8 mark_tail[24]; // the last output's end: a mark cut there ("\e]133;D;127") is seen with what follows
+    u8 mark_tail[128]; // the last output's end: a mark cut there ("\e]133;D;127") is seen with what follows
     u64 mark_tail_size;
     // a size sent to bash at its prompt: the next waits for bash's redraw (the output after its record), or till
     // this moment (0: nothing waits). See pane_send_resize.
@@ -150,14 +152,18 @@ typedef struct Pane
     s32 visual_mode;       // its last selection (from '< to '>, for gv): V_CHAR, V_LINE or V_BLOCK (0: none yet)
     bool visual_to_end;    // a block to each line's end ($)
     PlaceText normal_text; // the text its cursor was on, for a while after a resize
-    s32 normal_rows;   // the rows there were (fewer now: the program cleared the scrollback, and the screen with it)
-    s32 z;             // 0 in the layout, 1+ in a floating layer (front: higher)
+    // the rows there were, and the scrollback's last one: fewer now and that one gone, the program cleared them
+    s32 normal_rows;
+    GhosttyTrackedGridRef normal_history;
+    GhosttyTerminalScreen normal_screen; // the screen it was on: on the other one the place isn't there
+    s32 z;                               // 0 in the layout, 1+ in a floating layer (front: higher)
     bool in_other_tab; // in a tab not shown: kept, at no size, so going back to it needs no new stream
     // its images (see images.h), re-read when the render state's list changes
     GhosttyRenderStateImageIterator img_it;
     struct PaneImage *imgs; // (in the pane's arena: emptied, never given back, so it doesn't grow again)
     s32 image_count, image_capacity;
     u64 imgs_gen;
+    u64 images_stored; // what the terminal's image storage said last (pane_images_limit)
     bool imgs_read;
 } Pane;
 

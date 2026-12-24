@@ -510,7 +510,6 @@ static s32 action_line(const char *line)
     return r;
 }
 
-// another client asked: perform it and answer
 // `rex open` (client.url.open) is taken only from the rex CLI on the server's Unix
 // socket as this user, at most 5 times in 30 s (as rex-ox and rex-rune): a link opens on the user's desktop, so nothing
 // else may ask for it
@@ -570,10 +569,11 @@ static void action_reply(const char *call_id, const char *result_json, const cha
     {
         buffer_printf(&b, ",\"result\":%s}", result_json);
     }
-    rex_call(&app.rex, "client.reply", (char *)b.p, NULL, NULL);
+    rex_call(&app.rex, "client.reply", (char *)b.p, NULL);
     buffer_free(&b);
 }
 
+// another client asked: perform it and answer
 static void action_on_perform(const Json *payload)
 {
     const char *call_id = json_get_str(payload, "call_id", "");

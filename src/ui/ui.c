@@ -139,7 +139,7 @@ static void ui_on_rename_picked(void *context, s32 index, const char *text, cons
     json_quote_str(&b, context);
     json_kv(&b, "label", text);
     buffer_append_byte(&b, '}');
-    rex_call(&app.rex, "session.set_label", (char *)b.p, NULL, NULL);
+    rex_call(&app.rex, "session.set_label", (char *)b.p, NULL);
     buffer_free(&b);
 }
 

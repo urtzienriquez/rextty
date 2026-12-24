@@ -34,7 +34,6 @@ static void normal_enter(bool by_wheel)
     normal_state.last_find = -1;
     normal_matches_clear();
     normal_reset_keys();
-    normal_row_text.valid = false;
     normal_begin();
     if (by_wheel)
     {
@@ -90,7 +89,6 @@ static void normal_leave(bool keep_place)
     normal_state.yank_until = 0; // (its light goes with NORMAL: the pane is drawn again above)
     normal_state.on = false;
     normal_reset_keys();
-    normal_row_text.valid = false;
     app.bar_dirty = true;
 }
 
@@ -224,6 +222,15 @@ static void normal_scroll_by(s32 lines)
     app.bar_dirty = true;
 }
 
+// An operator with w from a, on a line's last word: w goes to the next line's first (at b), the operator only to the
+// line's end, as Neovim's
+static bool normal_word_ends_line(Point a, Point b)
+{
+    return b.y > a.y && !normal_empty_row(b.y) && normal_first_char(b.y) == b.x && !normal_empty_row(b.y - 1) &&
+           normal_load_row(b.y - 1) && !normal_row_text.wrap &&
+           normal_point_compare((Point){normal_line_end(b.y - 1), b.y - 1}, a) >= 0;
+}
+
 static void normal_run_command(s32 cmd, s32 count, u32 ch)
 {
     s32 kind = normal_commands[cmd].kind, flags = normal_commands[cmd].flags;
@@ -240,12 +247,16 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
             !normal_is_blank(normal_codepoint_at(normal_state.cur)))
         { // cw on a word changes to its end, as Neovim's (and on its last character, that one)
             Point next = {normal_state.cur.x + 1, normal_state.cur.y};
-            if (count <= 1 && (next.x >= normal_width || normal_is_blank(normal_codepoint_at(next))))
+            next.x += next.x < normal_width && normal_is_tail(next);
+            bool big = cmd == M_BIGWORD;
+            bool on_last = next.x >= normal_width || normal_class(next, big) != normal_class(normal_state.cur, big);
+            if (on_last && count <= 1)
             {
                 normal_state.op = OP_NONE;
                 normal_edit_range(OP_CHANGE, normal_state.cur, normal_state.cur, V_CHAR);
                 return;
             }
+            count -= on_last; // (this one is the first word)
             cmd = cmd == M_WORD ? M_END : M_BIGEND, flags = normal_commands[cmd].flags;
         }
         if (!normal_motion(cmd, normal_state.cur, count, ch, &t))
@@ -273,7 +284,11 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
                 {
                     return;
                 }
-                if (!normal_back(&b))
+                if ((cmd == M_WORD || cmd == M_BIGWORD) && normal_word_ends_line(a, b))
+                {
+                    b = (Point){normal_line_end(b.y - 1), b.y - 1};
+                }
+                else if (!normal_back(&b))
                 {
                     return;
                 }
@@ -502,7 +517,7 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
                 normal_visual_marks();
                 normal_state.vmode = V_NONE, normal_update_selection();
             }
-            else if (normal_state.match_count)
+            else if (normal_has_matches())
             {
                 normal_matches_clear(), normal_pane->dirty = normal_pane->redraw = true;
             }

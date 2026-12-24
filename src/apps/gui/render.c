@@ -193,6 +193,21 @@ static gboolean gui_on_frame_timer(gpointer timer)
     return G_SOURCE_REMOVE;
 }
 
+// Before a frame: with many colours kept (the theme changed some times), those in use are made again. Not during it,
+// when its rectangles name them.
+static void gui_color_textures_trim(void)
+{
+    if (gui.color_tex_count <= (s32)array_count(gui.color_tex) / 2)
+    {
+        return;
+    }
+    for (s32 i = 0; i < gui.color_tex_count; i++)
+    {
+        gl_image_delete(gui.color_tex[i]);
+    }
+    gui.color_tex_count = 0;
+}
+
 // a texture of one pixel of this colour (RGBA, as the frame's bytes), kept for the next frames (0: none)
 static u32 gui_color_texture(u32 rgba)
 {
@@ -204,12 +219,8 @@ static u32 gui_color_texture(u32 rgba)
         }
     }
     if (gui.color_tex_count == (s32)array_count(gui.color_tex))
-    { // (full: the theme changed; the colours in use are made again)
-        for (s32 i = 0; i < gui.color_tex_count; i++)
-        {
-            gl_image_delete(gui.color_tex[i]);
-        }
-        gui.color_tex_count = 0;
+    {
+        return 0; // (gui_color_textures_trim leaves half of them for a frame: more than it has colours)
     }
     u32 tex = gl_image_texture((const u8 *)&rgba, 1, 1);
     if (tex)
@@ -257,7 +268,7 @@ static GlImage *gui_rect_push(u32 rgba, s32 x, s32 y, s32 w, s32 h)
 static void gui_scrollbars_build(void)
 {
     u32 color = gui_cells_pack(app.theme.foreground, 0x60); // (the text's colour, faint)
-    s32 bottom = picker_top() * font_metrics()->cell_h;     // (the minibuffer covers the rest)
+    const Metrics *m = font_metrics();
     f64 next = 0;
     for (s32 i = 0; i < app.pane_count; i++)
     {
@@ -267,10 +278,17 @@ static void gui_scrollbars_build(void)
         {
             continue;
         }
-        GlImage *thumb = gui_rect_push(color, bar.x, bar.thumb_y, bar.w, bar.thumb_h);
-        if (thumb)
-        { // (only what is drawn is cut: the thumb still says where the view is)
-            thumb->clip_h = MIN(thumb->clip_h, bottom - thumb->clip_y);
+        // (only what is drawn is cut, as an image is: by the floats and boxes over the pane, and the minibuffer)
+        PaneImage place = {.ox = (u32)(bar.x - pane->x * m->cell_w),
+                           .oy = (u32)(bar.thumb_y - bar.track_y),
+                           .w = (u32)bar.w,
+                           .h = (u32)bar.thumb_h};
+        ImageRect pieces[IMAGE_PIECES_MAX];
+        s32 piece_count = pane_image_pieces(pane, &place, picker_top(), m->cell_w, m->cell_h, pieces);
+        for (s32 j = 0; j < piece_count; j++)
+        {
+            gui_rect_push(color, pane->x * m->cell_w + (s32)pieces[j].x0, pane->y * m->cell_h + (s32)pieces[j].y0,
+                          (s32)(pieces[j].x1 - pieces[j].x0), (s32)(pieces[j].y1 - pieces[j].y0));
         }
         if (bar.rows.offset + bar.rows.len >= bar.rows.total)
         {
@@ -364,6 +382,10 @@ static gboolean gui_on_render(GtkGLArea *area, GdkGLContext *ctx, gpointer user_
     {
         return TRUE;
     }
+    if (font_is_full())
+    { // (between frames: the rows built hold their glyphs' places in the atlas)
+        gui_load_font();
+    }
     const Metrics *m = font_metrics();
     f64 t0 = time_now_ms();
     f64 switch_at = app.switch_shown ? app.switch_at : 0; // (composing the frame that shows a change ends its timing)
@@ -442,6 +464,7 @@ static gboolean gui_on_render(GtkGLArea *area, GdkGLContext *ctx, gpointer user_
     s32 pad_left, pad_top;
     gui_grid_padding(&pad_left, &pad_top);
     GhosttyColorRgb ctext = app.theme.has_cursor_text ? app.theme.cursor_text : app.theme.background;
+    gui_color_textures_trim();
     gui_images_build(m->cell_w, m->cell_h);
     gui_scrollbars_build();
     gui_progress_build();

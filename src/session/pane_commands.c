@@ -186,15 +186,25 @@ static void choice_put_first(const char *id)
 
 static void choice_align(const char *titles)
 {
+    if (!choice.count && !choice.header)
+    {
+        return;
+    }
     const char **rows = arena_push_array(choice.arena, const char *, choice.count + 1);
-    memcpy(rows, choice.lines, (u64)choice.count * sizeof *rows);
+    for (s32 i = 0; i < choice.count; i++)
+    {
+        rows[i] = choice.lines[i];
+    }
     s32 count = choice.count;
     if (choice.header)
     {
         rows[count++] = choice.header;
     }
     choice.titles = picker_align(choice.arena, rows, count, titles);
-    memcpy(choice.lines, rows, (u64)choice.count * sizeof *rows);
+    for (s32 i = 0; i < choice.count; i++)
+    {
+        choice.lines[i] = (char *)rows[i];
+    }
     choice.header = choice.header ? rows[count - 1] : NULL;
 }
 
@@ -394,7 +404,7 @@ static s32 command_windowtotab(Args *a)
 }
 
 // :tabmove N (or :Ntabmove): after tab N (one before the first: first); +N, -N: N places on or back;
-// $ or nothing: last, as Neovim's; backward and forward: one place
+// #: after the tab shown before; $ or nothing: last, as Neovim's; backward and forward: one place
 static s32 command_tabmove(Args *a)
 {
     s32 current = tab_current_index(), last = app.tab_count - 1, to;
@@ -404,7 +414,17 @@ static s32 command_tabmove(Args *a)
     }
     char count[16], *end;
     const char *word = command_arg_or_count(a, 1, count, sizeof count);
-    if (!word || !strcmp(word, "$"))
+    if (word && !strcmp(word, "#"))
+    { // (after the tab shown before)
+        s32 before = tab_index_of(app.previous_tab);
+        if (before < 0)
+        {
+            fail("tabmove: no tab was shown before this one");
+            return -1;
+        }
+        to = before < current ? before + 1 : before;
+    }
+    else if (!word || !strcmp(word, "$"))
     {
         to = last;
     }
@@ -417,7 +437,7 @@ static s32 command_tabmove(Args *a)
         s64 steps = word[1] ? strtol(word + 1, &end, 10) : 1;
         if ((word[1] && *end) || steps < 0)
         {
-            fail("tabmove: N, +N, -N, $, backward or forward");
+            fail("tabmove: N, +N, -N, #, $, backward or forward");
             return -1;
         }
         steps = MIN(steps, app.tab_count);
@@ -428,7 +448,7 @@ static s32 command_tabmove(Args *a)
         s64 after = strtol(word, &end, 10) - app.opt.tab_base_index; // (the index of the tab it goes after)
         if (end == word || *end || after > last)
         {
-            fail("tabmove: N, +N, -N, $, backward or forward");
+            fail("tabmove: N, +N, -N, #, $, backward or forward");
             return -1;
         }
         after = MAX(after, -1);
@@ -676,6 +696,7 @@ static s32 command_floatresize(Args *a)
 
 // the focused float, in front of the others or behind them (method), or closed
 static s32 float_visible_without(const Json *skip);
+static void float_set_state(const char *layer_id, bool minimized, bool focus);
 
 static s32 float_layer_call(const char *command, const char *method)
 {
@@ -707,13 +728,33 @@ static s32 command_floatclose(Args *a)
     {
         return -1;
     }
-    if (closing_windows(&(Closing){.layer = layer, .ends = !float_visible_without(layer)}, a->bang) ||
+    char layer_id[96];
+    copy_text(layer_id, sizeof layer_id, json_get_str(layer, "layer_id", ""));
+    if (closing_windows(&(Closing){.layer = layer}, a->bang) ||
         !(layer = float_focused("floatclose"))) // (again: the autocmds can have changed the view)
     {
         return -1;
     }
-    if ((!app.opt.hidden && !app.second_view_count) || !float_visible_without(layer))
-    { // (the tab's only panes on show: the float ends)
+    if (strcmp(layer_id, json_get_str(layer, "layer_id", "")))
+    {
+        return 0; // (and the focus: this float's windows weren't asked)
+    }
+    if (!float_visible_without(layer))
+    { // (Rex keeps a window visible in a tab: one of a minimized float comes back, or the tab closes)
+        const Json *other = json_first(view_tab_json(app.active_tab), "layers");
+        while (other && (other == layer || !json_len(json_get(other, "blocks"))))
+        {
+            other = other->next;
+        }
+        if (!other)
+        {
+            hidden_close_tab(app.active_tab, a->bang);
+            return 0;
+        }
+        float_set_state(json_get_str(other, "layer_id", ""), false, false);
+    }
+    if (!app.opt.hidden && !app.second_view_count)
+    {
         return float_layer_call("floatclose", "session.close_layer");
     }
     hidden_close_layer(layer);
@@ -896,16 +937,22 @@ static s32 command_floats(Args *a)
 }
 
 // a pane named, or given back the name Rex makes for it (an empty name)
-static void pane_rename(const char *block_id, const char *name)
+static s32 pane_rename(const char *block_id, const char *name)
 {
+    if (view_label_buffer(name))
+    { // (it would be taken for a second window's place, and closed)
+        fail("bufferrename: a name can't start with \"rextty-view\": rextty uses it itself");
+        return -1;
+    }
     session_call_ids("session.set_block_label", "label", name, "block_id", block_id);
+    return 0;
 }
 
 static void pane_on_rename(void *context, s32 index, const char *text, const char *key)
 {
-    if (text)
+    if (text && pane_rename((const char *)context, text))
     {
-        pane_rename((const char *)context, text);
+        notify_failure(NULL);
     }
 }
 
@@ -920,8 +967,7 @@ static s32 command_bufferrename(Args *a)
     }
     if (a->rest && *a->rest)
     {
-        pane_rename(app.focused_buffer, a->rest);
-        return 0;
+        return pane_rename(app.focused_buffer, a->rest);
     }
     const char *label = view_block_label(app.focused_buffer);
     prompt_open("rename buffer (empty: its own name): ", label ? label : "", false, pane_on_rename, app.focused_buffer,

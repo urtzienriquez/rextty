@@ -22,6 +22,8 @@ enum
 };
 
 static void mode_set(s32 mode);
+// the mode is this one now (its autocmds hear of it), and nothing else that mode_set does
+static void mode_note(s32 mode);
 // one NORMAL command from TERMINAL (:normal with no keys), then TERMINAL again
 static void mode_trip_start(void);
 static bool mode_trip_on(void);

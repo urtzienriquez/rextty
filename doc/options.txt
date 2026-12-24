@@ -106,7 +106,7 @@ THE SCREEN
         The lines between windows: thin (│, the focused window's corners
         rounded) or heavy (┃).
 
-'window_dim_unfocused'    0 to 1, or false (default 0.18)      *'window_dim_unfocused'*
+'window_dim_unfocused'    0 to 1, or false (default 0.4)      *'window_dim_unfocused'*
         How much the windows without the focus fade, text and background.
         0 or false: not at all.
 

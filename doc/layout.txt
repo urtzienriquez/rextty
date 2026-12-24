@@ -175,7 +175,8 @@ name (|activity-marks|; ]a or a click goes to it). They stay when you detach,
 and |:sessionsave| keeps them; a saved session has one window for each buffer.
 
 The session's last window can't be left empty: closing it ends its buffer, and
-the buffer hidden last takes its place. The help's and the tutor's windows
+the buffer hidden last takes its place. With none hidden the session ends, and
+`:undo` brings it back (from another session, while rextty runs). The help's and the tutor's windows
 just close.
 
 `rextty.opt.hidden = false`: a buffer ends with its last window (|'hidden'|).

@@ -286,7 +286,9 @@ static bool nvim_save_session(SaveContext *c, s32 pid, const char *file)
              "'let v:this_session = g:rextty_ts', 'unlet g:rextty_ssop g:rextty_ts'])",
              file);
     char *argv[] = {exe, "--server", sock, "--remote-expr", expr, NULL};
-    if (!proc_run_capture(argv, 1500, out, sizeof out) || access(file, R_OK))
+    bool waits = nvim_waits(server, 300);
+    c->nvims_waiting += waits;
+    if (waits || !proc_run_capture(argv, 1500, out, sizeof out) || access(file, R_OK))
     {
         saved_add_warning(c, "%s didn't answer: its session wasn't saved (its command is typed instead)", "Neovim");
         return false;
@@ -333,7 +335,6 @@ static bool proc_same(s32 pid, const char *name, const char *path)
     return proc_is(pid, name);
 }
 
-// the program's command line, as typed (only for the process Rex named)
 // A program run from a directory that isn't on PATH, under a name that is: by that
 // name. R's /usr/bin/R script runs /usr/lib/R/bin/exec/R, which needs what the
 // script sets up, so "R", not the path, starts it again.
@@ -364,6 +365,7 @@ static const char *proc_on_path(const char *argv0)
     return !dir_on_path && found ? base + 1 : argv0;
 }
 
+// the program's command line, as typed (only for the process Rex named)
 static bool proc_cmdline(s32 pid, const char *name, const char *path, Buffer *run)
 {
     char raw[8192];
@@ -398,11 +400,29 @@ static bool proc_cmdline(s32 pid, const char *name, const char *path, Buffer *ru
     return ok;
 }
 
+// The command that opens Claude Code on the conversation of a running one, with that one's own CLAUDE_CONFIG_DIR;
+// false: which conversation isn't known
+static bool saved_claude_command(SaveContext *c, s32 pid, const char *cwd, Buffer *run)
+{
+    char conf[1024] = "", id[128];
+    const char *own = getenv("CLAUDE_CONFIG_DIR");
+    proc_environment_value(pid, "CLAUDE_CONFIG_DIR", conf, sizeof conf);
+    if (*conf && strcmp(conf, own ? own : ""))
+    {
+        buffer_append_text(run, "CLAUDE_CONFIG_DIR=");
+        shell_quote(run, conf);
+        buffer_append_byte(run, ' ');
+    }
+    bool known = saved_claude_conversation(c, pid, cwd, id, sizeof id);
+    buffer_printf(run, known ? "claude --resume %s" : "claude", id);
+    return known;
+}
+
 // How to start a process again, from /proc alone (a program in one of Neovim's
 // terminals: Rex doesn't know it): Claude Code on its conversation, else its command line
 static bool proc_command(SaveContext *c, s32 pid, const char *shell_cwd, Buffer *run, char *program, u64 plen)
 {
-    char comm[64] = "", exe[1024] = "", cwd[1024] = "", link[64], id[128];
+    char comm[64] = "", exe[1024] = "", cwd[1024] = "", link[64];
     proc_read(pid, "comm", comm, sizeof comm, NULL);
     comm[strcspn(comm, "\n")] = 0;
     snprintf(link, sizeof link, "/proc/%d/exe", pid);
@@ -416,14 +436,7 @@ static bool proc_command(SaveContext *c, s32 pid, const char *shell_cwd, Buffer 
     if (!strcmp(comm, "claude") || strstr(exe, "/claude/versions/"))
     {
         snprintf(program, plen, "claude");
-        if (saved_claude_conversation(c, pid, cwd, id, sizeof id))
-        {
-            buffer_printf(run, "claude --resume %s", id);
-        }
-        else
-        {
-            buffer_append_text(run, "claude");
-        }
+        saved_claude_command(c, pid, cwd, run);
     }
     else
     {

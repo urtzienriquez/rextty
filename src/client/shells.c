@@ -283,13 +283,18 @@ static bool shell_zsh_dir(char *out, u64 n)
     return true;
 }
 
+// the shell's name, without its folder
+static const char *shell_name(void)
+{
+    const char *shell = shell_effective(), *slash = strrchr(shell, '/');
+    return slash ? slash + 1 : shell;
+}
+
 // Whether a new shell is zsh with rextty's integration (not when it is off, or the server is on another computer:
 // the folder is here); rextty's folder in dir.
 static bool shell_zsh_rc(char *dir, u64 n)
 {
-    const char *sh = shell_effective(), *base = strrchr(sh, '/');
-    base = base ? base + 1 : sh;
-    return app.opt.shell_integration && address_is_local(&app.rex.address) && !strcmp(base, "zsh") &&
+    return app.opt.shell_integration && address_is_local(&app.rex.address) && !strcmp(shell_name(), "zsh") &&
            shell_zsh_dir(dir, n);
 }
 
@@ -312,10 +317,8 @@ static void shell_zsh_arguments(Buffer *b, const char *dir)
 // terminal clears it first.
 static bool shell_bash_rc(char *rc, u64 n)
 {
-    const char *sh = shell_effective(), *base = strrchr(sh, '/');
-    base = base ? base + 1 : sh;
     return app.opt.shell_integration && address_is_local(&app.rex.address) && // (the script is a file here)
-           !strcmp(base, "bash") && shell_bash_rcfile(rc, n);
+           !strcmp(shell_name(), "bash") && shell_bash_rcfile(rc, n);
 }
 
 // what a shell block runs when it starts something first (a saved session's
@@ -323,8 +326,7 @@ static bool shell_bash_rc(char *rc, u64 n)
 // and the name to run it as ("-zsh": a login shell, as Rex starts one)
 static void shell_launch(Buffer *b, char *argv0, u64 n)
 {
-    const char *sh = shell_effective(), *base = strrchr(sh, '/');
-    base = base ? base + 1 : sh;
+    const char *sh = shell_effective(), *base = shell_name();
     char rc[600];
     if (!*sh)
     {
@@ -428,7 +430,12 @@ static void shell_block(Buffer *b, const char *cwd, const char *program)
     buffer_append_text(b, "}}");
 }
 
-// a new tab is made: before the tab it was meant to go before (context: its id; Rex puts a new one last)
+typedef struct
+{
+    char session_id[96], before_tab[96];
+} NewTab;
+
+// a new tab is made: before the tab it was meant to go before (Rex puts a new one last), in the session it was made in
 static void shell_on_new_tab(void *context, const Json *payload, const Json *error)
 {
     const char *id = error ? NULL : json_get_str(payload, "window_id", NULL);
@@ -436,14 +443,24 @@ static void shell_on_new_tab(void *context, const Json *payload, const Json *err
     {
         return;
     }
-    session_call_ids("session.move_window", "window_id", id, "before_window_id", context);
+    const NewTab *tab = context;
+    Buffer b = {0};
+    buffer_append_text(&b, "{\"session_id\":");
+    json_quote_str(&b, tab->session_id);
+    json_kv(&b, "window_id", id);
+    json_kv(&b, "before_window_id", tab->before_tab);
+    buffer_append_byte(&b, '}');
+    rex_call(&app.rex, "session.move_window", (char *)b.p, NULL);
+    buffer_free(&b);
 }
 
 // session.new_window with these members, its place before a tab (NULL: last)
 static void shell_new_tab(const char *members, const char *before_tab)
 {
-    session_call_with("session.new_window", members, before_tab ? shell_on_new_tab : NULL, before_tab ? before_tab : "",
-                      before_tab ? strlen(before_tab) + 1 : 1);
+    NewTab tab = {0};
+    copy_text(tab.session_id, sizeof tab.session_id, app.session_id);
+    copy_text(tab.before_tab, sizeof tab.before_tab, before_tab ? before_tab : "");
+    session_call_with("session.new_window", members, before_tab ? shell_on_new_tab : NULL, &tab, sizeof tab);
 }
 
 // a new shell (tab or split) starts in the focused pane's directory: the
@@ -547,6 +564,7 @@ typedef struct
     char before_tab[96];
     char in_place_of[96];
 } NewShell;
+_Static_assert(sizeof(NewShell) <= REX_CONTEXT_SIZE, "a new shell waits for its folder in a request");
 
 static void shell_on_process_cwd(void *context, const Json *payload, const Json *error)
 {

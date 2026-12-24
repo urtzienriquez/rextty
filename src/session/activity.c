@@ -71,11 +71,11 @@ static bool activity_tab_is_unread(const char *window_id)
     return mark && mark->unread;
 }
 
-static bool activity_any_muted(void)
+static bool activity_any_muted(const char *session_id)
 {
     for (s32 i = 0; i < app.tab_mark_count; i++)
     {
-        if (app.tab_marks[i].muted)
+        if (app.tab_marks[i].muted && !strcmp(app.tab_marks[i].session_id, session_id))
         {
             return true;
         }
@@ -102,25 +102,27 @@ static const char *activity_window_in(const Json *view, const char *block_id, s3
 
 static Activity *activity_find(const char *block_id, bool make);
 
-// A terminal in a muted tab: its tab looked up once, only while a tab is muted (the shown session's view has it;
-// another session's is asked for, as activity_session_name asks for its name).
+// (a program can ring without end: its tab is asked for once, though it is in none)
+static void activity_set_window(Activity *a, const Json *view)
+{
+    const char *window_id = activity_window_in(view, a->block_id, &a->tab_position);
+    copy_text(a->window_id, sizeof a->window_id, *window_id ? window_id : "none");
+}
+
+// A terminal in a muted tab: its tab looked up once, only while a tab of its session is muted (the shown session's
+// view has it; another session's is asked for).
 static bool activity_is_muted(const char *block_id)
 {
-    if (!activity_any_muted())
-    {
-        return false;
-    }
     Activity *a = activity_find(block_id, false);
-    if (!a)
+    if (!a || !activity_any_muted(a->session_id))
     {
         return false;
     }
     if (!a->window_id[0])
     {
-        char window_id[96];
         if (!strcmp(a->session_id, app.session_id))
         {
-            copy_text(window_id, sizeof window_id, activity_window_in(app.view, block_id, NULL));
+            activity_set_window(a, app.view);
         }
         else
         {
@@ -128,15 +130,10 @@ static bool activity_is_muted(const char *block_id)
             session_payload(&request, a->session_id);
             Json *view = rex_call_sync(&app.rex, "session.view", (char *)request.p, 1000);
             buffer_free(&request);
-            clear_error(); // (no view: not muted, as before)
-            copy_text(window_id, sizeof window_id, activity_window_in(view, block_id, NULL));
+            clear_error();                // (no view: not muted, as before)
+            activity_set_window(a, view); // (events that come while waiting are queued: the list doesn't move)
             json_free(view);
         }
-        if (!(a = activity_find(block_id, false))) // (events handled while waiting can grow the list)
-        {
-            return false;
-        }
-        copy_text(a->window_id, sizeof a->window_id, window_id);
     }
     return activity_tab_is_muted(a->window_id);
 }
@@ -293,42 +290,20 @@ static void activity_desktop_notify(const char *title, const char *body)
     buffer_free(&escaped);
 }
 
-static const char *activity_session_name(const char *session_id, char *buf, u64 n)
+// (the name its session's last view had: asking for it here would hold the window at each thing a program reports)
+static const char *activity_session_name(const Activity *a)
 {
-    if (!strcmp(session_id, app.session_id))
-    {
-        return app.session_label;
-    }
-    ArenaTemp scratch = scratch_begin(NULL);
-    SessionInfo *v;
-    s32 count = session_list(scratch.arena, &v);
-    copy_text(buf, n, "another session");
-    for (s32 i = 0; i < count; i++)
-    {
-        if (!strcmp(v[i].id, session_id))
-        {
-            copy_text(buf, n, v[i].label);
-        }
-    }
-    scratch_end(scratch);
-    return buf;
+    return !strcmp(a->session_id, app.session_id) ? app.session_label
+           : a->session_label[0]                  ? a->session_label
+                                                  : "another session";
 }
 
 // something out of sight needs you
-static void activity_mark(Activity *a, const char *word, const char *detail_in)
+static void activity_mark(Activity *a, const char *word, const char *detail)
 {
     a->attention = true;
-    // activity_session_name() may wait on the server, and events handled meanwhile can grow
-    // app.activities: take what's needed first, then find the record again
-    char sess[128], title[200], block[sizeof a->block_id], sid[sizeof a->session_id], detail_buf[512];
-    copy_text(block, sizeof block, a->block_id);
-    copy_text(sid, sizeof sid, a->session_id);
-    const char *detail = detail_in ? (copy_text(detail_buf, sizeof detail_buf, detail_in), detail_buf) : NULL;
-    const char *where = activity_session_name(sid, sess, sizeof sess);
-    if (!(a = activity_find(block, false)))
-    {
-        return;
-    }
+    char title[200];
+    const char *where = activity_session_name(a);
     const char *who = *activity_who(a) ? activity_who(a) : "a program";
     snprintf(title, sizeof title, "%s · %s", who, word);
     notify(a->state == ACT_ERROR || a->state == ACT_BLOCKED, "%s in %s%s%s", title, where,
@@ -582,10 +557,6 @@ static void activity_state_moved(Activity *a, s32 before, bool tell)
         return;
     }
     bool muted = activity_is_muted(block_id);
-    if (!(a = activity_find(block_id, false))) // (activity_is_muted may wait on the server: the list can grow)
-    {
-        return;
-    }
     // done or failed where you don't see it: its marks stay until you do (activity_is_seen; being shown isn't enough:
     // in NORMAL mode, on this pane or another, its end is easy to miss)
     a->unseen = (a->state == ACT_DONE || a->state == ACT_ERROR) && !muted && !activity_is_seen(block_id);
@@ -821,8 +792,7 @@ static void activity_forget_closed(const Json *view)
         }
         else if (view_has_block(view, a->block_id) || hidden_has(a->block_id) || strcmp(session_id, app.session_id))
         { // (one of another session that its view hasn't may be hidden: activity_forget_pane, when it ends)
-            a->window_id[0] = 0;
-            activity_window_in(view, a->block_id, &a->tab_position);
+            activity_set_window(a, view);
             copy_text(a->session_label, sizeof a->session_label, json_get_str(view, "label", ""));
             app.activities[k++] = *a;
         }
@@ -1199,7 +1169,7 @@ static void activity_session_changed(const char *session_id)
     }
     Buffer request = {0};
     session_payload(&request, session_id);
-    rex_call(&app.rex, "session.view", (char *)request.p, activity_on_session_view, NULL);
+    rex_call(&app.rex, "session.view", (char *)request.p, activity_on_session_view);
     buffer_free(&request);
 }
 

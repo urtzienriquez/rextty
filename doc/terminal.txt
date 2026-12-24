@@ -106,7 +106,9 @@ Programs can show images with the Kitty graphics protocol: Neovim's
 them itself. In a terminal, rextty sends them on to that terminal, which needs
 the protocol too (Ghostty and kitty have it). Either way they're cut to their
 window and stay out of the minibuffer. A buffer keeps up to 320 MB of images (their
-pixels, uncompressed), as Ghostty does; past that the oldest go.
+pixels, uncompressed), as Ghostty does; past that the oldest go. With more than
+2,000 on it at once they all go, and one that sends PNGs without end loses some:
+both would hold up everything else.
 
 ==============================================================================
 6. Activity                                                       *activity*

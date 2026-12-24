@@ -23,8 +23,8 @@ static void pane_open_next(void);
 // a block.method request of a pane in any session, in b
 static void pane_block_method_payload(Buffer *b, const char *session_id, const char *block_id, const char *method,
                                       const char *args_json);
-static void pane_block_method_with(const char *block_id, const char *method, const char *args_json, RexReply cb,
-                                   const void *context, u64 context_size);
+static s32 pane_block_method_with(const char *block_id, const char *method, const char *args_json, RexReply cb,
+                                  const void *context, u64 context_size);
 // a block method of a pane in any session, waited for: its reply, or NULL with an error
 static Json *pane_block_method_sync(const char *session_id, const char *block_id, const char *method,
                                     const char *args_json, s32 timeout_ms);

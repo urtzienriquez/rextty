@@ -20,7 +20,7 @@ typedef struct
     Buffer out, err;    // (on the heap: freed when it is done)
     s32 ref;            // on_exit (0: none)
     f64 kill_at;        // its timeout_ms ends (0: none)
-    bool killed;        // (by kill() or its timeout: the signal is in the result)
+    bool killed;        // (by its timeout: the signal is in the result)
     f64 closed_at;      // both pipes closed (0: not yet): it is looked for less often as it goes on running
 } AsyncProcess;
 

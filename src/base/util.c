@@ -132,19 +132,18 @@ static void buffer_printf(Buffer *b, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    va_list ap2;
-    va_copy(ap2, ap);
-    s32 n = vsnprintf(NULL, 0, fmt, ap);
+    va_list again;
+    va_copy(again, ap);
+    u64 room = b->cap - b->len;
+    s32 n = vsnprintf(b->p ? (char *)b->p + b->len : NULL, room, fmt, ap);
     va_end(ap);
-    if (n < 0)
-    {
-        va_end(ap2);
-        return;
+    if (n >= 0 && (u64)n >= room)
+    { // (it didn't fit)
+        buffer_reserve(b, (u64)n);
+        vsnprintf((char *)b->p + b->len, (u64)n + 1, fmt, again);
     }
-    buffer_reserve(b, (u64)n);
-    vsnprintf((char *)b->p + b->len, (u64)n + 1, fmt, ap2);
-    va_end(ap2);
-    b->len += (u64)n;
+    va_end(again);
+    b->len += (u64)MAX(n, 0);
 }
 
 static void buffer_consume(Buffer *b, u64 n)
@@ -187,6 +186,24 @@ static f64 time_now_ms(void)
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (f64)ts.tv_sec * 1000.0 + (f64)ts.tv_nsec / 1e6;
+}
+
+static bool fd_wait(s32 fd, s32 events, f64 deadline)
+{
+    for (;;)
+    {
+        f64 left = deadline - time_now_ms();
+        if (left <= 0)
+        {
+            return false;
+        }
+        struct pollfd pfd = {fd, (s16)events, 0};
+        s32 ready = poll(&pfd, 1, (s32)left + 1);
+        if (ready > 0 || (ready < 0 && errno != EINTR))
+        {
+            return ready > 0;
+        }
+    }
 }
 
 static bool random_fill(void *p, u64 n)

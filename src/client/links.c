@@ -73,10 +73,11 @@ static bool link_opens_a_program(const char *path)
     {
         return true;
     }
-    static const char *const runs[] = {".desktop", ".jar",      ".exe",        ".msi",         ".bat",    ".cmd",
-                                       ".com",     ".appimage", ".flatpakref", ".flatpakrepo", ".deb",    ".rpm",
-                                       ".run",     ".sh",       ".bash",       ".py",          ".pl",     ".rb",
-                                       ".jnlp",    ".lnk",      ".snap",       ".bin",         ".x86_64", ".ps1"};
+    static const char *const runs[] = {".desktop",  ".jar",        ".exe",         ".msi", ".bat", ".cmd",  ".com",
+                                       ".appimage", ".flatpakref", ".flatpakrepo", ".deb", ".rpm", ".run",  ".sh",
+                                       ".bash",     ".py",         ".pyw",         ".pl",  ".rb",  ".jnlp", ".lnk",
+                                       ".snap",     ".bin",        ".x86_64",      ".ps1", ".scr", ".cpl",  ".vbs",
+                                       ".reg",      ".hta",        ".apk"};
     const char *dot = strrchr(path, '.');
     for (u64 i = 0; dot && !strchr(dot, '/') && i < array_count(runs); i++)
     {
@@ -85,7 +86,29 @@ static bool link_opens_a_program(const char *path)
             return true;
         }
     }
-    return false;
+    // (the desktop looks at what is in a file too, whatever its name)
+    char start[513] = "";
+    s32 fd = open(path, O_RDONLY | O_CLOEXEC);
+    s64 size = fd < 0 ? 0 : read(fd, start, sizeof start - 1);
+    if (fd >= 0)
+    {
+        close(fd);
+    }
+    static const char *const program_starts[] = {"MZ",
+                                                 "\x7f"
+                                                 "ELF",
+                                                 "#!",
+                                                 "\xca\xfe\xba\xbe" /* Java */,
+                                                 "!<arch>\ndebian",
+                                                 "\xed\xab\xee\xdb" /* rpm */};
+    for (u64 i = 0; size > 0 && i < array_count(program_starts); i++)
+    {
+        if (!strncmp(start, program_starts[i], strlen(program_starts[i])))
+        {
+            return true;
+        }
+    }
+    return size > 0 && memmem(start, (u64)size, "[Desktop Entry]", 15); // (comments can come before it)
 }
 
 // a link to the machine the programs run on: a path, a file:// link, or a loopback address
@@ -437,4 +460,8 @@ static void link_box_draw(void)
         screen_text(s, x + 2, y + 1 + i, text_w, lines[i], o->c_message, bg, 0);
     }
     s->cover_x = x, s->cover_y = y, s->cover_w = w, s->cover_h = h;
+    if (app.overlay_count < (s32)array_count(app.overlays))
+    { // (images aren't drawn there: one could show another address)
+        app.overlays[app.overlay_count++] = (OverlayBox){x, y, w, h};
+    }
 }

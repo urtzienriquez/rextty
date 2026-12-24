@@ -94,8 +94,8 @@ static Point normal_word_back_end(Point p, bool big)
             }
         }
     }
-    while (normal_class(t, big) == 0)
-    {
+    while (normal_class(t, big) == 0 && !(t.y < p.y && t.x == 0 && normal_empty_row(t.y)))
+    { // (an empty line is a word, as Neovim's)
         if (!normal_back(&t))
         {
             return t;
@@ -104,7 +104,7 @@ static Point normal_word_back_end(Point p, bool big)
     return t;
 }
 
-static s32 normal_find_in_row(Point p, s32 cmd, u32 ch, s32 count)
+static s32 normal_find_in_row(Point p, s32 cmd, u32 ch, s32 count, bool again)
 {
     s32 x = p.x;
     bool forward = cmd == M_FIND || cmd == M_TILL;
@@ -117,9 +117,9 @@ static s32 normal_find_in_row(Point p, s32 cmd, u32 ch, s32 count)
     for (s32 k = 0; k < count; k++)
     {
         s32 start = x + (forward ? 1 : -1);
-        if (till && k == 0)
+        if (till && again && k == 0 && count == 1)
         {
-            start += forward ? 1 : -1; // (t again from just before a match: the next one)
+            start += forward ? 1 : -1; // (; from just before a match: the next one)
         }
         s32 found = -1;
         if (!forward)
@@ -195,7 +195,7 @@ static s32 normal_prompt_row(s32 y, s32 dir)
 { // the next row (going dir) a prompt starts on, or -1
     for (s32 r = y + dir; r >= 0 && r < normal_rows; r += dir)
     {
-        if (normal_load_row(r) && normal_row_text.sem == GHOSTTY_ROW_SEMANTIC_PROMPT)
+        if (normal_row_semantic(r) == GHOSTTY_ROW_SEMANTIC_PROMPT)
         {
             return r;
         }
@@ -206,7 +206,7 @@ static s32 normal_prompt_row(s32 y, s32 dir)
 static s32 normal_paragraph_row(s32 y, s32 dir)
 {
     s32 r = y;
-    while (r + dir >= 0 && r + dir < normal_rows && normal_empty_row(r + dir))
+    while (normal_empty_row(y) && r + dir >= 0 && r + dir < normal_rows && normal_empty_row(r + dir))
     {
         r += dir; // (out of these empty lines)
     }
@@ -257,7 +257,7 @@ static bool normal_any_prompts(void)
 {
     for (s32 r = 0; r < normal_rows; r++)
     {
-        if (normal_load_row(r) && normal_row_text.sem != GHOSTTY_ROW_SEMANTIC_NONE)
+        if (normal_row_semantic(r) != GHOSTTY_ROW_SEMANTIC_NONE)
         {
             return true;
         }
@@ -411,7 +411,7 @@ static bool normal_motion(s32 cmd, Point p, s32 count, u32 ch, Point *out)
             {
                 normal_state.last_find = cmd, normal_state.last_find_ch = ch;
             }
-            s32 x = normal_find_in_row(p, c, ch, count);
+            s32 x = normal_find_in_row(p, c, ch, count, c != cmd);
             if (x < 0)
             {
                 return false;
@@ -452,6 +452,10 @@ static bool normal_motion(s32 cmd, Point p, s32 count, u32 ch, Point *out)
                 t.y = normal_paragraph_row(t.y, cmd == M_PREV_PARAGRAPH ? -1 : 1);
             }
             t.x = 0;
+            if (cmd == M_NEXT_PARAGRAPH && !normal_empty_row(t.y))
+            { // (the text ends without an empty line: its last character, and an operator takes it too)
+                t.x = normal_line_end(t.y) + (normal_state.op != OP_NONE);
+            }
             break;
         case M_PREV_HEADING:
         case M_NEXT_HEADING: {
@@ -474,28 +478,31 @@ static bool normal_motion(s32 cmd, Point p, s32 count, u32 ch, Point *out)
         }
         case M_SEARCH_NEXT:
         case M_SEARCH_PREV: {
-            if (!normal_state.match_count)
+            if (!normal_has_matches())
             {
                 notify(true, normal_state.search ? "no matches" : "no search yet: / or ?");
                 return false;
             }
             bool backward = (cmd == M_SEARCH_PREV) != normal_state.search_back;
-            s32 i = normal_state.cur_match;
-            Point q = p;
-            for (s32 k = 0; k < count; k++)
-            {
-                i = normal_match_from(q, backward);
-                q = normal_state.match_start[i];
+            if (!normal_state.match_more)
+            { // (99999n: round and round is the same)
+                count = (count - 1) % normal_state.match_count + 1;
             }
-            if ((!backward && normal_point_compare(normal_state.match_start[i], p) <= 0) ||
-                (backward && normal_point_compare(normal_state.match_start[i], p) >= 0))
+            t = p;
+            f64 until = time_now_ms() + SEARCH_COUNT_MS;
+            for (s32 i = 0; i < count && (i == 0 || time_now_ms() < until); i++)
+            {
+                if (!normal_match_from(t, backward, &t, &normal_state.cur_match))
+                {
+                    return false;
+                }
+            }
+            if (normal_point_compare(t, p) * (backward ? -1 : 1) <= 0)
             {
                 notify(false, backward ? "search hit the top, continuing at the bottom"
                                        : "search hit the bottom, continuing at the top");
             }
-            normal_state.cur_match = i;
             normal_pane->redraw = true;
-            t = normal_state.match_start[i];
             break;
         }
         case M_MARK:
@@ -778,6 +785,29 @@ static void normal_yank_range(Point a, Point b, s32 mode)
     u64 n = 0;
     ArenaTemp scratch = scratch_begin(NULL);
     char *text = normal_selection_text(scratch.arena, normal_term, &sel, &n);
+    Point first = normal_point_compare(a, b) <= 0 ? a : b, last = normal_point_compare(a, b) <= 0 ? b : a;
+    if (mode == V_CHAR && (last.x < normal_line_end(last.y) || (normal_load_row(last.y) && normal_row_text.wrap)))
+    { // (libghostty leaves out the blanks at the end: these have text after them, as yw's)
+        u64 blank_count = 0;
+        for (Point at = last; normal_point_compare(at, first) >= 0 && normal_is_blank(normal_codepoint_at(at)) &&
+                              !normal_row_text.tail[at.x];)
+        {
+            blank_count++;
+            if (!at.x && !(at.y > 0 && normal_load_row(at.y - 1) && normal_row_text.wrap))
+            {
+                break; // (the line's start)
+            }
+            at = at.x ? (Point){at.x - 1, at.y} : (Point){normal_width - 1, at.y - 1};
+        }
+        char *whole = arena_push(scratch.arena, n + blank_count + 1);
+        memcpy(whole, text ? text : "", n);
+        while (n && whole[n - 1] == ' ')
+        {
+            n--;
+        }
+        memset(whole + n, ' ', blank_count);
+        text = whole, n += blank_count;
+    }
     if (!text || !n)
     {
         notify(true, "nothing to yank");

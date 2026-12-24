@@ -100,7 +100,7 @@ static Json *rex_receive(Rex *rex, s32 timeout_ms)
             Json *j = json_parse((const char *)d, len);
             if (!j)
             { // (one bad message doesn't end the wait for the next)
-                LOG("rex: bad JSON: %.200s", (const char *)d);
+                LOG("rex: bad JSON: %.*s", (s32)MIN(len, 200), (const char *)d);
                 continue;
             }
             return j;
@@ -131,7 +131,7 @@ static s32 rex_connect_to(Rex *rex, const RexAddress *address)
     static u64 connection_count;
     *rex = (Rex){.connection = ++connection_count};
     rex->address = *address; // (kept when it fails too: an ssh forward made meanwhile is in it)
-    if (websocket_connect(&rex->ws, &rex->address, "/api/control", "rex.control.v1"))
+    if (websocket_connect(&rex->ws, &rex->address, "/api/control", "rex.control.v1", 10000))
     {
         return -1;
     }
@@ -215,7 +215,7 @@ static void rex_disconnect(Rex *rex)
         RexPending *p = &rex->pending[i];
         if (p->dropped)
         {
-            p->dropped(p->context_size ? p->context : p->context_pointer);
+            p->dropped(p->context);
         }
     }
     for (s32 i = 0; i < rex->queued_count; i++)
@@ -242,7 +242,7 @@ static s64 rex_send_request(Rex *rex, const char *method, const char *payload_js
     buffer_append_byte(&b, '}');
     if (b.len > rex->max_message)
     {
-        LOG("rex: request %s too large (%" PRIu64 " bytes)", method, b.len);
+        fail("%" PRIu64 " KB is more than the server takes at once", b.len / 1024);
         buffer_free(&b);
         return -1;
     }
@@ -251,8 +251,8 @@ static s64 rex_send_request(Rex *rex, const char *method, const char *payload_js
     return r ? -1 : id;
 }
 
-static s32 rex_request(Rex *rex, const char *method, const char *payload_json, RexReply cb, RexDropped dropped,
-                       void *context_pointer, const void *context, u64 context_size)
+static s32 rex_call_with(Rex *rex, const char *method, const char *payload_json, RexReply cb, RexDropped dropped,
+                         const void *context, u64 context_size)
 {
     if (context_size > REX_CONTEXT_SIZE)
     {
@@ -271,8 +271,7 @@ static s32 rex_request(Rex *rex, const char *method, const char *payload_json, R
             rex->arena = arena_create(64 * 1024);
         }
         RexPending *p = arena_array_push(rex->arena, rex->pending, rex->pending_count, rex->pending_capacity);
-        *p = (RexPending){
-            .id = id, .cb = cb, .dropped = dropped, .context_pointer = context_pointer, .context_size = context_size};
+        *p = (RexPending){.id = id, .cb = cb, .dropped = dropped, .context_size = context_size};
         if (context_size)
         {
             memcpy(p->context, context, context_size);
@@ -281,15 +280,9 @@ static s32 rex_request(Rex *rex, const char *method, const char *payload_json, R
     return 0;
 }
 
-static s32 rex_call(Rex *rex, const char *method, const char *payload_json, RexReply cb, void *context)
+static s32 rex_call(Rex *rex, const char *method, const char *payload_json, RexReply cb)
 {
-    return rex_request(rex, method, payload_json, cb, NULL, context, NULL, 0);
-}
-
-static s32 rex_call_with(Rex *rex, const char *method, const char *payload_json, RexReply cb, RexDropped dropped,
-                         const void *context, u64 context_size)
-{
-    return rex_request(rex, method, payload_json, cb, dropped, NULL, context, context_size);
+    return rex_call_with(rex, method, payload_json, cb, NULL, NULL, 0);
 }
 
 static s64 rex_reply_id(const Json *m)
@@ -297,6 +290,9 @@ static s64 rex_reply_id(const Json *m)
     const char *s = json_get_str(m, "id", "");
     return !strncmp(s, "req-", 4) ? strtol(s + 4, NULL, 10) : -1;
 }
+
+#define REX_QUEUED_MAX 100000
+#define REX_QUEUED_BYTES_MAX (256u << 20)
 
 static void rex_queue_message(Rex *rex, Json *m)
 {
@@ -323,7 +319,7 @@ static void rex_handle(Rex *rex, Json *m)
             RexPending p = rex->pending[i]; // (a copy: the callback may make requests, which move the array)
             rex->pending[i] = rex->pending[--rex->pending_count];
             const Json *e = json_get(m, "error");
-            p.cb(p.context_size ? p.context : p.context_pointer, e ? NULL : json_get(m, "payload"), e);
+            p.cb(p.context, e ? NULL : json_get(m, "payload"), e);
             break;
         }
     }
@@ -331,7 +327,7 @@ static void rex_handle(Rex *rex, Json *m)
     {
         if (rex->on_event)
         {
-            rex->on_event(rex->event_context, json_get(m, "payload"));
+            rex->on_event(json_get(m, "payload"));
         }
     }
     json_free(m);
@@ -354,8 +350,18 @@ static Json *rex_take_queued_reply(Rex *rex, s64 id)
 }
 
 // the reply to a request sent (its payload), waiting for it until `deadline`; NULL and fail
+// A server that said nothing at all during one such wait isn't waited for so long again, until it says something:
+// each command would hold the window for seconds.
+#define REX_SILENT_MS 250
+
 static Json *rex_wait_reply(Rex *rex, s64 id, const char *method, f64 deadline)
 {
+    f64 asked_at = time_now_ms();
+    u64 heard_before = rex->ws.heard_bytes;
+    if (rex->ws.heard_at < rex->silent_since)
+    {
+        deadline = MIN(deadline, asked_at + REX_SILENT_MS);
+    }
     for (;;)
     {
         Json *m = rex_take_queued_reply(rex, id); // (it came while a call inside ours waited)
@@ -366,12 +372,25 @@ static Json *rex_wait_reply(Rex *rex, s64 id, const char *method, f64 deadline)
         }
         if (!m)
         {
-            fail(rex->ws.closed ? "the Rex server closed the connection" : "%s timed out", method);
+            bool silent = rex->ws.heard_at < asked_at;
+            if (silent && time_now_ms() - asked_at >= 1000)
+            {
+                rex->silent_since = asked_at;
+            }
+            fail(rex->ws.closed ? "the Rex server closed the connection"
+                 : silent       ? "%s: the Rex server doesn't answer"
+                                : "%s timed out",
+                 method);
             return NULL;
         }
         if (strcmp(json_get_str(m, "type", ""), "response") != 0 || rex_reply_id(m) != id)
         {
             rex_queue_message(rex, m); // (not ours: handled after the call)
+            if (rex->queued_count > REX_QUEUED_MAX || rex->ws.heard_bytes - heard_before > REX_QUEUED_BYTES_MAX)
+            { // (no server has so much to say: its messages would fill the memory)
+                shutdown(rex->ws.fd, SHUT_RDWR);
+                rex->ws.closed = true;
+            }
             continue;
         }
         const Json *e = json_get(m, "error");

@@ -27,7 +27,8 @@ typedef struct
     u8 *data;
     s32 size, bpp;   // square, bytes per pixel (1 or 4)
     s32 x, y, row_h; // the shelf being filled
-    bool dirty;      // changed since the renderer last uploaded it
+    bool dirty;      // changed since the renderer last uploaded it,
+    s32 dirty_y;     // from this row on
     bool grew;       // its size changed (the texture must be made again)
 } Atlas;
 
@@ -74,9 +75,11 @@ enum
 };
 
 // family: a fontconfig family name ("" for the default). points: the size;
-// scale: the display's scale (1, 2, 1.5…). 0, or -1 with err.
+// scale: the display's scale (1, 2, 1.5…). 0, or -1 (and fail).
 static s32 font_init(const char *family, f64 points, f64 scale);
 static void font_free(void);
+// the atlas has no room left, or the cache is very large (all of Unicode was shown): time to load the font again
+static bool font_is_full(void);
 static const Metrics *font_metrics(void);
 static Atlas *font_atlas(s32 which);
 static bool font_presentation_is_emoji(const u32 *cps, s32 count);

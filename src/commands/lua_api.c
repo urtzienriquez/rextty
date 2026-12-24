@@ -27,6 +27,8 @@ static const char *lua_api_string_field(lua_State *l, s32 t, const char *key)
 }
 
 // a Lua value as JSON (tables with 1..n are arrays)
+#define LUA_JSON_MAX (4u << 20) // (more than a request may be)
+
 static void lua_api_to_json(lua_State *l, s32 idx, Buffer *b, s32 depth)
 {
     if (idx < 0)
@@ -48,8 +50,8 @@ static void lua_api_to_json(lua_State *l, s32 idx, Buffer *b, s32 depth)
             break;
         }
         case LUA_TTABLE: {
-            if (depth > 32)
-            {
+            if (depth > 32 || b->len > LUA_JSON_MAX)
+            { // (a table that holds itself, twice at that)
                 buffer_append_text(b, "null");
                 break;
             }
@@ -458,6 +460,11 @@ static s32 lua_api_action_run(lua_State *l)
     if (!lua_isnoneornil(l, 2))
     {
         lua_api_to_json(l, 2, &args, 0);
+        if (args.len > LUA_JSON_MAX)
+        {
+            buffer_free(&args);
+            return luaL_error(l, "action.run: the arguments are too large, or a table holds itself");
+        }
     }
     action_run(name, args.len ? (char *)args.p : NULL, "api");
     buffer_free(&args);
@@ -497,9 +504,10 @@ static s32 lua_api_command_set(lua_State *l)
 {
     const char *name = luaL_checkstring(l, 1);
     luaL_checktype(l, 2, LUA_TFUNCTION);
-    if (!*name || strchr(name, ' '))
+    if (!isalpha((u8)*name) || strlen(name) > 63 ||
+        name[strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")])
     {
-        return luaL_error(l, "bad command name '%s'", name);
+        return luaL_error(l, "bad command name '%s': letters, digits and _, a letter first, at most 63", name);
     }
     const char *desc = NULL;
     if (lua_istable(l, 3))
@@ -807,7 +815,7 @@ static void lua_api_push_window(lua_State *l, const char *block_id, const char *
     lua_pushstring(l, tab_id), lua_setfield(l, -2, "tab");
     lua_pushboolean(l, !strcmp(block_id, app.focused)), lua_setfield(l, -2, "focused");
     const Pane *pane = pane_by_id(block_id);
-    if (pane && view_block_visible(block_id))
+    if (pane && !pane->in_other_tab && pane->w > 0)
     {
         lua_pushinteger(l, pane->x), lua_setfield(l, -2, "x");
         lua_pushinteger(l, pane->y), lua_setfield(l, -2, "y");
@@ -1261,7 +1269,9 @@ static void lua_api_autocmd_filter(lua_State *l, LuaAutocmdFilter *filter)
     lua_settop(l, 1);
     if (lua_type(l, 1) == LUA_TNUMBER)
     {
-        filter->id = (s32)lua_tointeger(l, 1);
+        f64 id = lua_tonumber(l, 1); // (0 would be every autocmd's)
+        luaL_argcheck(l, id >= 1 && id <= INT32_MAX && id == (f64)(s32)id, 1, "an autocmd's id, from autocmd.set");
+        filter->id = (s32)id;
         return;
     }
     lua_api_check_options(l, 1, "event group buffer buf pattern"); // (a slip would remove too much)
@@ -2023,7 +2033,7 @@ static s32 lua_api_mark_set(lua_State *l)
         lua_getfield(l, 2, "line");
         if (!lua_isnil(l, -1))
         {
-            at.y = (s32)luaL_checkinteger(l, -1) - 1;
+            at.y = (s32)MAX(MIN((s64)luaL_checkinteger(l, -1), INT32_MAX), 0) - 1;
         }
         lua_getfield(l, 2, "col");
         at.x = lua_isnil(l, -1) ? 0 : (s32)luaL_checkinteger(l, -1);

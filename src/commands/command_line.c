@@ -223,7 +223,7 @@ static const Command commands[] = {
     {"sessionprevious", command_sessionprevious, NULL,                                 "switch to the previous session"},
     {"sessionrename",   command_sessionrename,   NULL,                                 "[NAME] rename this session"},
     {"sessionclose",    command_sessionclose,    "@session",                           "[NAME] end a session and its programs (! skips the question)"},
-    {"sessionsave",     command_sessionsave,     "@saved",                             "[NAME] save this session to disk, to restore it any time later"},
+    {"sessionsave",     command_sessionsave,     "@saved",                             "[NAME] save this session to disk, to restore it any time later (! replaces another session's save without asking)"},
     {"sessionrestore",  command_sessionrestore,  "@saved",                             "[NAME] bring back a saved session, or show it if open (none: choose one; ! a copy)"},
     {"sessiondelete",   command_sessiondelete,   "@saved",                             "NAME delete a saved session (! skips the question)"},
     // tabs
@@ -237,7 +237,7 @@ static const Command commands[] = {
     {"tabrename",       command_tabrename,       NULL,                                 "[NAME] rename this tab"},
     {"tabmute",         command_tabmute,         NULL,                                 "mute this tab: no bells, marks or notifications (again: unmute)"},
     {"tabunread",       command_tabunread,       NULL,                                 "mark this tab unread: • until it is shown again"},
-    {"tabmove",         command_tabmove,         "backward forward $",                 "[N|+N|-N|$|backward|forward] move the tab after tab N (0: first), N places, or last"},
+    {"tabmove",         command_tabmove,         "backward forward $",                 "[N|+N|-N|#|$|backward|forward] move the tab after tab N (0: first), N places, or last"},
     {"tabtosession",    command_tabtosession,    "@session next previous",             "[next|previous|NAME] move the tab to another session"},
     {"tabclose",        command_tabclose,        "@tab $ #",                           "[N|+N|-N|$|#] close this tab, or that one (its buffers keep running)"},
     {"tabonly",         command_tabonly,         "@tab $ #",                           "[N|+N|-N|$|#] close every other tab (but that one)"},
@@ -284,9 +284,9 @@ static const Command commands[] = {
     // the theme
     {"theme",           command_theme,           "@theme",                             "[NAME] show a theme, for dark and light (none: say which is shown)"},
     // the font (in a window)
-    {"fontincrease",    command_fontincrease,    NULL,                                 "make the text bigger (in a window)"},
-    {"fontdecrease",    command_fontdecrease,    NULL,                                 "make the text smaller (in a window)"},
-    {"fontreset",       command_fontreset,       NULL,                                 "the text at its configured size (in a window)"},
+    {"fontincrease",    command_font,            NULL,                                 "make the text bigger (in a window)"},
+    {"fontdecrease",    command_font,            NULL,                                 "make the text smaller (in a window)"},
+    {"fontreset",       command_font,            NULL,                                 "the text at its configured size (in a window)"},
 };
 // clang-format on
 
@@ -402,6 +402,9 @@ typedef struct
     PaneInfo *panes; // (the same: every pane of every session)
     s32 pane_count;
     bool panes_loaded;
+    SavedInfo *saves; // (the same: each is a file to read)
+    s32 save_count;
+    bool saves_loaded;
     s32 op; // the operator it was opened after (y:): what the command selects is what that acts on
 } CommandLine;
 
@@ -541,7 +544,15 @@ static u64 command_complete(void *context, const char *line, u64 cur)
         }
         else if (!strcmp(w, "@saved"))
         {
-            saved_complete();
+            if (!c->saves_loaded)
+            {
+                c->saves_loaded = true;
+                c->save_count = saved_list_marked(c->arena, &c->saves);
+            }
+            for (s32 i = 0; i < c->save_count; i++)
+            {
+                picker_complete_add(c->saves[i].name, c->saves[i].desc);
+            }
         }
         else if (!strcmp(w, "@tab"))
         {
@@ -719,7 +730,11 @@ static s32 command_commands(Args *a)
             draw_text_cell(&b, keys[i], keys_width);
             buffer_append_text(&b, "  ");
         }
-        buffer_printf(&b, "%s\n", builtin ? commands[i].help : user->desc ? user->desc : "(Lua)");
+        for (const char *c = builtin ? commands[i].help : user->desc ? user->desc : "(Lua)"; *c; c++)
+        {
+            buffer_append_byte(&b, *c == '\n' ? ' ' : (u8)*c); // (a row each)
+        }
+        buffer_append_byte(&b, '\n');
     }
     scratch_end(scratch);
     PickerOptions o = {.prompt = "command ",
@@ -794,15 +809,8 @@ static s32 command_run(const char *line)
         return -1;
     }
     // the text after the command name, verbatim (for NAME / TEXT / CODE)
-    const char *rest = line;
-    while (*rest && *rest != ' ')
-    {
-        rest++;
-    }
-    while (*rest == ' ')
-    {
-        rest++;
-    }
+    const char *rest = line + strcspn(line, " \t");
+    rest += strspn(rest, " \t");
     ArenaTemp scratch = scratch_begin(NULL);
     char *copy = arena_copy_text(scratch.arena, line);
     Args a = {0};
@@ -844,7 +852,7 @@ static s32 command_run(const char *line)
             scratch_end(scratch);
             return -1;
         }
-        r = config_user_command(user->lua_ref, a.argc, a.argv, a.bang);
+        r = config_user_command(user->lua_ref, &a);
         scratch_end(scratch);
         return r;
     }

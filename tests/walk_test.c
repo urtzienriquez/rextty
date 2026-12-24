@@ -60,6 +60,11 @@ s32 main(void)
     expect("a box's padding", normal_walk_can_reach((Point){7, 4}, (Point){5, 1}), false);
     expect("an empty line in a box", normal_walk_can_reach((Point){7, 4}, (Point){5, 3}), true);
 
+    // a box's right border isn't text
+    screen(&pane, "╭──────────────╮\r\n│ > hello      │\r\n╰──────────────╯");
+    expect("text before a right border", normal_box_has_text_after((Point){6, 1}), true);
+    expect("only a right border", normal_box_has_text_after((Point){9, 1}), false);
+
     // a suggestion after what is typed isn't taken
     screen(&pane, "> ab\x1b[2mcd\x1b[0m \x1b[90mef\x1b[0m");
     expect("typed", normal_walk_is_suggestion((Point){3, 0}), false);

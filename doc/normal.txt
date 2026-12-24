@@ -138,7 +138,8 @@ ASCII letters matters only when a capital is typed: `/error` finds `Error` too,
 The match comes to the middle of the window, as with Neovim's `nzz`: while you
 type, and with every key above.
 The matches stay highlighted until <Esc>. `:search [backward]` opens the same
-prompt. Colours: `search`, `search_current`.
+prompt. Colours: `search`, `search_current`. With more than 100,000 matches, the
+bar counts the newest only, with a `+`; the keys go to all of them.
 
 ==============================================================================
 5. Selecting and yanking                                        *yanking*
@@ -202,7 +203,8 @@ D                delete to the end of the line              `delete-to-end`  *D*
 r{char}          replace the character under the cursor     `replace-char`   *r*
 ~                swap its case, and go on                   `swap-case-char` *~*
 p  P             put what was yanked or deleted after the   `put`      *p* *P*
-                 cursor, before it                          `put-before`
+                 cursor, before it (several lines, over     `put-before`
+                 ssh: after a question)
 u                undo the last change                       `undo`           *u*
 <C-r>            redo the change undone                     `redo`       *<C-r>*
 .                the last change again, here (`ciw` and     `repeat`         *.*

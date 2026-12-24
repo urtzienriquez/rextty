@@ -182,7 +182,7 @@ static s32 command_serverstop(Args *a)
 static s32 session_new(const char *name)
 {
     char id[96];
-    if (session_find_id(name, id, sizeof id) && session_create(name, id, sizeof id))
+    if (session_find_or_create(name, id, sizeof id))
     {
         return -1;
     }
@@ -517,7 +517,7 @@ static s32 command_tabclose(Args *a)
     {
         tab_focus_id(app.tabs[i + 1 < app.tab_count ? i + 1 : i - 1].id);
     }
-    hidden_close_tab(app.tabs[i].id);
+    hidden_close_tab(id, a->bang); // (the tabs can have moved)
     return 0;
 }
 
@@ -548,9 +548,9 @@ static s32 command_tabonly(Args *a)
     }
     for (s32 i = 0; i < app.tab_count; i++)
     {
-        if (i != keep)
+        if (strcmp(app.tabs[i].id, id))
         {
-            hidden_close_tab(app.tabs[i].id);
+            hidden_close_tab(app.tabs[i].id, a->bang);
         }
     }
     return 0;
@@ -905,15 +905,23 @@ static s32 command_close(Args *a)
     }
     if (window_id[0] && view_has_block(app.view, window_id)) // (an autocmd can have closed it)
     {
-        hidden_close_pane(window_id);
+        hidden_close_pane(window_id, a->bang);
     }
     return 0;
 }
 
 static s32 command_only(Args *a)
 {
-    if (closing_windows(&(Closing){.tab_id = app.active_tab, .stays_id = app.focused}, a->bang))
+    char tab_id[96], stays_id[96];
+    copy_text(tab_id, sizeof tab_id, app.active_tab);
+    copy_text(stays_id, sizeof stays_id, app.focused);
+    if (closing_windows(&(Closing){.tab_id = tab_id, .stays_id = stays_id}, a->bang))
     {
+        return -1;
+    }
+    if (strcmp(app.active_tab, tab_id) || strcmp(app.focused, stays_id))
+    { // (the others were told of, not this one)
+        fail("an autocmd moved the focus: nothing was closed");
         return -1;
     }
     hidden_close_others();
@@ -938,29 +946,15 @@ static s32 command_buffersend(Args *a)
 }
 
 // the font's size: the window's own (in a terminal, the font is the terminal's)
-static s32 command_font_step(s32 step)
+static s32 command_font(Args *a)
 {
+    s32 step = !strcmp(a->argv[0], "fontincrease") ? 1 : !strcmp(a->argv[0], "fontdecrease") ? -1 : 0;
     if (!frontend_font_step(step))
     {
         fail("the font is your terminal's here (Ghostty: ctrl+= ctrl+- ctrl+0); rextty's window sizes its own");
         return -1;
     }
     return 0;
-}
-
-static s32 command_fontincrease(Args *a)
-{
-    return command_font_step(1);
-}
-
-static s32 command_fontdecrease(Args *a)
-{
-    return command_font_step(-1);
-}
-
-static s32 command_fontreset(Args *a)
-{
-    return command_font_step(0);
 }
 
 // (<C-l>, as Neovim's, clears what lingers too: that the focused buffer's agent is done or failed)
@@ -999,7 +993,7 @@ static s32 command_reload(Args *a)
     {
         notify_failure(NULL);
     }
-    rex_call(&app.rex, "server.config_reload", "{}", NULL, NULL); // (Rex's init.lua too; it says when)
+    rex_call(&app.rex, "server.config_reload", "{}", NULL); // (Rex's init.lua too; it says when)
     keymap_fetch();
     bufferplugin_update();
     view_relayout();

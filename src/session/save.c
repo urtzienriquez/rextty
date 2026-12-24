@@ -37,6 +37,7 @@ static bool save_scrollback(const char *sid, const char *bid, Buffer *out)
         r = saved_block_sync(sid, bid, "blob_read", args);
         if (!r)
         {
+            saved_incomplete = true; // (the newest lines are the ones missing)
             break;
         }
         const Json *d = json_get(r, "data");
@@ -108,7 +109,9 @@ static void save_block(SaveContext *c, const char *sid, const Json *layer, const
     s32 n = c->pane_count++;
     const Json *vb = save_view_block(layer, bid);
     const char *label = json_get_str(vb, "label", "shell");
+    f64 asked_at = time_now_ms();
     Json *p = saved_block_sync(sid, bid, "process", "{}");
+    bool answers = p || (saved_time_left(1) && time_now_ms() - asked_at < SAVED_BLOCK_MS);
     const Json *child = json_get(p, "child"), *fg = json_get(p, "foreground");
     const char *cwd = json_get_str(child, "cwd", json_get_str(fg, "cwd", ""));
     s32 cpid = (s32)json_get_int(child, "pid", -1, -1, INT32_MAX),
@@ -121,7 +124,7 @@ static void save_block(SaveContext *c, const char *sid, const Json *layer, const
     bool start = false;   // it starts again by itself (Rex's resume, Claude, Neovim); else it's typed, for Enter
     if (fg && fpid > 0 && fpid != cpid)
     { // a program runs in it
-        char file[1400], id[128];
+        char file[1400];
         snprintf(program, sizeof program, "%s", fname);
         if (saved_resume_record(sid, bid, fpid, &run))
         {
@@ -133,14 +136,9 @@ static void save_block(SaveContext *c, const char *sid, const Json *layer, const
             start = true;
             snprintf(program, sizeof program, "claude");
             redraws = true;
-            if (saved_claude_conversation(c, fpid, fcwd, id, sizeof id))
+            if (!saved_claude_command(c, fpid, fcwd, &run))
             {
-                buffer_printf(&run, "claude --resume %s", id);
-            }
-            else
-            {
-                buffer_append_text(&run, "claude"),
-                    saved_add_warning(c, "couldn't tell which conversation %s had open", "Claude");
+                saved_add_warning(c, "couldn't tell which conversation %s had open", "Claude");
             }
         }
         else if (!strncmp(fname, "nvim", 4) &&
@@ -193,7 +191,7 @@ static void save_block(SaveContext *c, const char *sid, const Json *layer, const
         buffer_append_text(j, start ? ",\"start\":true" : ",\"start\":false");
     }
     Buffer sb = {0};
-    if (!redraws && !save_alternate_screen(sid, bid) && save_scrollback(sid, bid, &sb))
+    if (answers && !redraws && !save_alternate_screen(sid, bid) && save_scrollback(sid, bid, &sb))
     {
         char name[32], path[1400];
         snprintf(name, sizeof name, "b%d.vt", n);
@@ -268,6 +266,7 @@ static s32 save_hidden(SaveContext *c, const char *sid, const char *tmp, const c
     if (!list)
     {
         clear_error();
+        saved_incomplete = true;
         saved_add_warning(c, "couldn't list the %s buffers: they aren't saved", "hidden");
         return 0;
     }
@@ -302,6 +301,7 @@ static s32 save_now_in(const char *name, char *msg, u64 msglen)
         return -1;
     }
     file_make_dirs(dir, 0700);
+    saved_remove_unfinished(dir);
     snprintf(final, sizeof final, "%s/%s", dir, name);
     snprintf(tmp, sizeof tmp, "%s/.%s.saving-%d", dir, name, (s32)getpid());
     snprintf(old, sizeof old, "%s/.%s.old-%d", dir, name, (s32)getpid());
@@ -408,23 +408,43 @@ static s32 save_now_in(const char *name, char *msg, u64 msglen)
         }
         return -1;
     }
-    // in place of an earlier save with this name, all at once
-    file_remove_dir(old); // (a stale one, from a crash with this pid)
-    bool had = rename(final, old) == 0;
-    if (rename(tmp, final))
+    bool had = access(final, F_OK) == 0;
+    if (had && c.nvims_waiting)
     {
-        if (had)
-        {
-            rename(old, final);
-        }
         file_remove_dir(tmp);
-        fail("can't save as %.900s: %s", final, strerror(errno));
+        fail("%d Neovim%s at a prompt (-- More --, a key half typed): answer it and save again; the save there was is "
+             "kept",
+             c.nvims_waiting, c.nvims_waiting == 1 ? " waits" : "s wait");
         return -1;
     }
-    if (had)
+    saved_incomplete = saved_incomplete || !saved_time_left(1);
+    if (had && saved_incomplete)
     {
-        file_remove_dir(old);
+        file_remove_dir(tmp);
+        fail("some buffers didn't answer in time: the save there was is kept (another name saves what can be)");
+        return -1;
     }
+    if (saved_incomplete)
+    {
+        saved_add_warning(&c, "some %s didn't answer in time: not all of them was saved", "buffers");
+    }
+    file_sync_dir(tmp);
+    // in place of an earlier save with this name, all at once: there is always a whole one
+    bool swapped = had && !renameat2(AT_FDCWD, tmp, AT_FDCWD, final, RENAME_EXCHANGE);
+    if (had && !swapped)
+    { // (a file system that can't: the earlier one steps aside)
+        file_remove_dir(old);
+        rename(final, old);
+    }
+    if (!swapped && rename(tmp, final))
+    {
+        fail("can't save as %.900s: %s", final, strerror(errno));
+        rename(old, final);
+        file_remove_dir(tmp);
+        return -1;
+    }
+    file_sync(dir);
+    file_remove_dir(swapped ? tmp : old);
     char hidden[32] = "";
     if (hidden_count)
     {
@@ -447,14 +467,9 @@ static s32 save_now(const char *name, char *msg, u64 msglen)
     { // (scrollback and Neovim's sessions are saved as files of this machine)
         return -1;
     }
-    f64 until = time_now_ms() + 8000;
-    saved_deadline = until;
+    saved_deadline = time_now_ms() + 8000;
+    saved_incomplete = false;
     s32 r = save_now_in(name, msg, msglen);
     saved_deadline = 0;
-    if (r >= 0 && time_now_ms() >= until)
-    {
-        u64 l = strlen(msg);
-        snprintf(msg + l, msglen - l, " (out of time: some buffers were saved without scrollback or Neovim's session)");
-    }
     return r;
 }

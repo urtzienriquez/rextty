@@ -2,6 +2,6 @@
 #ifndef REXTTY_CLIENT_EVENTS_H
 #define REXTTY_CLIENT_EVENTS_H
 
-static void event_on_rex(void *context, const Json *ev);
+static void event_on_rex(const Json *ev);
 
 #endif

@@ -154,7 +154,9 @@ static void bufferplugin_update(void)
     if (buffertype[0])
     {
         bufferplugin_state.running = true; // (what it does may change the focus: that is looked at after)
-        bufferplugin_run(pane->buffer_id, buffertype);
+        char block_id[96];                 // (the pane can go: what runs may close the session)
+        copy_text(block_id, sizeof block_id, pane->buffer_id);
+        bufferplugin_run(block_id, buffertype);
         bufferplugin_state.running = false;
         app.bar_dirty = true;
     }

@@ -65,7 +65,7 @@ static struct
     s32 frame_count, frame_capacity;
     guint hold_timer;
     // plain colours (scrollbars, progress bars): a pixel of each, and its colour (RGBA, as the frame's bytes)
-    u32 color_tex[8], color_of_tex[8];
+    u32 color_tex[32], color_of_tex[32];
     s32 color_tex_count;
     // the panes' scrollbars and the tabs' progress
     guint scrollbar_timer; // a frame when one is to go

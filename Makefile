@@ -24,7 +24,8 @@ CC       ?= cc
 WARN     := -Wall -Wextra -Wshadow -Wno-unused-parameter -Wformat=2 -Wvla -Werror=implicit-function-declaration
 CFLAGS   ?= -O2 -g
 # (a bug in the C code that writes past a buffer, or over a function's address, ends the program instead of running on)
-HARDEN   := -fstack-protector-strong -fstack-clash-protection -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -Wl,-z,relro,-z,now
+HARDEN   := -fstack-protector-strong -fstack-clash-protection -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -ftrivial-auto-var-init=zero \
+            -fPIE -pie -Wl,-z,relro,-z,now
 DEBUG    := -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined
 CPPFLAGS += -I$(VT)/include -I$(LUAJIT) $(shell pkg-config --cflags openssl) -DGHOSTTY_STATIC -D_GNU_SOURCE
 LIBS     := $(VT)/lib/libghostty-vt.a $(LUAJIT)/libluajit.a $(shell pkg-config --libs openssl) -lpng -lz -lm -ldl
@@ -36,7 +37,7 @@ GUI_LIBS    = $(shell pkg-config --libs $(GUI_PKGS))
 
 HELP_PAGES := src/help/help_pages.h
 SOURCES := $(sort $(shell find src -name '*.[ch]') $(HELP_PAGES))
-TESTS   := json keys rexkey keyenc fuzzy pane themes saved keymap help tutor scripting address commands marks focus font watch walk hidden edit hostile
+TESTS   := json keys rexkey keyenc fuzzy pane themes saved keymap help tutor scripting address commands marks focus font watch walk hidden edit hostile tui
 
 all: build/rextty
 debug: build/rextty-debug
@@ -44,7 +45,8 @@ debug: build/rextty-debug
 # libghostty-vt, from its release tarball (a GitHub tag archive builds the Ghostty app instead)
 $(VT_DIR)/out/lib/libghostty-vt.a:
 	@mkdir -p $(VT_DIR)
-	test -f $(VT_TAR) || curl -fL -o $(VT_TAR) https://release.files.ghostty.org/libghostty-vt/$(VT_VERSION)/libghostty-vt-$(VT_VERSION).tar.gz
+	test -f $(VT_TAR) || (curl -fL -o $(VT_TAR).part https://release.files.ghostty.org/libghostty-vt/$(VT_VERSION)/libghostty-vt-$(VT_VERSION).tar.gz \
+		&& mv $(VT_TAR).part $(VT_TAR))
 	echo "$(VT_SHA256)  $(VT_TAR)" | sha256sum -c -
 	tar -xzf $(VT_TAR) -C $(VT_DIR)
 	cd $(VT_DIR)/libghostty-vt-$(VT_VERSION) && ZIG_GLOBAL_CACHE_DIR=$(abspath $(VT_DIR))/zig-cache \
@@ -83,7 +85,7 @@ distclean: clean
 test: $(TESTS:%=build/%_test)
 	@for t in $(TESTS); do ./build/$${t}_test || exit 1; done
 
-build/%_test: tests/%_test.c $(SOURCES) $(DEPS) | build
+build/%_test: tests/%_test.c tests/frontend_none.c $(SOURCES) $(DEPS) | build
 	$(CC) -std=c11 $(WARN) -Wno-unused-function $(DEBUG) $(CPPFLAGS) -o $@ $< $(LDFLAGS) $(LIBS)
 
 # (font: the window's own code)

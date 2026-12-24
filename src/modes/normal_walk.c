@@ -7,6 +7,7 @@
 // past it the cursor comes back by at most half as many each time. A place that isn't in the text is never reached.
 
 #define WALK_ANSWER_MS 150.0 // (no move by then: the text ends there)
+#define WALK_FAR_MS 900.0    // (the same, for a program on another machine)
 #define WALK_REST_MS 30.0    // (moved, but not where expected: where it is when it has rested this long)
 #define WALK_CAREFUL_MS 50.0 // (the same, where text is deleted by what is found)
 #define WALK_KEY_MS 3.0      // (longer for each key sent: a program can draw after each)
@@ -285,7 +286,9 @@ static f64 normal_walk_rests_at(void)
 {
     if (!normal_point_compare(normal_walk.seen, normal_walk.from))
     {
-        f64 longest = WALK_ANSWER_MS + normal_walk.sent * WALK_KEY_MS;
+        static const char *const far[] = {"ssh", "mosh-client"};
+        f64 answer = normal_walk_program_is(normal_pane, far, array_count(far)) ? WALK_FAR_MS : WALK_ANSWER_MS;
+        f64 longest = answer + normal_walk.sent * WALK_KEY_MS;
         bool known = !normal_walk.careful && normal_walk.answer_ms > 0; // (nothing is deleted by it)
         return normal_walk.sent_at +
                (known ? MIN(MAX(normal_walk.answer_ms * WALK_ANSWERS, WALK_REST_MS), longest) : longest);
@@ -497,7 +500,6 @@ static WalkResult normal_walk_look(void)
         normal_walk.on = false;
         return WALK_FAILED;
     }
-    normal_row_text.valid = false; // (the output changed the rows)
     if (normal_walk.tracked && !normal_walk_find_row())
     {
         return WALK_GOING; // (being drawn, or gone: until the time is up)
@@ -521,6 +523,22 @@ static WalkResult normal_walk_look(void)
     bool moved = normal_point_compare(program, normal_walk.from) && now - normal_walk.began_at < WALK_WHOLE_MS;
     WalkResult result = moved ? normal_walk_send(program) : WALK_NEAR;
     return result;
+}
+
+// The keys sent didn't move the program's cursor, and a character is right before it: it isn't at its line's start (a
+// prompt or a border ends with a space), so the program didn't take them, or hasn't yet.
+static bool normal_walk_stands_after_text(Point program)
+{
+    s32 x = program.x - 1;
+    u32 before = x >= 0 ? normal_codepoint_at((Point){x, program.y}) : 0;
+    bool typed = !normal_is_blank(before) && !normal_walk_is_line_drawing(before);
+    while (x > 0 && normal_is_blank(before))
+    {
+        before = normal_codepoint_at((Point){--x, program.y});
+    }
+    typed = typed || before >= 0x80 ? typed
+                                    : isalnum((s32)before) || strchr("/\"'=.,;*?", (s32)before); // (no prompt ends so)
+    return !normal_point_compare(program, normal_walk.from) && typed;
 }
 
 static f64 normal_walk_due(void)

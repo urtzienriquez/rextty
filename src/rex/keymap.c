@@ -671,7 +671,8 @@ static s32 keymap_spell_keys(const char *lhs, char *spelled, u64 n)
     u64 used = 0;
     spelled[0] = 0;
     char one[64], k[64];
-    bool seq = strchr(lhs, '>') && lhs[0] != '<' && strlen(lhs) > 1 && strchr(lhs, '+');
+    const char *plus = strchr(lhs, '+');                                         // (Rex's ctrl+w>h: a modifier's name
+    bool seq = strchr(lhs, '>') && !strchr(lhs, '<') && plus && plus - lhs >= 3; // before it, not +> or g+<C-a>)
     bool single = !seq && key_spelling_from_any(lhs, k, sizeof k);
     if (single)
     {
@@ -681,14 +682,15 @@ static s32 keymap_spell_keys(const char *lhs, char *spelled, u64 n)
     while (*p)
     {
         u64 len;
+        const char *close = strchr(p + 1, '>');
         if (seq)
         {
             const char *gt = strchr(p + 1, '>');
             len = gt ? (u64)(gt - p) : strlen(p);
         }
-        else if (p[0] == '<' && strchr(p + 1, '>') && strchr(p + 1, '>') - p >= 2)
-        {
-            len = (u64)(strchr(p + 1, '>') - p + 1);
+        else if (p[0] == '<' && close && close - p >= 2 && !memchr(p + 1, '<', (u64)(close - p - 2)))
+        { // (<<Space> is a < and a space)
+            len = (u64)(close - p + 1);
         }
         else
         {
@@ -867,7 +869,7 @@ static void keymap_perform(const Binding *b, Key last)
             buffer_append_byte(&r, ']');
         }
         buffer_append_byte(&r, '}');
-        rex_call(&app.rex, "client.key", (char *)r.p, NULL, NULL);
+        rex_call(&app.rex, "client.key", (char *)r.p, NULL);
         buffer_free(&r);
         return;
     }

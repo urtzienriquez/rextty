@@ -4,10 +4,11 @@
 
 static struct
 {
-    Arena *arena; // (until the config is read again; what replaced ones held stays in it till then)
+    Arena *arena; // (until the config is read again, or mapping_compact)
     Mapping *items;
     s32 count, capacity;
-    s32 typed_count; // the count typed before the mapping that runs
+    s32 removed_count; // those whose text is still in the arena
+    s32 typed_count;   // the count typed before the mapping that runs
 } mapping_state;
 
 static const char *mapping_mode_of(const char *mode)
@@ -27,23 +28,18 @@ static const char *mapping_mode_of(const char *mode)
     return *mode ? mode : NULL; // (another name: a mode of Rex's init.lua)
 }
 
-static bool mapping_same_mode(const char *a, const char *b)
-{
-    return a == b || (a && b && !strcmp(a, b));
-}
-
 // the right side as it was before it was keys ("next-word", "tabnew") would be typed letter by letter; and a command
 // or a name that can't work is said now, not when the key is pressed
-static s32 mapping_check_rhs(const char *rhs)
+static s32 mapping_check_rhs(const char *mode, const char *rhs)
 {
     if (strlen(rhs) > 2 && normal_is_command(rhs))
     {
         fail("the right side is keys: write <Plug>(%s)", rhs);
         return -1;
     }
-    char word[64];
+    char word[64]; // (in TERMINAL mode a command's name can be the shell's: echo, open)
     snprintf(word, sizeof word, "%.*s", (s32)MIN(strcspn(rhs, " "), sizeof word - 1), rhs);
-    if (strlen(word) > 2 && command_find(word))
+    if (strcmp(mode ? mode : "", "terminal") && strlen(word) > 2 && command_find(word))
     {
         fail("the right side is keys: write :%s<CR>", rhs);
         return -1;
@@ -71,7 +67,7 @@ static s32 mapping_index(const char *mode, const char *buffer_id, const Key *key
     {
         const Mapping *mapping = &mapping_state.items[i];
         if (mapping->key_count == count && !strcmp(mapping->buffer_id, buffer_id) &&
-            mapping_same_mode(mapping->mode, mode) && keys_equal(mapping->keys, keys, count))
+            keymap_same_mode(mapping->mode, mode) && keys_equal(mapping->keys, keys, count))
         {
             return i;
         }
@@ -82,16 +78,29 @@ static s32 mapping_index(const char *mode, const char *buffer_id, const Key *key
 static void mapping_remove(s32 i)
 {
     config_unref(mapping_state.items[i].lua_ref);
+    mapping_state.removed_count++;
     mapping_state.count--;
     memmove(&mapping_state.items[i], &mapping_state.items[i + 1],
             sizeof *mapping_state.items * (u64)(mapping_state.count - i));
+}
+
+// a copy of it, its text too, at the end
+static void mapping_push(const Mapping *mapping)
+{
+    Arena *arena = mapping_state.arena;
+    Mapping *copy = arena_array_push(arena, mapping_state.items, mapping_state.count, mapping_state.capacity);
+    *copy = *mapping;
+    copy->mode = arena_copy_text(arena, mapping->mode);
+    copy->lhs = arena_copy_text(arena, mapping->lhs);
+    copy->rhs = arena_copy_text(arena, mapping->rhs);
+    copy->desc = arena_copy_text(arena, mapping->desc);
 }
 
 static s32 mapping_set(const char *mode, const char *lhs, const MappingOptions *how)
 {
     Mapping mapping = {.lua_ref = how->lua_ref, .expr = how->expr, .remap = how->remap, .nowait = how->nowait};
     mapping.key_count = keymap_parse_keys(lhs, mapping.keys);
-    if (mapping.key_count < 0 || (how->rhs && mapping_check_rhs(how->rhs)))
+    if (mapping.key_count < 0 || (how->rhs && mapping_check_rhs(mapping_mode_of(mode), how->rhs)))
     {
         return -1;
     }
@@ -116,13 +125,9 @@ static s32 mapping_set(const char *mode, const char *lhs, const MappingOptions *
     {
         mapping_state.arena = arena_create(16 * 1024);
     }
-    Arena *arena = mapping_state.arena;
     copy_text(mapping.buffer_id, sizeof mapping.buffer_id, buffer_id);
-    mapping.mode = arena_copy_text(arena, mode);
-    mapping.lhs = arena_copy_text(arena, lhs);
-    mapping.rhs = arena_copy_text(arena, how->rhs);
-    mapping.desc = arena_copy_text(arena, how->desc);
-    *arena_array_push(arena, mapping_state.items, mapping_state.count, mapping_state.capacity) = mapping;
+    mapping.mode = mode, mapping.lhs = lhs, mapping.rhs = how->rhs, mapping.desc = how->desc;
+    mapping_push(&mapping);
     return 0;
 }
 
@@ -161,6 +166,22 @@ static s32 mapping_unset(const char *mode, const char *lhs)
     return 0;
 }
 
+// what removed mappings held goes: a bufferplugin makes its own again each time a buffer's program changes
+static void mapping_compact(void)
+{
+    Arena *old = mapping_state.arena;
+    const Mapping *items = mapping_state.items;
+    s32 count = mapping_state.count;
+    mapping_state.arena = arena_create(16 * 1024);
+    mapping_state.items = NULL;
+    mapping_state.count = mapping_state.capacity = mapping_state.removed_count = 0;
+    for (s32 i = 0; i < count; i++)
+    {
+        mapping_push(&items[i]);
+    }
+    arena_release(old);
+}
+
 // the buffer's own go (its buffertype changed, or it closed)
 static void mapping_clear_buffer(const char *buffer_id)
 {
@@ -170,6 +191,10 @@ static void mapping_clear_buffer(const char *buffer_id)
         {
             mapping_remove(i);
         }
+    }
+    if (mapping_state.removed_count > mapping_state.count + 100)
+    {
+        mapping_compact();
     }
 }
 
@@ -182,7 +207,7 @@ static void mapping_clear(void)
     arena_release(mapping_state.arena);
     mapping_state.arena = NULL;
     mapping_state.items = NULL;
-    mapping_state.count = mapping_state.capacity = 0;
+    mapping_state.count = mapping_state.capacity = mapping_state.removed_count = 0;
 }
 
 static void mapping_forget_functions(void)
@@ -210,7 +235,7 @@ static const Mapping *mapping_find(const char *mode, const char *buffer_id, cons
     {
         const Mapping *mapping = &mapping_state.items[i];
         if (mapping->key_count < count || !keys_equal(mapping->keys, keys, count) ||
-            strcmp(mapping->buffer_id, buffer_id) || !mapping_same_mode(mapping->mode, mode))
+            strcmp(mapping->buffer_id, buffer_id) || !keymap_same_mode(mapping->mode, mode))
         {
             continue;
         }
@@ -249,7 +274,11 @@ static void mapping_run(const Mapping *mapping)
     else
     {
         rhs = lua_ref ? config_call_string(scratch.arena, lua_ref, NULL) : rhs;
-        u64 at = 0, size = rhs ? strlen(rhs) : 0;
+        if (!rhs || !*rhs)
+        { // (a function that returned nothing, or failed)
+            rhs = "<Nop>";
+        }
+        u64 at = 0, size = strlen(rhs);
         for (s32 i = 0; unmapped_count != INT32_MAX && i < unmapped_count; i++)
         {
             Key key;
@@ -258,10 +287,6 @@ static void mapping_run(const Mapping *mapping)
             {
                 unmapped_count = 0;
             }
-        }
-        if (!size)
-        {
-            rhs = "<Nop>", size = 5;
         }
         if (key_feed(rhs, size, unmapped_count))
         {

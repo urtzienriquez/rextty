@@ -131,6 +131,19 @@ static void gui_paste_text(char *text, u64 len)
     }
 }
 
+// What the clipboard's owner took its time to give goes to the pane it was asked for, or nowhere.
+static bool gui_paste_is_late(gpointer gen)
+{
+    const Pane *pane = pane_focused();
+    if (GPOINTER_TO_SIZE(gen) == (pane ? pane->gen : 0))
+    {
+        return false;
+    }
+    notify(true, "not pasted: the clipboard answered after you went to another window");
+    gui_after_events();
+    return true;
+}
+
 // An image pasted (a screenshot: no text on the clipboard): kept as a PNG in rextty's cache and its path typed, so
 // a program such as Claude Code can read it. The Rex server is on this machine (a Unix socket), so the path is
 // valid where the program runs.
@@ -140,6 +153,11 @@ static void gui_on_paste_texture(GObject *src, GAsyncResult *res, gpointer user_
     if (!texture || !gui.started)
     {
         g_clear_object(&texture);
+        return;
+    }
+    if (gui_paste_is_late(user_data))
+    {
+        g_object_unref(texture);
         return;
     }
     if (servers_refuse_remote())
@@ -172,6 +190,24 @@ static void gui_on_paste_texture(GObject *src, GAsyncResult *res, gpointer user_
     gui_after_events();
 }
 
+static void gui_on_paste_done(GObject *src, GAsyncResult *res, gpointer user_data);
+
+// what a clipboard has into the focused pane: its text, or an image. Asked by its formats: on X11 an owner without
+// text gives an empty one, or the image's bytes.
+static void gui_paste(GdkClipboard *clipboard)
+{
+    const Pane *pane = pane_focused();
+    gpointer gen = GSIZE_TO_POINTER(pane ? pane->gen : 0);
+    GdkContentFormats *formats = gdk_clipboard_get_formats(clipboard);
+    if (!gdk_content_formats_contain_gtype(formats, G_TYPE_STRING) &&
+        gdk_content_formats_contain_gtype(formats, GDK_TYPE_TEXTURE))
+    {
+        gdk_clipboard_read_texture_async(clipboard, NULL, gui_on_paste_texture, gen);
+        return;
+    }
+    gdk_clipboard_read_text_async(clipboard, NULL, gui_on_paste_done, gen);
+}
+
 static void gui_on_paste_done(GObject *src, GAsyncResult *res, gpointer user_data)
 {
     char *text = gdk_clipboard_read_text_finish(GDK_CLIPBOARD(src), res, NULL);
@@ -185,13 +221,16 @@ static void gui_on_paste_done(GObject *src, GAsyncResult *res, gpointer user_dat
         GdkContentFormats *formats = gdk_clipboard_get_formats(GDK_CLIPBOARD(src));
         if (gdk_content_formats_contain_gtype(formats, GDK_TYPE_TEXTURE))
         {
-            gdk_clipboard_read_texture_async(GDK_CLIPBOARD(src), NULL, gui_on_paste_texture, NULL);
+            gdk_clipboard_read_texture_async(GDK_CLIPBOARD(src), NULL, gui_on_paste_texture, user_data);
         }
         return;
     }
-    gui_paste_text(text, strlen(text));
+    if (!gui_paste_is_late(user_data))
+    {
+        gui_paste_text(text, strlen(text));
+        gui_after_events();
+    }
     g_free(text);
-    gui_after_events();
 }
 
 static void gui_on_im_commit(GtkIMContext *im, const char *text, gpointer user_data)
@@ -236,7 +275,7 @@ static gboolean gui_on_key(GtkEventControllerKey *c, guint keyval, guint keycode
     bool ctrl_shift = (mods & (GHOSTTY_MODS_CTRL | GHOSTTY_MODS_SHIFT)) == (GHOSTTY_MODS_CTRL | GHOSTTY_MODS_SHIFT);
     if (press && ctrl_shift && (keyval == GDK_KEY_V || keyval == GDK_KEY_v))
     {
-        gdk_clipboard_read_text_async(gtk_widget_get_clipboard(gui.area), NULL, gui_on_paste_done, NULL);
+        gui_paste(gtk_widget_get_clipboard(gui.area));
         return TRUE;
     }
     if (press && ctrl_shift && (keyval == GDK_KEY_C || keyval == GDK_KEY_c))

@@ -35,6 +35,9 @@ enum
     JUMP_WAIT_MS = 5000, // (a jump to a pane that doesn't come is given up)
     JUMP_TEXT_MS = 2000, // (a line not found in this long: the row it was at)
     JUMP_STILL_MS = 200, // (a pane's text has come when its rows haven't grown in this long)
+    MARK_ROWS_MAX =
+        5000, // (a line that moved is looked for this far on each side: a whole long history takes too long)
+    MARK_COUNT_MAX = 2000, // (then the oldest of a buffer that isn't here goes)
 };
 
 // the order :marks lists them in, as Neovim's
@@ -200,11 +203,11 @@ static void mark_place_detach(MarkPlace *place, GhosttyTerminal term)
     mark_place_free(place);
 }
 
-// the row of a terminal whose text is line, the nearest to row guess (-1: none)
+// the row of a terminal whose text is line, the nearest to row guess, at most MARK_ROWS_MAX from it (-1: none)
 static s32 mark_find_line(GhosttyTerminal term, s32 rows, s32 guess, const char *line)
 {
     char text[MARK_LINE_BYTES];
-    for (s32 distance = 0; distance < rows; distance++)
+    for (s32 distance = 0; distance < MIN(rows, MARK_ROWS_MAX); distance++)
     {
         s32 above = guess - distance, below = guess + distance;
         if (above < 0 && below >= rows)
@@ -410,6 +413,17 @@ static Mark *mark_push(void)
     {
         mark_state.arena = arena_create(16 * 1024);
     }
+    for (s32 i = 0; mark_state.mark_count >= MARK_COUNT_MAX && i < mark_state.mark_count; i++)
+    {
+        Mark *old = &mark_state.marks[i];
+        if (mark_is_local((u8)old->name) && !mark_pane(&old->place))
+        {
+            mark_place_free(&old->place);
+            mark_state.mark_count--;
+            memmove(old, old + 1, sizeof *old * (u64)(mark_state.mark_count - i));
+            break;
+        }
+    }
     Mark *mark = arena_array_push(mark_state.arena, mark_state.marks, mark_state.mark_count, mark_state.mark_capacity);
     *mark = (Mark){0};
     return mark;
@@ -562,23 +576,23 @@ static void jump_pending_end(void)
     mark_state.moving = false;
 }
 
-static void jump_tick(void)
+static f64 jump_tick(void)
 {
     if (!mark_state.pending.on)
     {
-        return;
+        return 0;
     }
     f64 now = time_now_ms(), waited = now - mark_state.pending.since;
     if (waited > JUMP_WAIT_MS)
     {
         jump_pending_end(); // (its pane never came)
-        return;
+        return 0;
     }
     MarkPlace *place = &mark_state.pending.place;
     Pane *pane = pane_focused();
     if (strcmp(app.session_id, place->session_id) || !pane || strcmp(pane->buffer_id, place->block_id) || !pane->term)
     {
-        return;
+        return 0; // (its pane's coming ticks)
     }
     if (app.mode != MODE_NORMAL)
     {
@@ -588,28 +602,30 @@ static void jump_tick(void)
     if (!place->has_point)
     {
         jump_pending_end();
-        return;
+        return 0;
     }
     Point at = mark_state.pending.at;
     if (!mark_state.pending.resolved)
     {
         if (pane_history_pending(pane))
         {
-            return; // (its line may be in the history still coming)
+            return 0; // (its line may be in the history still coming)
         }
         s32 rows = mark_rows(pane->term);
-        if (rows != mark_state.pending.rows)
+        bool grew = rows != mark_state.pending.rows;
+        if (grew)
         {
             mark_state.pending.rows = rows, mark_state.pending.rows_since = now;
         }
-        bool text_came = now - mark_state.pending.rows_since >= JUMP_STILL_MS || waited >= JUMP_TEXT_MS;
-        if (!mark_place_point(place, pane, !text_came, &at))
+        f64 came_at = MIN(mark_state.pending.rows_since + JUMP_STILL_MS, mark_state.pending.since + JUMP_TEXT_MS);
+        if ((now < came_at && !grew) || !mark_place_point(place, pane, now < came_at, &at))
         {
-            return; // (its line may still be coming)
+            return came_at; // (its line may still be coming)
         }
     }
     normal_go_to(at, mark_state.pending.first_char);
     jump_pending_end();
+    return 0;
 }
 
 // go to a place (a copy is kept while it waits); -1 and fail

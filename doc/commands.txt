@@ -32,9 +32,10 @@ have runs nothing and says which they are (`:tab`). Your own commands
 2. Lists           |commands-lists|
 3. Sessions        |commands-sessions|
 4. Tabs            |commands-tabs|
-5. Windows           |commands-windows|
+5. Windows         |commands-windows|
+6. Buffers         |commands-buffers|
 7. Floats          |commands-floats|
-7. Theme and font  |commands-look|
+8. Theme and font  |commands-look|
 
 ==============================================================================
 1. rextty                                                    *commands-rextty*
@@ -184,9 +185,10 @@ See |sessions.txt|.
 :sessionclose[!] [name] End a session and its programs, after a question.   *:sessionclose*
                         `ZZ` closes this one.                                       *ZZ*
                         The session shown before it comes back.
-:sessionsave [name]     Save this session to disk, to restore any time        *:sessionsave*
+:sessionsave[!] [name]  Save this session to disk, to restore any time        *:sessionsave*
                         later; the name is the session's unless given.
-                        <leader>ss.
+                        Asks before it replaces another session's save
+                        (`!`: doesn't). <leader>ss.
 :sessionrestore[!] [name]  Bring back a saved session; none: choose one.  *:sessionrestore*
                         Its session open already: switch to it; closed a
                         moment ago: end what still runs of it first (`!`: a
@@ -217,8 +219,9 @@ shown before.
                                                                 *:tabl* *:tablast*
 :tabrename [name]       Rename this tab. <leader>tr.                           *:tabrename*
 :tabm[ove] [N]          Move the tab after tab N (`0`: first), `+N` or  *:tabm* *:tabmove*
-                        `-N` places, or (`$`, or nothing) last. `backward`
-                        and `forward`: a place.
+                        `-N` places, or (`$`, or nothing) last; `#`: after
+                        the tab shown before. `backward` and `forward`: a
+                        place.
 :tabtosession [next|previous|name]  Move the tab to another session;      *:tabtosession*
                         none: choose one. <leader>ts.
 :tabc[lose] [N]         Close this tab (its windows hidden), or tab N; *:tabc* *:tabclose*

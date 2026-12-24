@@ -2,6 +2,9 @@
 // the terminal it was started in (tui/: `rextty --tui`, and always where there is no display). The whole program as
 // one translation unit: the shared program, then the terminal's files, the window's, and the command line.
 
+#ifdef __SANITIZE_ADDRESS__
+#include <sanitizer/asan_interface.h>
+#endif
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <zlib.h>
@@ -147,8 +150,8 @@ s32 main(s32 argc, char **argv)
     {
         return cli_events(argc > 2 ? atoi(argv[2]) : 10);
     }
-    if (argc > 2)
-    {
+    if (argc > 2 || (cmd && cmd[0] == '-'))
+    { // (an option it hasn't isn't a session's name)
         cli_usage(stderr);
         return 1;
     }

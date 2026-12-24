@@ -28,14 +28,13 @@ static void mouse_send(Pane *pane, s32 button, bool release, s32 x, s32 y)
         n = snprintf(buf, sizeof buf, "\x1b[<%d;%d;%d%c", button, x + 1, y + 1, release ? 'm' : 'M');
     }
     else
-    { // the old encoding: a byte per value
+    { // the old encoding: a byte per value. Rex takes text: past 127 a byte alone isn't any, and nothing is sent
         s32 b = release ? 3 | (button & ~3) : button;
-        if (release && (button & 64))
+        if ((release && (button & 64)) || MAX(b, MAX(x, y) + 1) > 127 - 32)
         {
             return;
         }
-        n = snprintf(buf, sizeof buf, "\x1b[M%c%c%c", (char)(32 + b), (char)(32 + MIN(x + 1, 223)),
-                     (char)(32 + MIN(y + 1, 223)));
+        n = snprintf(buf, sizeof buf, "\x1b[M%c%c%c", (char)(32 + b), (char)(32 + x + 1), (char)(32 + y + 1));
     }
     pane_input_send_to(pane, buf, (u64)n);
 }
@@ -375,7 +374,7 @@ static void mouse_handle(const Mouse *m)
         else if (lines < 0 && app.opt.scroll_enters_normal && app.mode == MODE_TERMINAL && pane == pane_focused() &&
                  mouse_on_primary(pane) && pane_has_scrollback(pane))
         {
-            app.mode = MODE_NORMAL; // (scrolling back: NORMAL mode, as in tmux; TERMINAL again at the bottom)
+            mode_note(MODE_NORMAL); // (scrolling back: NORMAL mode, as in tmux; TERMINAL again at the bottom)
             normal_enter(true);
             app.bar_dirty = true;
             normal_wheel(lines);
@@ -398,8 +397,14 @@ static void mouse_handle(const Mouse *m)
     {
         if (strcmp(pane->block_id, app.focused) != 0)
         {
+            u64 gen = pane->gen;
             navigation_history_reset();
             pane_focus_block(pane->block_id);
+            pane = pane_by_gen(gen); // (the user's Lua ran, for the buffertype: it can have changed the session)
+            if (!pane)
+            {
+                return;
+            }
         }
         app.drag_pane_gen = pane->gen;
         app.click_x = m->x, app.click_y = m->y, app.click_plain = m->button == 0;

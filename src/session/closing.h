@@ -10,7 +10,6 @@ typedef struct
     const char *block_id;    // this one
     const char *stays_id;    // any but this one
     const Json *layer;       // in this float
-    bool ends;               // their buffers end with them, whatever 'hidden' says
 } Closing;
 
 // Each says that something is about to close, before anything changed. 0: go on; -1 with an error: an autocmd stopped

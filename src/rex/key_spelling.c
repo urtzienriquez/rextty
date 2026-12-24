@@ -215,9 +215,11 @@ static bool key_spelling_parse(const char *s, Key *out)
     {
         cp = key_spelling_physical_codepoint(p); // ([KeyK]; "[" alone is the key)
     }
-    else if (!p[1])
-    {
-        cp = (u8)p[0] < 128 ? (u8)p[0] : -1;
+    else if (utf8_len((u8)p[0]) == (s32)strlen(p))
+    { // (é: a mapping's, rextty's alone; Rex has no name for it)
+        s32 length;
+        cp = utf8_decode((const u8 *)p, strlen(p), &length);
+        cp = length == (s32)strlen(p) ? cp : -1;
     }
     else
     {
@@ -255,6 +257,10 @@ static void key_spelling_name(Key k, char *buf, u64 n)
         {
             snprintf(base, sizeof base, "%c", k.cp);
         }
+        else if (k.cp >= 0xA0 && k.cp < KEY_UP)
+        {
+            base[utf8_encode((u32)k.cp, base)] = 0;
+        }
         else
         {
             snprintf(base, sizeof base, "?");
@@ -267,8 +273,8 @@ static void key_spelling_name(Key k, char *buf, u64 n)
 static bool key_spelling_from_any(const char *s, char *buf, u64 n)
 {
     Key k;
-    if (s[0] == '<' && s[1])
-    { // Neovim notation
+    if ((s[0] == '<' && s[1]) || (u8)s[0] >= 128)
+    { // Neovim notation, or a character that isn't ASCII
         if (!key_parse(s, &k))
         {
             return false;

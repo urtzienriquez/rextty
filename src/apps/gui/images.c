@@ -16,13 +16,16 @@ static s32 frame_image_count, frame_image_capacity;
 
 static const ImageTex *gui_image_texture(Pane *pane, const PaneImage *m)
 {
+    static s32 next; // (they are asked for in the same order each frame: the one after the last is it, mostly)
     for (s32 i = 0; i < image_texture_count; i++)
     {
-        if (gui_image_textures[i].pane == pane->gen && gui_image_textures[i].id == m->id &&
-            gui_image_textures[i].gen == m->gen)
+        s32 at = (next + i) % image_texture_count;
+        ImageTex *texture = &gui_image_textures[at];
+        if (texture->pane == pane->gen && texture->id == m->id && texture->gen == m->gen)
         {
-            gui_image_textures[i].used = true;
-            return &gui_image_textures[i];
+            next = at + 1;
+            texture->used = true;
+            return texture;
         }
     }
     ImagePixels px;
@@ -82,37 +85,33 @@ static void gui_images_build(s32 cw, s32 ch)
     for (s32 i = 0; i < app.pane_count; i++)
     {
         Pane *pane = app.panes[i];
-        s32 vis_w = MIN(pane->w, app.scr.cols - pane->x), vis_h = MIN(pane->h, bottom - pane->y);
-        if (!pane->image_count || vis_w <= 0 || vis_h <= 0)
-        {
-            continue;
-        }
         for (s32 k = 0; k < pane->image_count; k++)
         {
             const PaneImage *m = &pane->imgs[k];
-            const ImageTex *t = gui_image_texture(pane, m);
-            if (!t)
+            ImageRect pieces[IMAGE_PIECES_MAX];
+            s32 piece_count = pane_image_pieces(pane, m, bottom, cw, ch, pieces);
+            const ImageTex *t = piece_count ? gui_image_texture(pane, m) : NULL;
+            for (s32 j = 0; t && j < piece_count; j++)
             {
-                continue;
+                *arena_array_push(gui.arena, gui_frame_images, frame_image_count, frame_image_capacity) = (GlImage){
+                    .tex = t->tex,
+                    .tex_w = t->w,
+                    .tex_h = t->h,
+                    .x = (pane->x + m->col) * cw + (s32)m->ox,
+                    .y = (pane->y + m->row) * ch + (s32)m->oy,
+                    .w = (s32)m->w,
+                    .h = (s32)m->h,
+                    .sx = (f32)m->sx,
+                    .sy = (f32)m->sy,
+                    .sw = (f32)m->sw,
+                    .sh = (f32)m->sh,
+                    .clip_x = pane->x * cw + (s32)pieces[j].x0,
+                    .clip_y = pane->y * ch + (s32)pieces[j].y0,
+                    .clip_w = (s32)(pieces[j].x1 - pieces[j].x0),
+                    .clip_h = (s32)(pieces[j].y1 - pieces[j].y0),
+                    .above_text = m->layer == GHOSTTY_IMAGE_LAYER_ABOVE_TEXT,
+                };
             }
-            *arena_array_push(gui.arena, gui_frame_images, frame_image_count, frame_image_capacity) = (GlImage){
-                .tex = t->tex,
-                .tex_w = t->w,
-                .tex_h = t->h,
-                .x = (pane->x + m->col) * cw + (s32)m->ox,
-                .y = (pane->y + m->row) * ch + (s32)m->oy,
-                .w = (s32)m->w,
-                .h = (s32)m->h,
-                .sx = (f32)m->sx,
-                .sy = (f32)m->sy,
-                .sw = (f32)m->sw,
-                .sh = (f32)m->sh,
-                .clip_x = pane->x * cw,
-                .clip_y = pane->y * ch,
-                .clip_w = vis_w * cw,
-                .clip_h = vis_h * ch,
-                .above_text = m->layer == GHOSTTY_IMAGE_LAYER_ABOVE_TEXT,
-            };
         }
     }
     s32 k = 0;

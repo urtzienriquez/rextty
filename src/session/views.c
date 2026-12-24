@@ -103,17 +103,71 @@ static void views_set(const Json *view)
     }
 }
 
-// a block that only holds a window's place goes (another rextty in the session may have closed it: no error to show)
+#define VIEWS_FINISH_MS 300
+
+typedef struct
+{
+    u32 view_run; // the view the closing is a change of (0: none waits for it)
+    char session_id[96], block_id[96];
+} SecondClose;
+
+// Any client can give a block the label of a window's place: one that runs a program of its own loses the label, and
+// only cat (or the shell that is about to start it) is closed.
+static void view_on_second_program(void *context, const Json *payload, const Json *error)
+{
+    const SecondClose *closing = context;
+    const char *program = json_get_str(json_get(payload, "child"), "name", "");
+    bool is_place = !*program || !strcmp(program, "cat") || !strcmp(program, "sh");
+    Buffer b = {0};
+    buffer_append_text(&b, "{\"session_id\":");
+    json_quote_str(&b, closing->session_id);
+    json_kv(&b, "block_id", closing->block_id);
+    if (!is_place)
+    {
+        LOG("block %s has the label of a window's place, and runs %s", closing->block_id, program);
+        json_kv(&b, "label", "");
+    }
+    buffer_append_byte(&b, '}');
+    // (another rextty in the session may have closed it: no error to show)
+    rex_call(&app.rex, is_place ? "block.close" : "session.set_block_label", (char *)b.p, NULL);
+    buffer_free(&b);
+    if (closing->view_run)
+    {
+        view_on_changed(context, NULL, NULL);
+    }
+}
+
+// a block that only holds a window's place goes
 static void view_close_second(SecondView *view)
 {
     view->leaves = true;
-    Buffer b = {0};
-    buffer_append_text(&b, "{\"session_id\":");
-    json_quote_str(&b, app.session_id);
-    json_kv(&b, "block_id", view->block_id);
-    buffer_append_byte(&b, '}');
-    rex_call(&app.rex, "block.close", (char *)b.p, NULL, NULL);
-    buffer_free(&b);
+    SecondClose closing = {.view_run = app.view_changes ? app.view_run : 0};
+    copy_text(closing.session_id, sizeof closing.session_id, app.session_id);
+    copy_text(closing.block_id, sizeof closing.block_id, view->block_id);
+    bool asked =
+        !pane_block_method_with(view->block_id, "process", "{}", view_on_second_program, &closing, sizeof closing);
+    app.view_change_count += asked && closing.view_run;
+}
+
+// rextty ends: a window closed just now, whose program wasn't known yet, goes too
+static void views_finish(void)
+{
+    for (s32 i = 0; i < app.second_view_count && app.rex.ws.fd >= 0 && !app.rex.ws.closed; i++)
+    {
+        const SecondView *view = &app.second_views[i];
+        Json *process = view->leaves
+                            ? pane_block_method_sync(app.session_id, view->block_id, "process", "{}", VIEWS_FINISH_MS)
+                            : NULL;
+        if (process)
+        {
+            SecondClose closing = {0};
+            copy_text(closing.session_id, sizeof closing.session_id, app.session_id);
+            copy_text(closing.block_id, sizeof closing.block_id, view->block_id);
+            view_on_second_program(&closing, process, NULL);
+            json_free(process);
+        }
+    }
+    clear_error();
 }
 
 static void views_repair(void)

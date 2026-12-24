@@ -94,16 +94,27 @@ static void normal_tick(f64 now, f64 *wake)
     }
 }
 
+static void normal_draw_match(Pane *pane, Point start, Point end, s32 top, s32 bottom, bool current)
+{
+    for (s32 y = MAX(start.y, top); y <= MIN(end.y, bottom - 1); y++)
+    {
+        s32 x0 = y == start.y ? start.x : 0, x1 = y == end.y ? end.x : normal_width - 1;
+        for (s32 x = x0; x <= x1; x++)
+        {
+            normal_paint_cell(pane, x, y, current ? app.opt.c_search_current : app.opt.c_search, current);
+        }
+    }
+}
+
 static void normal_after_draw(Pane *pane)
 {
     bool lit = normal_state.yank_until > 0 && normal_state.yank_gen == pane->gen; // (NORMAL may have moved since)
     bool block_ends = normal_block_to_end();
-    if (!normal_state.on || pane->gen != normal_state.gen || (!normal_state.match_count && !lit && !block_ends) ||
+    if (!normal_state.on || pane->gen != normal_state.gen || (!normal_has_matches() && !lit && !block_ends) ||
         !normal_begin())
     {
         return;
     }
-    const Options *o = &app.opt;
     s32 top, bottom; // [top, bottom)
     viewport_visible(pane, &top, &bottom);
     top += (s32)view_off, bottom = (s32)view_off + MIN(bottom + 1, (s32)view_len);
@@ -120,7 +131,7 @@ static void normal_after_draw(Pane *pane)
     while (lo < hi)
     {
         s32 mid = (lo + hi) / 2;
-        if (normal_state.match_end[mid].y < top)
+        if (normal_state.matches[mid].end.y < top)
         {
             lo = mid + 1;
         }
@@ -129,18 +140,24 @@ static void normal_after_draw(Pane *pane)
             hi = mid;
         }
     }
-    for (s32 i = lo; i < normal_state.match_count && normal_state.match_start[i].y < bottom; i++)
+    for (s32 i = lo; i < normal_state.match_count && normal_state.matches[i].start.y < bottom; i++)
     {
-        bool current = i == normal_state.cur_match;
-        for (s32 y = MAX(normal_state.match_start[i].y, top); y <= MIN(normal_state.match_end[i].y, bottom - 1); y++)
-        {
-            s32 x0 = y == normal_state.match_start[i].y ? normal_state.match_start[i].x : 0,
-                x1 = y == normal_state.match_end[i].y ? normal_state.match_end[i].x : normal_width - 1;
-            for (s32 x = x0; x <= x1; x++)
-            {
-                normal_paint_cell(pane, x, y, current ? o->c_search_current : o->c_search, current);
-            }
-        }
+        normal_draw_match(pane, normal_state.matches[i].start, normal_state.matches[i].end, top, bottom,
+                          i == normal_state.cur_match);
+    }
+    // the rows above the matches that are kept
+    Point from = {0, top}, to = normal_matches_from(), start, end;
+    to = to.y < bottom ? to : (Point){0, bottom};
+    s32 above = (s32)normal_searching.needle.len / MAX(normal_width, 1) + 1; // (one can begin there, and wrap)
+    for (; above > 0 && from.y > 0 && normal_load_row(from.y - 1) && normal_row_text.wrap; above--)
+    {
+        from.y--;
+    }
+    while (normal_state.match_more && normal_match_look(from, to, false, &start, &end, INFINITY))
+    {
+        normal_draw_match(pane, start, end, top, bottom,
+                          normal_state.cur_match < 0 && !normal_point_compare(start, normal_state.cur));
+        from = (Point){start.x + 1, start.y};
     }
 }
 
@@ -236,8 +253,13 @@ static bool normal_status(ModeStatus *status)
         ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &sb);
         if (normal_state.match_count && normal_state.cur_match >= 0)
         {
-            snprintf(where, sizeof where, "[%d/%d] %d/%d", normal_state.cur_match + 1, normal_state.match_count,
-                     normal_state.cur.y + 1, (s32)sb.total);
+            snprintf(where, sizeof where, "[%d/%d%s] %d/%d", normal_state.cur_match + 1, normal_state.match_count,
+                     normal_state.match_more ? "+" : "", normal_state.cur.y + 1, (s32)sb.total);
+        }
+        else if (normal_state.match_more)
+        { // (on one above those kept: its number isn't known)
+            snprintf(where, sizeof where, "[%d+] %d/%d", normal_state.match_count, normal_state.cur.y + 1,
+                     (s32)sb.total);
         }
         else
         {

@@ -23,6 +23,8 @@ static void view_block(Buffer *b, const char *buffer_id);
 static bool view_tab_shows(const Json *tab, const char *buffer_id);
 // second views of a buffer that ended close; one whose buffer is in no window (another client took it out) gets it
 static void views_repair(void);
+// rextty ends: the windows closed just now go too
+static void views_finish(void);
 // the window of a buffer to go to: one in the tab shown, else where its own block is
 static const char *view_window_of(const char *buffer_id);
 // A window closes and its buffer stays in another: true. False: this was its only window, and nothing was done.

@@ -44,7 +44,8 @@ static struct
     f64 px; // pixels per em
     Metrics m;
     Atlas atlas[2];
-    Slot *cache; // glyphs, and the faces of characters the font has not (KEY_FALLBACK), open addressing
+    bool atlas_full; // a glyph found no room, and isn't drawn
+    Slot *cache;     // glyphs, and the faces of characters the font has not (KEY_FALLBACK), open addressing
     u64 cache_count, cache_capacity;
     FcCharSet
         *installed[2]; // what the installed text and color fonts have (font_is_installed), from the first asked for
@@ -68,6 +69,7 @@ static void font_atlas_init(Atlas *a, s32 bpp)
     a->x = a->y = 1;
     a->row_h = 0;
     a->dirty = a->grew = true;
+    a->dirty_y = 0;
 }
 
 static bool font_atlas_grow(Atlas *a)
@@ -86,6 +88,7 @@ static bool font_atlas_grow(Atlas *a)
     a->data = d;
     a->size = n;
     a->grew = a->dirty = true;
+    a->dirty_y = 0;
     return true;
 }
 
@@ -106,6 +109,7 @@ static bool font_atlas_reserve(Atlas *a, s32 w, s32 h, s32 *ox, s32 *oy)
         }
         if (!font_atlas_grow(a))
         {
+            font_state.atlas_full = true;
             return false;
         }
     }
@@ -116,6 +120,7 @@ static bool font_atlas_reserve(Atlas *a, s32 w, s32 h, s32 *ox, s32 *oy)
     {
         a->row_h = h;
     }
+    a->dirty_y = a->dirty ? MIN(a->dirty_y, a->y) : a->y;
     a->dirty = true;
     return true;
 }
@@ -368,8 +373,9 @@ static void font_calc_metrics(FT_Face ft)
     font_state.m.cell_w = cell_w > 0 ? cell_w : 1;
     font_state.m.cell_h = cell_h > 0 ? cell_h : 1;
     font_state.m.baseline = baseline;
-    font_state.m.ul_thick = (s32)fmax(1, ceil(ul_thick));
-    font_state.m.ul_pos = (s32)lround(top_to_baseline - ul_pos);
+    // (a font can say anything: within the cell)
+    font_state.m.ul_thick = (s32)fmin(fmax(1, ceil(ul_thick)), MAX(font_state.m.cell_h / 4, 1));
+    font_state.m.ul_pos = (s32)lround(fmax(0, top_to_baseline - ul_pos));
     font_state.m.st_thick = (s32)fmax(1, ceil(st_thick));
     font_state.m.st_pos = (s32)lround(top_to_baseline - st_pos - st_thick / 2); // (its top edge)
     font_state.m.box_thick = font_state.m.ul_thick;
@@ -433,6 +439,13 @@ static s32 font_init(const char *family, f64 points, f64 scale)
     LOG("font: %s %.1fpt at %.2fx: %.2fpx, cell %dx%d, baseline %d", font_state.faces[0].path, points, scale,
         font_state.px, font_state.m.cell_w, font_state.m.cell_h, font_state.m.baseline);
     return 0;
+}
+
+#define FONT_CACHE_MAX (256 * 1024)
+
+static bool font_is_full(void)
+{
+    return font_state.atlas_full || font_state.cache_count > FONT_CACHE_MAX;
 }
 
 // the runs already shaped go: their arena is full, or their features changed
@@ -1098,85 +1111,66 @@ static void font_draw_box(Canvas *c, const char *spec)
         }
         return;
     }
-    s32 th = right == 2 || left == 2 ? t2 : t1;
-    bool crossed = up || down;
-    bool dh = right == 3 || left == 3, dv = up == 3 || down == 3;
-    s32 cx = (w - t1) / 2, cy = (h - t1) / 2; // light line's top/left edge through the center
-    // horizontal arms, meeting the vertical ones in the middle
-    for (s32 side = 0; side < 2; side++)
+    // where each arm stops at the crossing (Ghostty's linesChar)
+    s32 y1 = (h - t1) / 2, y2 = y1 + t1, x1 = (w - t1) / 2, x2 = x1 + t1; // a light line's edges
+    s32 heavy_y = (h - t2) / 2, heavy_x = (w - t2) / 2;
+    bool across_heavy = left == 2 || right == 2, across_double = left == 3 || right == 3;
+    bool along_heavy = up == 2 || down == 2, along_double = up == 3 || down == 3;
+    s32 up_end = across_heavy                  ? heavy_y + t2
+                 : left != right || down == up ? (across_double ? y2 + t1 : y2)
+                 : left == 0                   ? y2
+                                               : y1;
+    s32 down_start = across_heavy                  ? heavy_y
+                     : left != right || down == up ? (across_double ? y1 - t1 : y1)
+                     : left == 0                   ? y1
+                                                   : y2;
+    s32 left_end = along_heavy                   ? heavy_x + t2
+                   : up != down || left == right ? (along_double ? x2 + t1 : x2)
+                   : up == 0                     ? x2
+                                                 : x1;
+    s32 right_start = along_heavy                   ? heavy_x
+                      : up != down || left == right ? (along_double ? x1 - t1 : x1)
+                      : up == 0                     ? x1
+                                                    : x2;
+    if (up == 3)
     {
-        s32 v = side ? right : left;
-        if (!v)
-        {
-            continue;
-        }
-        s32 x0 = !side ? 0 : crossed ? cx : w / 2;
-        s32 x1 = side ? w : crossed ? cx + t1 : w / 2 + (w & 1);
-        if (v == 3)
-        { // two lines, t1 apart
-            s32 y0 = cy - t1, y1 = cy + t1;
-            s32 ix0 = x0, ix1 = x1;
-            if (dv && side)
-            {
-                ix0 = cx + 2 * t1;
-            }
-            if (dv && !side)
-            {
-                ix1 = cx - t1;
-            }
-            font_rect(c, x0, y0, x1, y0 + t1, 255);
-            font_rect(c, ix0, y1, ix1, y1 + t1, 255);
-        }
-        else
-        {
-            s32 t = v == 2 ? t2 : t1;
-            font_rect(c, x0, (h - t) / 2, x1, (h - t) / 2 + t, 255);
-        }
+        font_rect(c, x1 - t1, 0, x1, left == 3 ? y1 : up_end, 255);
+        font_rect(c, x2, 0, x2 + t1, right == 3 ? y1 : up_end, 255);
     }
-    for (s32 side = 0; side < 2; side++)
+    else if (up)
     {
-        s32 v = side ? down : up;
-        if (!v)
-        {
-            continue;
-        }
-        s32 y0 = side ? cy : 0, y1 = side ? h : cy + t1;
-        if (!left && !right)
-        {
-            y0 = side ? h / 2 : 0, y1 = side ? h : h / 2 + (h & 1);
-        }
-        if (v == 3)
-        {
-            s32 x0 = cx - t1, x1 = cx + t1;
-            s32 iy0 = y0, iy1 = y1;
-            if (dh && side)
-            {
-                iy0 = cy + 2 * t1;
-            }
-            if (dh && !side)
-            {
-                iy1 = cy - t1;
-            }
-            font_rect(c, x0, dh ? (side ? cy - t1 : 0) : y0, x0 + t1, dh ? (side ? h : cy + 2 * t1) : y1, 255);
-            font_rect(c, x1, iy0, x1 + t1, iy1, 255);
-        }
-        else
-        {
-            s32 t = v == 2 ? t2 : t1;
-            s32 yy0 = y0, yy1 = y1;
-            if (left || right)
-            { // reach across the horizontal arm
-                if (side)
-                {
-                    yy0 = MIN(yy0, (h - th) / 2);
-                }
-                else
-                {
-                    yy1 = MAX(yy1, (h - th) / 2 + th);
-                }
-            }
-            font_rect(c, (w - t) / 2, yy0, (w - t) / 2 + t, yy1, 255);
-        }
+        s32 t = up == 2 ? t2 : t1;
+        font_rect(c, (w - t) / 2, 0, (w - t) / 2 + t, up_end, 255);
+    }
+    if (down == 3)
+    {
+        font_rect(c, x1 - t1, left == 3 ? y2 : down_start, x1, h, 255);
+        font_rect(c, x2, right == 3 ? y2 : down_start, x2 + t1, h, 255);
+    }
+    else if (down)
+    {
+        s32 t = down == 2 ? t2 : t1;
+        font_rect(c, (w - t) / 2, down_start, (w - t) / 2 + t, h, 255);
+    }
+    if (left == 3)
+    {
+        font_rect(c, 0, y1 - t1, up == 3 ? x1 : left_end, y1, 255);
+        font_rect(c, 0, y2, down == 3 ? x1 : left_end, y2 + t1, 255);
+    }
+    else if (left)
+    {
+        s32 t = left == 2 ? t2 : t1;
+        font_rect(c, 0, (h - t) / 2, left_end, (h - t) / 2 + t, 255);
+    }
+    if (right == 3)
+    {
+        font_rect(c, up == 3 ? x2 : right_start, y1 - t1, w, y1, 255);
+        font_rect(c, down == 3 ? x2 : right_start, y2, w, y2 + t1, 255);
+    }
+    else if (right)
+    {
+        s32 t = right == 2 ? t2 : t1;
+        font_rect(c, right_start, (h - t) / 2, w, (h - t) / 2 + t, 255);
     }
 }
 

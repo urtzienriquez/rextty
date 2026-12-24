@@ -502,8 +502,8 @@ the prompt, waiting for your Enter: a command saved mid-run (`make deploy`, `rm 
 never runs again by surprise. The save message marks these as "typed".
 
 Each save is a directory in `~/.local/share/rextty/sessions` (readable only by you: commands
-can hold secrets). `:sessionsave` with an existing name replaces it; `:sessiondelete NAME` (or
-`ctrl-x` in the list) deletes one. Restoring a session that's open makes a second copy.
+can hold secrets). `:sessionsave` with the name of another session's save asks before it
+replaces it (`:sessionsave!` doesn't); `:sessiondelete NAME` (or `ctrl-x` in the list) deletes one. Restoring a session that's open makes a second copy.
 
 ## Themes
 
@@ -618,7 +618,7 @@ r.opt.start_mode = "terminal"      -- (default: "normal")
 r.opt.timeout_ms = 600             -- a mapping that begins a longer one runs after this; false: never (default: 1000)
 r.opt.clue_delay_ms = 1000         -- before the clue box shows; false: never (default: 500)
 r.opt.hidden = true                -- a buffer without a window keeps running; false: it ends
-r.opt.window_dim_unfocused = 0.25  -- fade the windows without the focus, text and background; 0: off (default: 0.18)
+r.opt.window_dim_unfocused = 0.25  -- fade the windows without the focus, text and background; 0: off (default: 0.4)
 r.opt.minimum_contrast = 4.5       -- text too faint for its background made readable (default: 1, as the program set it)
 r.opt.notify_command_seconds = 30  -- notify when a command that ran 30 s ends out of sight (default: false)
 r.opt.bar = "bottom"               -- or "top"; false: no bar (the default)
@@ -629,6 +629,16 @@ r.opt.scroll_enters_normal = false -- the wheel just scrolls (default: it goes t
 r.opt.yank_highlight_ms = false    -- a yank's text not lit (default: lit for 150 ms, as vim.hl.on_yank)
 r.opt.shell_integration = false    -- bash without rextty's prompt marks (default: with them)
 r.opt.theme = { dark = "tokyonight_night", light = "tokyonight_day" } -- or one name for both
+r.opt.tab_base_index = 0            -- the first tab's number (default: 1)
+r.opt.tab_title = function(tab) return tab.name end -- the text of a tab in the bar (default: rextty's)
+r.opt.window_borders = "heavy"      -- (default: "thin")
+r.opt.window_resize_step = 10       -- cells a resize moves a border (default: 5)
+r.opt.minibuffer_lines = 20         -- rows of a list (default: 10)
+r.opt.yank_enters_terminal = true   -- a yank goes back to TERMINAL mode (default: it stays)
+r.opt.undo_seconds = false          -- a closed session ends at once (default: 300, for :undo)
+r.opt.confirm_kill = false          -- end programs without asking (default: it asks)
+r.opt.mouse_hide_while_typing = false -- the app window's pointer stays (default: hidden while typing)
+r.opt.resize_overlay = false        -- no size shown while the app window is resized (default: shown)
 r.opt.font_family = "Iosevka Term"  -- the app window (default: "JetBrainsMono Nerd Font", 13)
 
 -- modes: "n" NORMAL, "t" TERMINAL, "" every mode, "v" selecting, "o" after y, or a list.

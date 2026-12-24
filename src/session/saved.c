@@ -64,6 +64,68 @@ static void file_remove_dir(const char *dir)
     rmdir(dir);
 }
 
+static void file_sync(const char *path)
+{
+    s32 fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd >= 0)
+    {
+        fsync(fd);
+        close(fd);
+    }
+}
+
+// what a saved session's directory holds is on the disk, not only in memory (a save is often made before a reboot)
+static void file_sync_dir(const char *dir)
+{
+    DIR *folder = opendir(dir);
+    char path[1500];
+    for (struct dirent *entry; folder && (entry = readdir(folder));)
+    {
+        if (entry->d_name[0] != '.')
+        {
+            snprintf(path, sizeof path, "%s/%s", dir, entry->d_name);
+            file_sync(path);
+        }
+    }
+    if (folder)
+    {
+        closedir(folder);
+    }
+    file_sync(dir);
+}
+
+// what a save that a crash cut short left: .NAME.saving-PID, of a rextty that no longer runs
+static void saved_remove_unfinished(const char *dir)
+{
+    DIR *folder = opendir(dir);
+    char path[1500];
+    for (struct dirent *entry; folder && (entry = readdir(folder));)
+    {
+        const char *pid = entry->d_name[0] == '.' ? strrchr(entry->d_name, '-') : NULL;
+        bool unfinished = pid && pid - entry->d_name > 7 && !strncmp(pid - 7, ".saving", 7) && atoi(pid + 1) > 1;
+        bool aside = pid && pid - entry->d_name > 4 && !strncmp(pid - 4, ".old", 4) && atoi(pid + 1) > 1;
+        if ((!unfinished && !aside) || !kill(atoi(pid + 1), 0) || errno != ESRCH)
+        {
+            continue;
+        }
+        snprintf(path, sizeof path, "%s/%s", dir, entry->d_name);
+        if (aside)
+        { // (rextty ended while this save stood aside for the one after it: back under its name, if that is free)
+            char name[1500];
+            snprintf(name, sizeof name, "%s/%.*s", dir, (s32)(pid - 4 - entry->d_name - 1), entry->d_name + 1);
+            renameat2(AT_FDCWD, path, AT_FDCWD, name, RENAME_NOREPLACE);
+        }
+        else
+        {
+            file_remove_dir(path);
+        }
+    }
+    if (folder)
+    {
+        closedir(folder);
+    }
+}
+
 // ---------------------------------------------------------------------------
 // talking to Rex and to programs
 
@@ -81,14 +143,25 @@ static s32 saved_time_left(s32 want)
     return left <= 0 ? 0 : (s32)MIN((f64)want, left);
 }
 
+enum
+{
+    SAVED_BLOCK_MS = 3000 // (one buffer that doesn't answer leaves time for the others)
+};
+
+// what was asked wasn't answered in time, or came in part, or the server went: this save doesn't take the place of an
+// earlier one
+static bool saved_incomplete;
+
 static Json *saved_block_sync(const char *sid, const char *bid, const char *method, const char *args)
 {
-    s32 t = saved_time_left(15000);
+    s32 t = saved_time_left(SAVED_BLOCK_MS);
+    f64 asked_at = time_now_ms();
     Json *r = t > 0 ? pane_block_method_sync(sid, bid, method, args, t) : NULL;
     if (!r)
     { // (what it asks is something more to keep, never needed: an error here mustn't stand for the save's)
         LOG("save: %s of %s: %s", method, bid, t > 0 ? error_message() : "out of time");
         clear_error();
+        saved_incomplete = saved_incomplete || time_now_ms() - asked_at >= t || app.rex.ws.closed;
     }
     return r;
 }
@@ -185,7 +258,6 @@ static bool proc_run_capture(char *const argv[], s32 timeout_ms, char *out, u64 
     return !timed_out && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
-// when the process started, in seconds since the epoch
 // a variable of a process's environment (as it started), into out; false if it has none or it can't be read
 static bool proc_environment_value(s32 pid, const char *name, char *out, u64 n)
 {
@@ -236,6 +308,7 @@ static s64 proc_stat_field(s32 pid, s32 field)
     return sscanf(p, "%" SCNd64, &v) == 1 ? v : -1;
 }
 
+// when the process started, in seconds since the epoch
 static f64 proc_started(s32 pid)
 {
     s64 start = proc_stat_field(pid, 22);

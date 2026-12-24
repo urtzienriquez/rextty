@@ -147,6 +147,28 @@ static void test_queue(void)
                autocmd_queue_count ? autocmd_queue[0].args.session : "-");
         failures++;
     }
+    for (s32 i = 0; i < 3000; i++)
+    { // (a program that prints D marks without end)
+        autocmd_emit_later("command_finished", &args);
+    }
+    for (s32 i = 0; i <= AUTOCMD_FLOOD + 4; i++)
+    { // (a state that changes: the last is how things are)
+        copy_text(args.status, sizeof args.status, i == AUTOCMD_FLOOD + 4 ? "done" : "working");
+        autocmd_emit_later("agent_changed", &args);
+    }
+    if (strcmp(autocmd_queue[autocmd_queue_count - 1].args.status, "done"))
+    {
+        printf("FAIL the last state of a flood is kept\n");
+        failures++;
+    }
+    autocmd_queue_count -= AUTOCMD_FLOOD;
+    args.pane[0] = 0;
+    autocmd_emit_later("tab_changed", &args);
+    if (autocmd_queue_count != 1 + AUTOCMD_FLOOD + 1)
+    {
+        printf("FAIL a flood of one event leaves room for the others: %d\n", autocmd_queue_count);
+        failures++;
+    }
     autocmd_queue_count = 0;
     app.session_id[0] = 0;
 }
@@ -302,6 +324,20 @@ static void test_autocmds(void)
                    "b = set('bell', note('b')); run('bell')") &&
               lua_is("ran == ''") && lua_runs("run('bell')") && lua_is("ran == 'c'"));
     lua_runs("rextty.autocmd.del({ event = 'bell' })");
+    CHECK("del(0) isn't all of them",
+          lua_runs("id = set('bell', note('z')); assert(not pcall(rextty.autocmd.del, 0))\n"
+                   "assert(not pcall(rextty.autocmd.del, 0.5)); assert(#rextty.autocmd.list({ event = 'bell' }) == 1)\n"
+                   "rextty.autocmd.del(id)"));
+    CHECK("names a command can't have",
+          lua_runs("for _, name in ipairs({ '', 'a b', 'a\\tb', '1a', 'ab!', '$', ('x'):rep(64) }) do\n"
+                   "assert(not pcall(rextty.command.set, name, print), name) end"));
+    CHECK("a command that runs itself ends",
+          lua_runs("rextty.command.set('close', function() deep = (deep or 0) + 1; rextty.cmd('close') end)\n"
+                   "pcall(rextty.cmd, 'close'); assert(deep > 1 and deep < 100, deep); rextty.command.del('close')"));
+    CHECK("a table that holds itself twice",
+          lua_runs("local t = {}; t[1] = t; t[2] = t; assert(not pcall(rextty.action.run, 'pane.zoom', t))"));
+    clear_error();
+    app.message[0] = 0;
 
     // patterns: a buffer's name or its program; a list; what fits is args.match
     lua_runs("ran = ''; set('buffer_closed', note('n'), { pattern = 'te*' })\n"

@@ -48,8 +48,8 @@ static s32 mark_set_at(u32 name, Pane *pane, Point at);
 static s32 mark_set(u32 name);
 // where mark name is for NORMAL mode's cursor (' and `: where the last jump came from)
 static MarkWhere mark_where(u32 name, Point *at);
-// a jump waiting for its pane (another session's): taken there when its text has come
-static void jump_tick(void);
+// a jump waiting for its pane (another session's): taken there when its text has come; when to look again (0: no need)
+static f64 jump_tick(void);
 // ' and ` to a mark in another pane: go there; -1 and fail
 static s32 mark_go(u32 name, bool first_char);
 // A jump starts from NORMAL mode's cursor (G, *, a mark): where it is goes on the jump list, and is ''.

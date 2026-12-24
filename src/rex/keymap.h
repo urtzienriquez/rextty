@@ -66,4 +66,6 @@ static bool keymap_waiting(void);
 static s32 keymap_count(void);
 static bool keymap_get(s32 i, KeymapInfo *out);
 
+static bool keymap_same_mode(const char *a, const char *b); // (NULL: every mode)
+
 #endif

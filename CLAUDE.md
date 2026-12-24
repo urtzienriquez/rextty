@@ -51,7 +51,8 @@ here. When a rule and the code disagree, fix the code or, if the rule is wrong, 
   place for the layout, by buffer for everything about the program.
 - A program that takes a window's place (`:te PROGRAM`, `:edit`) says when it ends (OSC 7701;Q, `shell_send_new`) and
   waits a second, so that the buffer that was there takes the place again while there is one (`shell_give_place_back`).
-- Work that can wait has a budget per tick, for all panes together (`HISTORY_TICK_MS`, `COMPRESS_TICK_MS`);
+- Work that can wait has a budget per tick, for all panes together (`HISTORY_TICK_MS`, `COMPRESS_TICK_MS`; a search
+  that is being typed, `SEARCH_SLICE_MS`);
   with `REXTTY_LOG` a tick over 4 ms is logged, and how long each focus, tab or session change took.
 - Understand a problem before fixing it. A change that hides a symptom is not a fix.
 - Leave the code at least as sound as you found it.
@@ -172,6 +173,12 @@ here. When a rule and the code disagree, fix the code or, if the rule is wrong, 
   `address_is_local` says which server it is (any Unix socket counts as local).
 - What a program prints, and names given by others (sessions, tabs, buffers, folders), are data: quoted for what reads
   them (`shell_quote`, `json_quote_str`), without control characters when shown (`text_drop_controls`).
+- A server that doesn't answer doesn't hold the client: a stream's handshake is waited for 5 s, by one pane for all of
+  them (`pane_on_ticket`), and after a reply waited for in vain the next waits are short (`Rex.silent_since`).
+- What output can make rextty do is bounded, as anyone's file can be printed: images placed (`IMAGES_PLACED_MAX`) and
+  the time spent on their commands (`IMAGE_BUDGET_MS`, and more for the bytes sent: a picture is never lost), the time a pane's output takes before keys are read
+  (`PANE_TURN_MS`: the rest waits in `Pane.waiting`), an image sent again (`HOST_IMAGE_PACE`), a search's matches
+  (`SEARCH_MATCHES_MAX`), a pane's events in the queue (`AUTOCMD_FLOOD`), the glyphs kept (`font_is_full`).
 - A new way in gets a case in `tests/hostile_test.c`.
 
 ## Memory
@@ -334,7 +341,7 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
 ### Options (`rextty.opt`)
 
 Named object first, then what they set, with the unit where there is one:
-`tab_base_index`, `window_resize_step`, `window_borders`, `buffer_hidden`, `window_dim_unfocused`,
+`tab_base_index`, `window_resize_step`, `window_borders`, `hidden`, `window_dim_unfocused`,
 `undo_seconds`, `clue_delay_ms`, `timeout_ms`, `minibuffer_lines`, `scroll_enters_normal`,
 `yank_enters_terminal`, `yank_highlight_ms`, `bar`, `activity_marks`, `activity_agents`, `bar_right`, `tab_title`, `notify_desktop`,
 `notify_command_seconds`, `remote_control`, `shell`, `shell_integration`, `start_mode`, `leader`, `mouse`,

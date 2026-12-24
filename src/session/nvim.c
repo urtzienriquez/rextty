@@ -127,16 +127,29 @@ static u64 nvim_ask(s32 pid, const u8 *request, u64 size, u8 *reply, u64 reply_s
     return (u64)got;
 }
 
-// Neovim's mode ("n", "i", "t", "no"...), from nvim_get_mode: one of its "fast"
-// calls, answered even while it waits at a prompt. false if it doesn't answer in time.
+// nvim_get_mode, one of Neovim's "fast" calls: answered even while it waits at a prompt.
+// [0, 1, "nvim_get_mode", []]: a request, its id, the method, no arguments
+static const char nvim_mode_request[] = "\x94\x00\x01\xad"
+                                        "nvim_get_mode"
+                                        "\x90";
+
+// It answers nothing else now: it is at a prompt (-- More --, a key half typed), or busy.
+static bool nvim_waits(s32 pid, s32 timeout_ms)
+{
+    u8 got[512];
+    u64 size = nvim_ask(pid, (const u8 *)nvim_mode_request, sizeof nvim_mode_request - 1, got, sizeof got, timeout_ms);
+    return !size || !memmem(got, size,
+                            "\xa8"
+                            "blocking"
+                            "\xc2",
+                            10); // ("blocking": false)
+}
+
+// Neovim's mode ("n", "i", "t", "no"...). false if it doesn't answer in time.
 static bool nvim_mode(s32 pid, char *mode, u64 n, s32 timeout_ms)
 {
-    // [0, 1, "nvim_get_mode", []]: a request, its id, the method, no arguments
-    static const char request[] = "\x94\x00\x01\xad"
-                                  "nvim_get_mode"
-                                  "\x90";
     u8 got[512];
-    u64 size = nvim_ask(pid, (const u8 *)request, sizeof request - 1, got, sizeof got, timeout_ms);
+    u64 size = nvim_ask(pid, (const u8 *)nvim_mode_request, sizeof nvim_mode_request - 1, got, sizeof got, timeout_ms);
     // the reply [1, 1, nil, {"mode": "n", "blocking": false}]: the (short) string after "mode"
     const u8 *at = size ? memmem(got, size, "\xa4mode", 5) : NULL;
     u64 start = at ? (u64)(at - got) + 6 : 0, length = at && start <= size ? got[start - 1] & 0x1f : 0;

@@ -102,12 +102,19 @@ static const char *hidden_recent(void)
     return recent;
 }
 
-static void hidden_fetch(void)
+static s64 hidden_ask(const char *session_id)
 {
     Buffer b = {0};
-    session_payload(&b, app.session_id);
-    Json *reply = rex_call_sync(&app.rex, "session.list_blocks", (char *)b.p, 5000);
+    session_payload(&b, session_id);
+    s64 request_id = rex_send_request(&app.rex, "session.list_blocks", (char *)b.p);
     buffer_free(&b);
+    return request_id;
+}
+
+static void hidden_take(s64 request_id)
+{
+    Json *reply =
+        request_id < 0 ? NULL : rex_wait_reply(&app.rex, request_id, "session.list_blocks", time_now_ms() + 5000);
     if (!reply)
     {
         LOG("hidden panes: %s", error_message());
@@ -614,14 +621,46 @@ static void hidden_show_beside(const char *hidden_id, const char *direction, con
     view_change_end();
 }
 
-// the pane really ends; the session's last visible one leaves its place to a hidden one
-static void hidden_end_visible(const char *block_id)
+// every window of the session shows this buffer
+static bool hidden_is_only_visible(const char *buffer_id)
 {
-    const char *recent = hidden_count_visible() == 1 ? hidden_recent() : NULL;
-    recent ? hidden_show_at(recent, block_id, true) : command_close_block(block_id);
+    for (const Json *w = json_first(app.view, "windows"); w; w = w->next)
+    {
+        for (const Json *l = json_first(w, "layers"); l; l = l->next)
+        {
+            for (const Json *b = json_first(l, "blocks"); b; b = b->next)
+            {
+                if (strcmp(view_buffer_of(json_get_str(b, "block_id", "")), buffer_id) != 0)
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
 }
 
-static void hidden_close_pane(const char *block_id)
+// The pane really ends; the session's last visible one leaves its place to a hidden one. With none, the session ends
+// with it: closed as a whole, as rextty goes to another then, and Rex keeps for :undo what a client closed in a session
+// only while it is there.
+static void hidden_end_visible(const char *block_id, bool force)
+{
+    const char *recent = hidden_recent();
+    if (recent && hidden_count_visible() == 1)
+    {
+        hidden_show_at(recent, block_id, true);
+    }
+    else if (!recent && hidden_is_only_visible(view_buffer_of(block_id)))
+    {
+        session_close_now(app.session_id, force);
+    }
+    else
+    {
+        command_close_block(block_id);
+    }
+}
+
+static void hidden_close_pane(const char *block_id, bool force)
 {
     view_change_begin();
     bool stays = view_leave(block_id);
@@ -632,7 +671,7 @@ static void hidden_close_pane(const char *block_id)
     }
     if (!app.opt.hidden || hidden_count_visible() < 2)
     {
-        hidden_end_visible(block_id);
+        hidden_end_visible(block_id, force);
         return;
     }
     view_change_begin();
@@ -663,17 +702,31 @@ static void hidden_close_layer(const Json *layer)
     view_change_end();
 }
 
-static char hidden_last_tab[96]; // the session's only tab, which ends once a hidden pane has another
+static char hidden_last_tab[96]; // the session's only tab, which closes once a hidden pane has another
+
+static void hidden_take_out_tab(const Json *tab)
+{
+    const Json *layers = json_get(tab, "layers");
+    hidden_note_tab(tab);
+    view_change_begin();
+    hidden_take_out_layers(layers ? layers->child : NULL, NULL, NULL);
+    view_change_end();
+}
 
 static void hidden_on_last_tab(const char *window_id, const char *block_id)
 {
-    if (view_tab_json(hidden_last_tab))
+    const Json *tab = view_tab_json(hidden_last_tab);
+    if (tab && app.opt.hidden)
+    {
+        hidden_take_out_tab(tab);
+    }
+    else if (tab)
     {
         command_close_tab(hidden_last_tab);
     }
 }
 
-static void hidden_close_tab(const char *window_id)
+static void hidden_close_tab(const char *window_id, bool force)
 {
     if (app.tab_count < 2 && hidden_recent())
     {
@@ -681,16 +734,17 @@ static void hidden_close_tab(const char *window_id)
         pane_to_new_tab(hidden_recent(), "", hidden_on_last_tab);
         return;
     }
-    if ((!app.opt.hidden && !app.second_view_count) || app.tab_count < 2)
+    if (app.tab_count < 2)
+    { // (the session ends with it, as with its last window)
+        session_close_now(app.session_id, force);
+        return;
+    }
+    if (!app.opt.hidden && !app.second_view_count)
     {
         command_close_tab(window_id);
         return;
     }
-    const Json *tab = view_tab_json(window_id), *layers = json_get(tab, "layers");
-    hidden_note_tab(tab);
-    view_change_begin();
-    hidden_take_out_layers(layers ? layers->child : NULL, NULL, NULL);
-    view_change_end();
+    hidden_take_out_tab(view_tab_json(window_id));
 }
 
 // ---------------------------------------------------------------------------
@@ -743,7 +797,7 @@ static s32 hidden_delete(const char *session_id, const char *block_id, bool ask)
         }
         if (here && view_has_block(app.view, block_id))
         {
-            hidden_end_visible(block_id); // (:undo brings it back; its other windows close: views_repair)
+            hidden_end_visible(block_id, !ask); // (:undo brings it back; its other windows close: views_repair)
             return 0;
         }
         return hidden_delete_now(session_id, block_id);

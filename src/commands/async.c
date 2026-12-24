@@ -8,6 +8,8 @@ enum
     ASYNC_STDIN_MAX = 65536,     // what a pipe takes without waiting for the program to read it
     ASYNC_REAP_MS = 10,          // its pipes closed, the program not reaped yet: look again this soon...
     ASYNC_REAP_SLOW_MS = 500,    // ...and this often once it has gone on running for a second (it closed them early)
+    ASYNC_PROCESS_MAX = 32,      // programs at once (the front ends watch two pipes of each: 64)
+    ASYNC_END_MS = 100,          // how long the killed ones are waited for, when they all go
     ASYNC_DUE_MAX = 64,          // timers run in one tick (a flood waits for the next)
 };
 
@@ -65,6 +67,11 @@ static s32 async_system(const char *const *argv, const char *cwd, const char *st
         fail("stdin is at most %d bytes", ASYNC_STDIN_MAX);
         return -1;
     }
+    if (async_state.process_count >= ASYNC_PROCESS_MAX)
+    {
+        fail("at most %d programs at once", ASYNC_PROCESS_MAX);
+        return -1;
+    }
     s32 out[2] = {-1, -1}, err[2] = {-1, -1}, in[2] = {-1, -1};
     if (pipe2(out, O_CLOEXEC) || pipe2(err, O_CLOEXEC) || (stdin_text && pipe2(in, O_CLOEXEC)))
     {
@@ -76,11 +83,19 @@ static s32 async_system(const char *const *argv, const char *cwd, const char *st
         }
         return -1;
     }
+    // rextty's own signal handlers must not run in the child: one tells rextty itself to leave (:kill() at once)
+    sigset_t all_signals, signals;
+    sigfillset(&all_signals);
+    pthread_sigmask(SIG_SETMASK, &all_signals, &signals);
     pid_t pid = fork();
     if (pid == 0)
     {             // (only what is safe after fork in a program with threads: GTK's)
         setsid(); // (its own session: it can't take the terminal rextty runs in; its group is its pid, for kill)
-        signal(SIGPIPE, SIG_DFL); // (rextty ignores it, and an ignored signal stays ignored across exec)
+        for (s32 i = 1; i < 32; i++)
+        { // (SIGPIPE too: rextty ignores it, and an ignored signal stays ignored across exec)
+            signal(i, SIG_DFL);
+        }
+        pthread_sigmask(SIG_SETMASK, &signals, NULL);
         s32 null = open("/dev/null", O_RDONLY | O_CLOEXEC);
         dup2(stdin_text ? in[0] : null, 0);
         dup2(out[1], 1);
@@ -98,6 +113,7 @@ static s32 async_system(const char *const *argv, const char *cwd, const char *st
         (void)ignored;
         _exit(127);
     }
+    pthread_sigmask(SIG_SETMASK, &signals, NULL);
     async_close_pipe(&out[1]);
     async_close_pipe(&err[1]);
     async_close_pipe(&in[0]);
@@ -137,7 +153,6 @@ static bool async_kill(s32 id, s32 signal_number)
         AsyncProcess *process = &async_state.processes[i];
         if (process->id == id && process->pid > 0)
         {
-            process->killed = true;
             return async_signal(process->pid, signal_number) == 0;
         }
     }
@@ -305,11 +320,18 @@ static void async_clear(void)
         config_unref(async_state.timers[i].ref);
     }
     async_state.timer_count = 0;
+    f64 until = time_now_ms() + ASYNC_END_MS;
+    for (s32 i = 0; i < async_state.process_count; i++)
+    {
+        async_signal(async_state.processes[i].pid, SIGKILL);
+    }
     for (s32 i = 0; i < async_state.process_count; i++)
     {
         AsyncProcess *process = &async_state.processes[i];
-        async_signal(process->pid, SIGKILL);
-        waitpid(process->pid, NULL, 0); // (killed: at once)
+        while (waitpid(process->pid, NULL, WNOHANG) == 0 && time_now_ms() < until)
+        { // (at once, but for one of root's, sudo: it can't be killed, and isn't waited for)
+            usleep(1000);
+        }
         async_close_pipe(&process->out_fd), async_close_pipe(&process->err_fd);
         config_unref(process->ref);
         buffer_free(&process->out), buffer_free(&process->err);

@@ -38,9 +38,10 @@ static const char *hidden_name(const char *block_id);
 static bool hidden_from_block(const Json *block, HiddenPane *out);
 // the hidden pane focused last, NULL if there is none
 static const char *hidden_recent(void);
-// ask Rex for the session's hidden panes: waited for (the session was just attached), or before a view (run: app's
-// view_run, an older answer counts no more)
-static void hidden_fetch(void);
+// ask Rex for a session's hidden panes (the request's id), and wait for the answer: it is the one shown now
+static s64 hidden_ask(const char *session_id);
+static void hidden_take(s64 request_id);
+// the same before a view, not waited for (run: app's view_run, an older answer counts no more)
 static void hidden_request(void);
 // a block ended: true if it was a hidden pane
 static bool hidden_on_closed(const char *block_id);
@@ -52,8 +53,8 @@ static void hidden_show(const char *block_id);
 static void hidden_show_beside(const char *block_id, const char *direction, const char *side);
 // what the closing commands do: the panes leave their tab, hidden; the session's last visible pane or tab ends, and the
 // hidden pane focused last takes its place
-static void hidden_close_pane(const char *block_id);
-static void hidden_close_tab(const char *window_id);
+static void hidden_close_pane(const char *block_id, bool force);
+static void hidden_close_tab(const char *window_id, bool force);
 static void hidden_close_others(void);
 static void hidden_close_layer(const Json *layer);
 // end a pane, visible or hidden (ask: a hidden one with a program running asks first); -1 with an error

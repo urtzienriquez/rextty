@@ -1,12 +1,5 @@
 // The list of saved sessions, and the commands that save, restore and delete them.
 
-typedef struct
-{
-    char name[256], desc[300];
-    s64 at;
-    bool is_open; // (a live session has its name: restoring it switches there; saved_mark_open)
-} SavedInfo;
-
 #define SAVED_OPEN_MARK "\u25CF open" // ● (the restore list shows it as a badge)
 
 static s32 saved_count_panes(const Json *node, s32 depth, char *progs, u64 progs_size)
@@ -164,17 +157,11 @@ static inline s32 saved_print(void)
     return 0;
 }
 
-static void saved_complete(void)
+static s32 saved_list_marked(Arena *arena, SavedInfo **out)
 {
-    ArenaTemp scratch = scratch_begin(NULL);
-    SavedInfo *saves;
-    s32 save_count = saved_list(scratch.arena, &saves);
-    saved_mark_open(saves, save_count);
-    for (s32 i = 0; i < save_count; i++)
-    {
-        picker_complete_add(saves[i].name, saves[i].desc);
-    }
-    scratch_end(scratch);
+    s32 save_count = saved_list(arena, out);
+    saved_mark_open(*out, save_count);
+    return MAX(save_count, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -264,9 +251,12 @@ static s32 saved_end_held(const char *session_id)
     Buffer request = {.arena = scratch.arena};
     session_payload(&request, session_id);
     buffer_append_byte(&request, 0);
+    f64 deadline_before = saved_deadline;
+    saved_deadline = time_now_ms() + SAVED_END_MS; // (what runs in it is asked for)
     s32 process_count = 0, left = -1;
     Json *attached = rex_call_sync(&app.rex, "session.attach", (char *)request.p, 5000); // (to destroy it)
     SavedProcess *processes = attached ? saved_processes(scratch.arena, session_id, &process_count) : NULL;
+    saved_deadline = deadline_before;
     Json *ended = attached ? rex_call_sync(&app.rex, "session.destroy", (char *)request.p, 10000) : NULL;
     if (ended)
     {
@@ -381,9 +371,8 @@ static void saved_on_pick(void *context, s32 idx, const char *query, const char 
     }
 }
 
-static s32 command_sessionsave(Args *a)
+static s32 saved_save(const char *name)
 {
-    const char *name = a->rest && *a->rest ? a->rest : app.session_label;
     char msg[1024];
     s32 r = save_now(name, msg, sizeof msg);
     if (r < 0)
@@ -392,6 +381,32 @@ static s32 command_sessionsave(Args *a)
     }
     notify(r > 0, "%s", msg);
     return 0;
+}
+
+static void saved_on_confirm_save(void *context, s32 index, const char *text, const char *key)
+{
+    if (text && (text[0] == 'y' || text[0] == 'Y') && saved_save(context))
+    {
+        notify_failure("sessionsave");
+    }
+}
+
+static s32 command_sessionsave(Args *a)
+{
+    const char *name = a->rest && *a->rest ? a->rest : app.session_label;
+    char dir[1000], question[300];
+    Json *there = a->bang ? NULL : saved_load(name, dir, sizeof dir);
+    clear_error(); // (none there)
+    bool others = there && strcmp(json_get_str(there, "label", app.session_label), app.session_label);
+    snprintf(question, sizeof question, "%.100s is a save of the session %.100s: replace it? (y/n) ", name,
+             json_get_str(there, "label", ""));
+    json_free(there);
+    if (others)
+    {
+        prompt_open(question, NULL, true, saved_on_confirm_save, name, strlen(name) + 1);
+        return 0;
+    }
+    return saved_save(name);
 }
 
 static s32 command_sessionrestore(Args *a)

@@ -35,9 +35,10 @@ s32 main(void)
     spell("ctrl+b", "ctrl+b");
     spell("?", "shift+/");
     spell("<C-?>", "ctrl+shift+/");
-    { // a key with no name is refused, not bound to "?" (shift+/)
+    spell("<C-\xc3\xa9>", "ctrl+\xc3\xa9"); // (a mapping's: Rex never hears of it)
+    {                                       // a key with no name is refused, not bound to "?" (shift+/)
         char buf[64];
-        if (key_spelling_from_any("<C-\xc3\xa9>", buf, sizeof buf) || key_spelling_from_any("\x01", buf, sizeof buf))
+        if (key_spelling_from_any("\x01", buf, sizeof buf))
         {
             printf("FAIL: an unnamed key was spelled '%s'\n", buf);
             failures++;

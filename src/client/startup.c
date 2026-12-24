@@ -9,8 +9,7 @@ static s32 app_attach(const char *name, s32 depth)
     }
     else if (name)
     {
-        session_find_id(name, id, sizeof id);
-        if (!id[0] && session_create(name, id, sizeof id))
+        if (session_find_or_create(name, id, sizeof id))
         {
             return -1;
         }
@@ -83,7 +82,7 @@ static s32 app_attach(const char *name, s32 depth)
     }
     // open streams with the tickets that came along, then ask for the rest
     app.attaching = true;
-    hidden_fetch();
+    hidden_take(hidden_ask(app.session_id));
     view_apply(json_clone(view));
     for (const Json *t = json_first(r, "data_tickets"); t; t = t->next)
     {
@@ -94,17 +93,12 @@ static s32 app_attach(const char *name, s32 depth)
         {
             continue; // (the other tabs' streams open after the shown ones have come: pane_open_next)
         }
-        if (pane_open(pane, &app.rex.address, ticket))
-        {
-            LOG("pane %s: %s", pane->block_id, error_message());
-            clear_error();
-            pane->retry_at = time_now_ms() + 2000; // (app_tick asks for another ticket)
-        }
+        pane_open_paced(pane, ticket);
     }
     app.attaching = false;
     view_relayout();
     json_free(r);
-    rex_call(&app.rex, "client.set_label", "{\"label\":\"rextty\"}", NULL, NULL); // (rex do -C rextty ...)
+    rex_call(&app.rex, "client.set_label", "{\"label\":\"rextty\"}", NULL); // (rex do -C rextty ...)
     keymap_fetch();
     activity_fetch();
     return 0;
@@ -161,12 +155,12 @@ static void app_try_reconnect(void)
     }
     app.rex.on_event = event_on_rex;
     session_drop_state();
+    app.last_pane_number = 0; // (the buffers are numbered again as at a start: 1, 2, 3)
     app.had_windows = false;
     // our session by its id while it lives (another may have its name); a server that restarted without it: one
     // of that name again
     char id[96];
-    session_find_id(session_id, id, sizeof id);
-    if (app_attach(id[0] ? id : label, 0))
+    if (session_find_id(session_id, id, sizeof id) == -2 || app_attach(id[0] ? id : label, 0))
     {
         LOG("rex: reattaching: %s", error_message());
         clear_error();
@@ -194,6 +188,7 @@ static void app_finish(void)
 {
     servers_probe_end(&app.reconnect_probe);
     servers_probe_end(&app.switch_probe);
+    views_finish();
     config_teardown();
     pane_input_forget();
     keymap_free();

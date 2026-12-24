@@ -29,7 +29,7 @@ r.opt.shell = nil                   -- what new shells run, e.g. "/usr/bin/fish"
 r.opt.shell_integration = true      -- new bash shells get rextty's prompt marks (clean resizes)
 r.opt.minibuffer_lines = 10         -- choices the minibuffer shows at once (1-50)
 r.opt.window_borders = "thin"       -- split borders: "thin" (the focused window's corners rounded) or "heavy"
-r.opt.window_dim_unfocused = 0.18   -- how much the windows without the focus fade, text and background (0 to 1; false: not at all)
+r.opt.window_dim_unfocused = 0.4    -- how much the windows without the focus fade, text and background (0 to 1; false: not at all)
 r.opt.window_resize_step = 5          -- cells per :resize without a count
 r.opt.tab_base_index = 1            -- the first tab's number
 r.opt.scroll_enters_normal = true   -- scrolling back with the wheel in TERMINAL mode goes to NORMAL (and back at the bottom)
@@ -180,7 +180,7 @@ end, { pattern = "tests", desc = "say when the tests fail" })
 -- r.buffer.list({ session, tab }) / get(target) / current()
 --                                         the session's buffers (or another's, one tab's: tab = 0 is this one):
 --                                         { id, short_id, number, name, session, tab, program, buffertype, cwd, title,
---                                           focused, shown, floating, hidden, exited, exit_code, at_prompt, x, y, cols, rows }
+--                                           focused, shown, floating, hidden, exited, exit_code, at_prompt, status }
 --                                         a buffer target: 0 (the focused one), its name, its id or the end of it
 -- r.buffer.send(text, { buffer, keys, submit })  type into a buffer; keys: "<CR>", "<C-c>"; submit: paste, then Enter
 -- r.buffer.text(target, { scrollback, lines = N })  its lines, as nvim_buf_get_lines

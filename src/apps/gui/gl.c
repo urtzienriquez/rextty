@@ -315,9 +315,10 @@ static void gl_upload_atlas(s32 which)
         gl_state.tex_size[which] = a->size;
     }
     else
-    { // only the shelves used so far
-        s32 h = MIN(a->size, a->y + a->row_h + 1);
-        glTexSubImage2D(GL_TEXTURE_RECTANGLE, 0, 0, 0, a->size, h, fmt, GL_UNSIGNED_BYTE, a->data);
+    { // only the shelves that changed
+        s32 h = MIN(a->size, a->y + a->row_h + 1) - a->dirty_y;
+        glTexSubImage2D(GL_TEXTURE_RECTANGLE, 0, 0, a->dirty_y, a->size, h, fmt, GL_UNSIGNED_BYTE,
+                        a->data + (u64)a->dirty_y * (u64)a->size * (u64)a->bpp);
     }
     a->dirty = a->grew = false;
 }

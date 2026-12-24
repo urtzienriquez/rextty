@@ -249,7 +249,7 @@ static void gui_menu_on_action(GSimpleAction *action, GVariant *parameter, gpoin
     }
     else if (!strcmp(name, "paste"))
     {
-        gdk_clipboard_read_text_async(gtk_widget_get_clipboard(gui.area), NULL, gui_on_paste_done, NULL);
+        gui_paste(gtk_widget_get_clipboard(gui.area));
     }
     else if (!strcmp(name, "open-link") && gui.menu_link[0] && link_open(gui.menu_link))
     {
@@ -360,6 +360,7 @@ static void gui_on_click(GtkGestureClick *g, s32 n, f64 x, f64 y, gpointer user_
         return;
     }
     guint button = gtk_gesture_single_get_current_button(GTK_GESTURE_SINGLE(g));
+    gui.menu_click = false; // (the menu can take the release of the click that opened it)
     GhosttyMods mods = gui_mods_of(gtk_event_controller_get_current_event_state(GTK_EVENT_CONTROLLER(g)));
     s32 cx, cy;
     gui_mouse_cell(x, y, &cx, &cy);
@@ -387,10 +388,15 @@ static void gui_on_click(GtkGestureClick *g, s32 n, f64 x, f64 y, gpointer user_
     bool local = pane && (!pane_wants_mouse(pane) || (mods & GHOSTTY_MODS_SHIFT));
     if (button == 1 && local)
     {
+        u64 gen = pane->gen;
         gui_mouse_send(0, x, y, false, true);        // (focus the pane)
         app.click_plain = app.click_plain && n == 1; // (a double click selects a word; it doesn't move the cursor)
         GdkEvent *ev = gtk_event_controller_get_current_event(GTK_EVENT_CONTROLLER(g));
-        gui_selection_press(pane, x, y, ev ? gdk_event_get_time(ev) : 0, mods);
+        pane = pane_by_gen(gen); // (the user's Lua ran: it can have changed the session)
+        if (pane)
+        {
+            gui_selection_press(pane, x, y, ev ? gdk_event_get_time(ev) : 0, mods);
+        }
     }
     else if (button == 3 && local)
     {
@@ -401,7 +407,7 @@ static void gui_on_click(GtkGestureClick *g, s32 n, f64 x, f64 y, gpointer user_
     else if (button == 2 && local)
     {
         gui_mouse_send(1, x, y, false, true);
-        gdk_clipboard_read_text_async(gtk_widget_get_primary_clipboard(gui.area), NULL, gui_on_paste_done, NULL);
+        gui_paste(gtk_widget_get_primary_clipboard(gui.area));
     }
     else if (button >= 1 && button <= 3)
     {

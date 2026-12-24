@@ -52,6 +52,14 @@ static void expect_bounded(void)
     free(text);
 }
 
+static void expect_quoted(const char *text, const char *expected)
+{
+    Buffer b = {0};
+    json_quote_str(&b, text);
+    CHECK("a quoted text", b.len == strlen(expected) && !memcmp(b.p, expected, b.len));
+    buffer_free(&b);
+}
+
 s32 main(void)
 {
     expect_bounded();
@@ -75,6 +83,12 @@ s32 main(void)
     expect_num("{\"n\":1e400}", INFINITY);
     expect_bad("{\"n\":-}");
     expect_bad("{\"n\":}");
+    // Rex ends a connection that sends bytes that aren't UTF-8
+    expect_quoted("caf\xc3\xa9 \xf0\x9f\x91\x8d", "\"caf\xc3\xa9 \xf0\x9f\x91\x8d\"");
+    expect_quoted("caf\xe9 x", "\"caf\xef\xbf\xbd x\"");
+    expect_quoted("\xe9", "\"\xef\xbf\xbd\"");
+    expect_quoted("a\xe2\x82", "\"a\xef\xbf\xbd\xef\xbf\xbd\"");
+    expect_quoted("\xed\xa0\x80\"\n", "\"\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\\\"\\n\"");
     if (!failures)
     {
         printf("json: all passed\n");

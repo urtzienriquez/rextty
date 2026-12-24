@@ -81,6 +81,29 @@ static void check_mappings(void)
     type_keys("<M-b>");
     CHECK("too", lua_is("ran == 'a'"));
 
+    // keys outside ASCII, + and <, and what the shell is to get though rextty has a command of that name
+    CHECK("a key that isn't ASCII", lua_runs("rextty.keymap.set('t', 'é', note('e')); ran = ''"));
+    type_keys("é");
+    CHECK("runs its mapping", lua_is("ran == 'e'"));
+    CHECK("with alt", lua_runs("rextty.keymap.set('t', '<M-ñ>', note('n')); ran = ''"));
+    type_keys("<M-ñ>");
+    CHECK("too, with alt", lua_is("ran == 'n'"));
+    const struct
+    {
+        const char *lhs;
+        s32 count;
+    } spelled[] = {{"+<CR>", 2}, {"g+<C-a>", 3}, {"+>", 2}, {"<<Space>", 2}, {"<C-<>", 1}, {"ctrl+w>h", 2}, {"é", 1}};
+    for (u64 i = 0; i < array_count(spelled); i++)
+    {
+        Key keys[KEYMAP_MAX_KEYS];
+        CHECK(spelled[i].lhs, keymap_parse_keys(spelled[i].lhs, keys) == spelled[i].count);
+    }
+    CHECK("not the leader", !lua_runs("rextty.opt.leader = 'é'"));
+    CHECK("a shell's command", lua_runs("rextty.keymap.set('t', '<F2>', 'echo hi<CR>')"));
+    CHECK("not in NORMAL", !lua_runs("rextty.keymap.set('n', '<F2>', 'echo hi')"));
+    lua_runs("rextty.keymap.del('t', 'é'); rextty.keymap.del('t', '<M-ñ>'); rextty.keymap.del('t', '<F2>')");
+    clear_error();
+
     // recursion: what starts with its own keys isn't mapped again there; a loop ends with an error, and at once
     CHECK("its own keys first", lua_runs("ran = ''; rextty.keymap.set('t', '<M-c>', '<M-c><M-a>', { remap = true })"));
     type_keys("<M-c>");
@@ -120,6 +143,22 @@ static void check_mappings(void)
     lua_runs("ran = ''; rextty.keymap.set('t', '<M-g>', function() return '<M-a>' end, { expr = true, remap = true })");
     type_keys("<M-g>");
     CHECK("expr: the keys it returns", lua_is("ran == 'a'"));
+    lua_runs("rextty.keymap.set('t', '<M-g>', function() end, { expr = true, remap = true })");
+    type_keys("<M-g>");
+    CHECK("expr: nothing returned, nothing typed", lua_is("ran == 'a'"));
+    lua_runs("rextty.keymap.set('t', '<M-g>', function() error('no') end, { expr = true, remap = true })");
+    type_keys("<M-g>");
+    CHECK("expr: a function that fails says so", strstr(app.message, "no") && lua_is("ran == 'a'"));
+    for (s32 i = 0; i < 400; i++)
+    { // (as a bufferplugin does each time its buffer's program changes)
+        MappingOptions how = {.rhs = "x", .desc = "a buffer's own", .buffer_id = "block:other"};
+        mapping_set("n", "<M-q>", &how);
+        mapping_clear_buffer("block:other");
+    }
+    CHECK("what cleared mappings held goes", mapping_state.removed_count <= mapping_state.count + 100);
+    type_keys("<M-a>");
+    CHECK("and the others stay", lua_is("ran == 'aa'"));
+    lua_runs("ran = 'a'");
     CHECK("lists of modes and keys",
           lua_runs("rextty.keymap.set({ 'n', 't' }, { '<M-i>', '<M-m>' }, note('l'), { desc = 'listed' })") &&
               lua_is("rextty.keymap.get('n', '<M-m>').desc == 'listed'") &&

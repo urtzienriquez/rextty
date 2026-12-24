@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate src/gui/keycodes.h from Ghostty's src/input/keycodes.zig:
+"""Generate src/apps/gui/keycodes.h from Ghostty's src/input/keycodes.zig:
 XKB keycodes (what GDK reports as the hardware keycode) to libghostty-vt keys."""
 import re, sys
 zig = open(sys.argv[1]).read()

@@ -28,6 +28,29 @@ static u32 host_image_next_id = 1;
 static u64 host_image_last_signature;
 static bool have_signature, ever_sent;
 
+// An image whose pixels changed is sent again only when ten times what sending it took has passed: a program can
+// change a large one with a few bytes (an animation's next frame). Till then the host shows the old one.
+#define HOST_IMAGE_PACE 10
+static f64 host_image_resend_at; // when a changed one may go
+static bool host_image_waits;    // one waits for that
+static u32 host_image_turn;      // the host's ID of the one that has waited longest: it goes first (0: none waits)
+
+static bool host_images_due(void)
+{
+    return host_image_waits && time_now_ms() >= host_image_resend_at;
+}
+
+// the wait for events (ms, -1: no end), at most till an image is due
+static s32 host_images_timeout(s32 timeout)
+{
+    if (!host_image_waits)
+    {
+        return timeout;
+    }
+    s32 left = (s32)MAX(host_image_resend_at - time_now_ms(), 0) + 1;
+    return timeout < 0 ? left : MIN(timeout, left);
+}
+
 // images are on the host's screen (it mustn't scroll rows under them: they'd move with the text)
 static bool host_images_shown(void)
 {
@@ -88,13 +111,30 @@ static bool host_image_transmit(Buffer *out, u32 hid, const ImagePixels *px)
 // the host's ID for a pane's image, sending it first if the host doesn't have it
 static u32 host_image_show(Buffer *out, Pane *pane, const PaneImage *m)
 {
+    static s32 next; // (they are asked for in the same order each time: the one after the last is it, mostly)
+    HostImage *old = NULL;
     for (s32 i = 0; i < host_image_count; i++)
     {
-        if (host_images[i].pane == pane->gen && host_images[i].id == m->id && host_images[i].gen == m->gen)
+        s32 at = (next + i) % host_image_count;
+        HostImage *image = &host_images[at];
+        if (image->pane == pane->gen && image->id == m->id)
         {
-            host_images[i].used = true;
-            return host_images[i].hid;
+            old = image;
+            if (image->gen == m->gen)
+            {
+                next = at + 1;
+                image->used = true;
+                return image->hid;
+            }
         }
+    }
+    f64 began = time_now_ms();
+    if (old && (began < host_image_resend_at || (host_image_turn && host_image_turn != old->hid)))
+    {
+        host_image_turn = host_image_turn ? host_image_turn : old->hid;
+        host_image_waits = true;
+        old->used = true;
+        return old->hid;
     }
     ImagePixels px;
     if (!pane_image_pixels(pane, m->id, &px))
@@ -109,6 +149,11 @@ static u32 host_image_show(Buffer *out, Pane *pane, const PaneImage *m)
     if (!host_image_transmit(out, hid, &px))
     {
         return 0;
+    }
+    if (old)
+    {
+        host_image_resend_at = began + (time_now_ms() - began) * (HOST_IMAGE_PACE + 1);
+        host_image_turn = 0;
     }
     *arena_array_push(host_image_arena, host_images, host_image_count, host_image_capacity) =
         (HostImage){pane->gen, m->id, m->gen, hid, true};
@@ -156,70 +201,6 @@ static u64 host_image_signature(s32 clip_bottom)
     return h;
 }
 
-// What covers a pane's images: the floats above it, and the boxes over everything (a
-// message, the clue box). A visible rectangle (pane pixels) less those, in pieces.
-typedef struct
-{
-    s64 x0, y0, x1, y1;
-} Rect;
-#define MAX_PIECES 32
-
-static s32 host_image_subtract(Rect *r, s32 n, Rect c)
-{
-    Rect out[MAX_PIECES];
-    s32 k = 0;
-    for (s32 i = 0; i < n; i++)
-    {
-        Rect a = r[i];
-        if (c.x1 <= a.x0 || c.x0 >= a.x1 || c.y1 <= a.y0 || c.y0 >= a.y1)
-        { // (apart: as it is)
-            if (k < MAX_PIECES)
-            {
-                out[k++] = a;
-            }
-            continue;
-        }
-        Rect parts[4] = {{a.x0, a.y0, a.x1, c.y0},                        // above
-                         {a.x0, c.y1, a.x1, a.y1},                        // below
-                         {a.x0, MAX(a.y0, c.y0), c.x0, MIN(a.y1, c.y1)},  // left
-                         {c.x1, MAX(a.y0, c.y0), a.x1, MIN(a.y1, c.y1)}}; // right
-        for (s32 j = 0; j < 4; j++)
-        {
-            if (parts[j].x0 < parts[j].x1 && parts[j].y0 < parts[j].y1 && k < MAX_PIECES)
-            {
-                out[k++] = parts[j];
-            }
-        }
-    }
-    memcpy(r, out, sizeof *out * (u64)k);
-    return k;
-}
-
-static s32 host_image_uncovered(const Pane *pane, Rect vis, Rect *r, s32 cw, s32 ch)
-{
-    r[0] = vis;
-    s32 n = 1;
-    for (s32 i = 0; i < app.float_count && n; i++)
-    {
-        if (i + 1 <= pane->z)
-        {
-            continue; // (a float under it, or its own)
-        }
-        const FloatLayer *f = &app.floats[i];
-        Rect c = {(s64)(f->x - pane->x) * cw, (s64)(f->y - pane->y) * ch, (s64)(f->x + f->w - pane->x) * cw,
-                  (s64)(f->y + f->h - pane->y) * ch};
-        n = host_image_subtract(r, n, c);
-    }
-    for (s32 i = 0; i < app.overlay_count && n; i++)
-    {
-        const OverlayBox *b = &app.overlays[i];
-        Rect c = {(s64)(b->x - pane->x) * cw, (s64)(b->y - pane->y) * ch, (s64)(b->x + b->w - pane->x) * cw,
-                  (s64)(b->y + b->h - pane->y) * ch};
-        n = host_image_subtract(r, n, c);
-    }
-    return n;
-}
-
 // the host's z for a layer: below the cell backgrounds, below the text, above it
 static s32 host_image_z(const PaneImage *m)
 {
@@ -252,10 +233,11 @@ static void host_image_frame(Buffer *out, bool repaint)
         have_signature = false, was_count = 0;
     }
     u64 sig = host_image_signature(bottom);
-    if (have_signature && sig == host_image_last_signature)
+    if (have_signature && sig == host_image_last_signature && !host_images_due())
     {
         return;
     }
+    host_image_waits = false;
     have_signature = true, host_image_last_signature = sig;
     for (s32 i = 0; i < host_image_count; i++)
     {
@@ -269,25 +251,17 @@ static void host_image_frame(Buffer *out, bool repaint)
     for (s32 i = 0; cw > 0 && ch > 0 && i < app.pane_count; i++)
     {
         Pane *pane = app.panes[i];
-        s32 vis_w = MIN(pane->w, app.scr.cols - pane->x), vis_h = MIN(pane->h, bottom - pane->y);
-        if (!pane->image_count || vis_w <= 0 || vis_h <= 0 || pane->x < 0 || pane->y < 0)
+        if (pane->x < 0 || pane->y < 0)
         {
             continue;
         }
-        s64 X1 = (s64)vis_w * cw, Y1 = (s64)vis_h * ch;
         for (s32 k = 0; k < pane->image_count; k++)
         {
             const PaneImage *m = &pane->imgs[k];
             s64 dx0 = (s64)m->col * cw + m->ox, dy0 = (s64)m->row * ch + m->oy;
-            s64 dx1 = dx0 + m->w, dy1 = dy0 + m->h;
-            Rect vis = {MAX(dx0, 0), MAX(dy0, 0), MIN(dx1, X1), MIN(dy1, Y1)};
-            if (vis.x0 >= vis.x1 || vis.y0 >= vis.y1)
-            {
-                continue;
-            }
-            Rect pieces[MAX_PIECES];
-            s32 npieces = host_image_uncovered(pane, vis, pieces, cw, ch);
-            for (s32 q = 0; q < npieces; q++)
+            ImageRect pieces[IMAGE_PIECES_MAX];
+            s32 piece_count = pane_image_pieces(pane, m, bottom, cw, ch, pieces);
+            for (s32 q = 0; q < piece_count; q++)
             {
                 s64 cx0 = pieces[q].x0, cy0 = pieces[q].y0, cx1 = pieces[q].x1, cy1 = pieces[q].y1;
                 // the part of the image that shows, in its own pixels
@@ -314,15 +288,10 @@ static void host_image_frame(Buffer *out, bool repaint)
             }
         }
     }
-    // take away the placements of the last frame that weren't redone
+    // take away the placements of the last frame that weren't redone (their pids are 1, 2, 3... in both lists)
     for (s32 i = 0; i < was_count; i++)
     {
-        bool kept = false;
-        for (s32 j = 0; j < placed_count && !kept; j++)
-        {
-            kept = host_placed[j].hid == host_placed_before[i].hid && host_placed[j].pid == host_placed_before[i].pid;
-        }
-        if (!kept)
+        if (i >= placed_count || host_placed[i].hid != host_placed_before[i].hid)
         {
             buffer_printf(out, "\x1b_Ga=d,d=i,i=%u,p=%u,q=2\x1b\\", host_placed_before[i].hid,
                           host_placed_before[i].pid);
@@ -335,6 +304,10 @@ static void host_image_frame(Buffer *out, bool repaint)
         HostImage *h = &host_images[i];
         Pane *pane = h->used ? NULL : pane_by_gen(h->pane);
         bool stale = !h->used && (!pane || !pane_image_exists(pane, h->id) || pane_image_gen(pane, h->id) != h->gen);
+        if (!h->used && h->hid == host_image_turn)
+        {
+            host_image_turn = 0; // (out of sight: the others don't wait for it)
+        }
         if (stale)
         {
             buffer_printf(out, "\x1b_Ga=d,d=I,i=%u,q=2\x1b\\", h->hid);
@@ -372,5 +345,5 @@ static void host_image_finish(Buffer *out)
     host_image_arena = NULL;
     host_images = NULL, host_placed = host_placed_before = NULL;
     host_image_count = placed_count = was_count = host_image_capacity = placed_capacity = was_capacity = 0;
-    ever_sent = have_signature = false;
+    ever_sent = have_signature = host_image_waits = false, host_image_turn = 0;
 }

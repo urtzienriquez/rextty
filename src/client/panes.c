@@ -109,9 +109,45 @@ static s32 pane_float_at(s32 x, s32 y)
     return -1;
 }
 
+// Opens a pane's stream. The handshake is waited for: a server that answers none is tried for one pane, not for each,
+// and less and less. (A refusal comes at once: the others are tried.)
+static void pane_open_paced(Pane *pane, const char *ticket)
+{
+    static struct
+    {
+        u64 connection; // the server it was about
+        f64 wait_until;
+        s32 fails;
+    } slow;
+    f64 began = time_now_ms();
+    if (slow.connection != app.rex.connection)
+    {
+        slow.connection = app.rex.connection, slow.wait_until = 0, slow.fails = 0;
+    }
+    if (began < slow.wait_until)
+    {
+        pane->retry_at = slow.wait_until;
+        return;
+    }
+    if (!pane_open(pane, &app.rex.address, ticket))
+    {
+        slow.fails = 0;
+        return;
+    }
+    LOG("pane %s: %s", pane->block_id, error_message());
+    clear_error();
+    f64 now = time_now_ms();
+    pane->retry_at = now + 2000; // (app_tick asks for another ticket)
+    if (now - began >= PANE_HANDSHAKE_MS / 2)
+    {
+        slow.fails = MIN(slow.fails + 1, 5);
+        slow.wait_until = pane->retry_at = now + (1000 << slow.fails);
+    }
+}
+
 static void pane_on_ticket(void *context, const Json *payload, const Json *error)
 {
-    Pane *pane = pane_by_gen((u64)(uintptr_t)context);
+    Pane *pane = pane_by_gen(*(const u64 *)context);
     if (!pane)
     {
         return; // (gone meanwhile)
@@ -125,12 +161,7 @@ static void pane_on_ticket(void *context, const Json *payload, const Json *error
         pane->retry_at = time_now_ms() + 2000;
         return;
     }
-    if (pane_open(pane, &app.rex.address, ticket))
-    {
-        LOG("pane %s: %s", pane->block_id, error_message());
-        clear_error();
-        pane->retry_at = time_now_ms() + 2000;
-    }
+    pane_open_paced(pane, ticket);
 }
 
 static bool pane_needs_stream(const Pane *pane);
@@ -163,7 +194,7 @@ static void pane_request_ticket(Pane *pane)
     json_kv(&b, "session_id", app.session_id);
     json_kv(&b, "block_id", pane->block_id);
     buffer_append_byte(&b, '}');
-    if (!rex_call(&app.rex, "data.connect", (char *)b.p, pane_on_ticket, (void *)(uintptr_t)pane->gen))
+    if (!rex_call_with(&app.rex, "data.connect", (char *)b.p, pane_on_ticket, NULL, &pane->gen, sizeof pane->gen))
     {
         pane->ticket_pending = true;
     }
@@ -305,13 +336,14 @@ static s32 pane_text(const char *session_id, const char *block_id, bool scrollba
     return 0;
 }
 
-static void pane_block_method_with(const char *block_id, const char *method, const char *args_json, RexReply cb,
-                                   const void *context, u64 context_size)
+static s32 pane_block_method_with(const char *block_id, const char *method, const char *args_json, RexReply cb,
+                                  const void *context, u64 context_size)
 {
     Buffer b = {0};
     pane_block_method_payload(&b, app.session_id, block_id, method, args_json);
-    rex_call_with(&app.rex, "block.method", (char *)b.p, cb, NULL, context, context_size);
+    s32 result = rex_call_with(&app.rex, "block.method", (char *)b.p, cb, NULL, context, context_size);
     buffer_free(&b);
+    return result;
 }
 
 // a pane can be squeezed to one column, but its terminal stays at least this wide
@@ -487,7 +519,7 @@ static void pane_own_blocks(void)
     buffer_append_text(&b, "]}");
     if (n)
     {
-        rex_call(&app.rex, "session.own_block", (char *)b.p, NULL, NULL);
+        rex_call(&app.rex, "session.own_block", (char *)b.p, NULL);
     }
     buffer_free(&b);
 }

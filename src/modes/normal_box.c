@@ -232,9 +232,10 @@ static bool normal_box_has_text_after(Point p)
 {
     for (s32 x = p.x, right = normal_box_right(p.y); x < right; x++)
     {
-        if (!normal_is_blank(normal_codepoint_at((Point){x, p.y})))
+        u32 c = normal_codepoint_at((Point){x, p.y});
+        if (!normal_is_blank(c))
         {
-            return !normal_walk_is_suggestion((Point){x, p.y});
+            return !normal_walk_is_line_drawing(c) && !normal_walk_is_suggestion((Point){x, p.y});
         }
     }
     return false;
@@ -351,6 +352,7 @@ static WalkResult normal_box_done(void)
 static WalkResult normal_box_give_up(void)
 {
     normal_box_refuse();
+    normal_edit.held_count = 0; // (typed for the change: not commands, nor for the text as it is)
     normal_box.to_type = false;
     normal_box.has_cursor = false;
     return normal_box_go(normal_box_kept[KEPT_CURSOR], false, BOX_RETURN);
@@ -603,7 +605,8 @@ static WalkResult normal_box_next(WalkResult result)
             normal_box.step = BOX_LINE_START;
             return normal_box_has_text_before(program) ? normal_walk_line(program, false) : WALK_THERE;
         case BOX_LINE_START:
-            if (normal_point_compare(program, *a) > 0)
+            if (normal_point_compare(program, *a) > 0 ||
+                (normal_box_has_text_before(program) && normal_walk_stands_after_text(program)))
             {
                 return normal_box_give_up();
             }
@@ -624,8 +627,8 @@ static WalkResult normal_box_next(WalkResult result)
             normal_box.step = BOX_LINE_END;
             return normal_box_has_text_after(program) ? normal_walk_line(program, true) : WALK_THERE;
         case BOX_LINE_END:
-            if (normal_point_compare(program, *b) < 0)
-            {
+            if (normal_point_compare(program, *b) < 0 || normal_box_has_text_after(program))
+            { // (or it didn't go to the end: not yet, or it can't)
                 return normal_box_give_up();
             }
             *b = program;
@@ -907,12 +910,17 @@ static void normal_box_put(s32 cmd, s32 count, Point at, Point after)
         notify(true, "too long to put here (at most %d characters)", BOX_MAX_TEXT);
         return;
     }
-    normal_box_begin(OP_NONE, cmd);
     Point program = normal_program_cursor();
     bool empty = !normal_box_has_text_after((Point){normal_walk_text_start(at.y), at.y}) ||
                  (at.y == program.y && !normal_walk_can_reach(program, (Point){0, at.y}) &&
                   !normal_box_has_text_after(program)); // (nothing typed)
-    normal_box.lines = normal_state.register_lines && !empty;
+    bool lines = normal_state.register_lines && !empty;
+    if (normal_edit_asks_lines(cmd, count, lines ? "\n" : (const char *)text->p, lines ? 1 : size))
+    {
+        return;
+    }
+    normal_box_begin(OP_NONE, cmd);
+    normal_box.lines = lines;
     s32 indent = normal_state.register_lines ? normal_box_indent((const char *)text->p, size) : 0;
     for (s32 i = 0; i < count; i++)
     {
@@ -1024,7 +1032,6 @@ static void normal_box_insert(s32 cmd, Point at, Point after)
 
 static void normal_box_command(s32 cmd, s32 count, u32 ch)
 {
-    normal_row_text.valid = false;
     s32 n = MAX(count, 1);
     Point at = normal_state.cur, program = normal_program_cursor();
     s32 end = normal_walk_text_end(at.y, at.x);

@@ -349,7 +349,8 @@ static void view_relayout(void)
                 }
                 if (!strcmp(json_get_str(l, "state", "normal"), "minimized") ||
                     app.float_count == (s32)array_count(app.floats))
-                { // (not shown: kept, hidden)
+                { // (not shown: kept, hidden; not one of the last float's)
+                    view_placing_z = 0;
                     view_layout_hidden(json_get(l, "layout"), 0);
                     continue;
                 }
@@ -374,6 +375,7 @@ static void view_relayout(void)
                 f->h = MIN((s32)(bh * app.height + 0.5), app.top + app.height - f->y);
                 if (f->w < 4 || f->h < 3)
                 { // (too small to draw: kept, hidden)
+                    view_placing_z = 0;
                     view_layout_hidden(json_get(l, "layout"), 0);
                     continue;
                 }

@@ -66,6 +66,7 @@ typedef struct
     bool help;                       // <F1>: its keys are shown
     char badge[32];                  // PickerOptions.badge
     char refresh[32];                // PickerOptions.refresh
+    bool refresh_due;                // what it lists changed: made again in the next tick
     bool keep_order, input, confirm;
     CompleteFn complete;
     void (*changed)(void *context, const char *text);
@@ -73,7 +74,7 @@ typedef struct
     s32 moved_item; // the item moved last told of
     s32 history;    // which history (-1: none), and where in it we are
     s32 hpos;
-    char hprefix[256];     // what was typed before going up: only lines that start with it
+    Buffer typed;          // what was typed before going up: only lines that start with it
     bool listed;           // input mode: tab showed the choices (an edit hides them)
     bool in_history;       // (going through the history: not an edit)
     Arena *items_arena;    // the choices, given back when they are cleared
@@ -105,8 +106,9 @@ static s32 picker_open_desc(const char *const *items, const char *const *descs, 
 static s32 picker_open(const char *const *items, s32 n, const PickerOptions *o, PickDone done, const void *context,
                        u64 context_size);
 static void picker_close(void);
-// the open list, if the command named made it, made again (what it lists changed), with what was typed kept
+// the open list, if the command named made it, is made again in the next tick (what it lists changed)
 static void picker_refresh(const char *command);
+static void picker_refresh_tick(void);
 static void picker_text(const char *s, u64 n);
 static void picker_key(Key k);
 // the minibuffer's first row (the screen's height when closed)

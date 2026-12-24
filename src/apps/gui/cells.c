@@ -130,6 +130,10 @@ static void gui_cells_build_row(s32 y, s32 cursor_x, Row *r)
             continue;
         }
         c->ncp = gui_cells_decode_utf8(sc->text, sc->len, c->cp, MAX_CPS);
+        if (c->ncp && c->cp[0] == 0x10EEEE)
+        { // (the place of a part of an image: the image is drawn there)
+            c->ncp = 0;
+        }
         if (c->ncp == 1 && c->cp[0] == ' ')
         {
             c->ncp = 0;

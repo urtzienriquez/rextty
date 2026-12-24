@@ -27,32 +27,55 @@ static s32 session_list_from(Rex *rex, Arena *arena, SessionInfo **out)
     return n;
 }
 
-// the session with this name or id: its id (and label); -1 when there is none
+static s32 session_index(const SessionInfo *sessions, s32 count, const char *name, s32 *same_name_count)
+{
+    s32 found = -1;
+    *same_name_count = 0;
+    for (s32 i = 0; i < count; i++)
+    {
+        if (!strcmp(sessions[i].id, name))
+        { // (an id before a name)
+            *same_name_count = 1;
+            return i;
+        }
+        if (!strcmp(sessions[i].label, name))
+        {
+            found = found < 0 ? i : found;
+            ++*same_name_count;
+        }
+    }
+    return found;
+}
+
+// the session with this name or id: its id (and label); -1 when there is none, -2 when the server didn't answer
 static s32 session_find_labeled(const char *name, char *id, u64 n, char *label, u64 ln)
 {
     ArenaTemp scratch = scratch_begin(NULL);
     SessionInfo *v;
     s32 count = session_list(scratch.arena, &v);
     id[0] = 0;
-    for (s32 i = 0; i < count; i++)
+    s32 same_name_count, i = session_index(v, count, name, &same_name_count);
+    if (i >= 0)
     {
-        if (!strcmp(v[i].label, name) || !strcmp(v[i].id, name))
+        copy_text(id, n, v[i].id);
+        if (label)
         {
-            snprintf(id, n, "%s", v[i].id);
-            if (label)
-            {
-                snprintf(label, ln, "%s", v[i].label);
-            }
-            break;
+            copy_text(label, ln, v[i].label);
         }
     }
     scratch_end(scratch);
-    return id[0] ? 0 : -1;
+    return i >= 0 ? 0 : count < 0 ? -2 : -1;
 }
 
 static s32 session_find_id(const char *name, char *id, u64 n)
 {
     return session_find_labeled(name, id, n, NULL, 0);
+}
+
+static s32 session_find_or_create(const char *name, char *id, u64 n)
+{
+    s32 found = session_find_id(name, id, n);
+    return found == -1 ? session_create(name, id, n) : found; // (no answer isn't "none": two would have the name)
 }
 
 static s32 session_create(const char *label, char *id, u64 n)
@@ -141,7 +164,7 @@ static void session_send(const char *method, const char *session_id)
 {
     Buffer b = {0};
     session_payload(&b, session_id);
-    rex_call(&app.rex, method, (char *)b.p, NULL, NULL);
+    rex_call(&app.rex, method, (char *)b.p, NULL);
     buffer_free(&b);
 }
 
@@ -236,6 +259,7 @@ static s32 session_switch_from(const char *id, bool keep)
     session_payload(&b, id);
     app.switch_at = time_now_ms(), app.switch_shown = false;
     view_switch_note("session");
+    s64 hidden_request_id = hidden_ask(id); // (before attaching: one wait for the two answers)
     Json *r = rex_call_sync(&app.rex, "session.attach", (char *)b.p, 10000);
     buffer_free(&b);
     if (!r)
@@ -268,7 +292,7 @@ static s32 session_switch_from(const char *id, bool keep)
     {
         session_restore_pane(app.panes[i]); // (they are this session's from here on: requests name it)
     }
-    hidden_fetch();
+    hidden_take(hidden_request_id);
     view_apply(json_clone(view));
     json_free(r);
     app_redraw_all();

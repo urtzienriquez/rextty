@@ -727,6 +727,16 @@ static void screen_flush_scroll(Screen *s, Buffer *out)
     {
         return;
     }
+    s32 changed = 0; // (a scroll changes a good part of the rows, typing one: comparing costs a tenth of hashing)
+    for (s32 y = 0; y < rows; y++)
+    {
+        u64 first = (u64)y * (u64)cols;
+        changed += memcmp(&s->cur[first], &s->prev[first], (u64)cols * sizeof *s->cur) != 0;
+    }
+    if (changed <= rows / 4)
+    {
+        return;
+    }
     ArenaTemp scratch = scratch_begin(NULL);
     u64 *now = arena_push_array(scratch.arena, u64, rows), *was = arena_push_array(scratch.arena, u64, rows);
     for (s32 y = 0; y < rows; y++)
@@ -838,6 +848,15 @@ static inline void screen_flush(Screen *s, Buffer *out, Pane *cursor_pane)
                 style = *c;
                 style_known = true;
             }
+            bool joined = c->len > utf8_len((u8)c->text[0]); // (hosts differ in how wide they draw it)
+            if (joined && c->width == 2)
+            { // (one that draws it narrower leaves the second cell as it was)
+                buffer_printf(out, "  \x1b[%d;%dH", y + 1, x + 1);
+            }
+            for (s32 i = x + c->width; joined && i < MIN(x + 6, s->cols); i++)
+            { // (and one that draws it wider writes over the next ones: drawn again)
+                prev[i].len = 0, prev[i].width = 3;
+            }
             if (c->len)
             {
                 buffer_append(out, c->text, c->len);
@@ -852,7 +871,7 @@ static inline void screen_flush(Screen *s, Buffer *out, Pane *cursor_pane)
             {
                 prev[x + 1] = cur[x + 1];
             }
-            cx = x + adv;
+            cx = joined ? -1 : x + adv; // (the next one says its place)
             cy = y;
             if (c->width == 2)
             {

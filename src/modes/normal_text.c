@@ -22,6 +22,11 @@ enum
 };
 static const char *const normal_op_keys[] = {"", "y", "d", "c", "g~", "gu", "gU"}; // (as the bar shows them)
 
+typedef struct
+{
+    Point start, end; // (the cells)
+} Match;
+
 static struct
 {
     bool on;
@@ -52,10 +57,11 @@ static struct
     // search
     GhosttySearch search;
     bool search_back;
-    Arena *match_arena; // the matches, first to last (their start and end cells)
-    Point *match_start, *match_end;
+    Arena *match_arena; // the matches, first to last
+    Match *matches;
     s32 match_count;
-    s32 cur_match; // the one we're on (-1)
+    bool match_more; // there are more than are kept (SEARCH_MATCHES_MAX)
+    s32 cur_match;   // the one we're on (-1)
     bool search_typing;
     Point saved; // where / started
     u64 saved_off;
@@ -79,8 +85,10 @@ static u64 view_off, view_len;
 
 #define MAX_ROW_CELLS 2048
 static struct
-{
+{ // (read again when its pane has had output since, or has other rows)
     s32 y;
+    u64 pane_gen, output_count;
+    s32 rows, width;
     bool valid, wrap;
     s32 sem;
     u32 cp[MAX_ROW_CELLS];
@@ -93,10 +101,6 @@ static struct
 // the text read next is this pane's (it has a terminal)
 static void normal_read_pane(Pane *pane)
 {
-    if (normal_pane != pane)
-    {
-        normal_row_text.valid = false;
-    }
     normal_pane = pane;
     normal_term = pane->term;
     u16 cols = 0;
@@ -135,9 +139,24 @@ static bool normal_grid_ref(s32 x, s32 y, GhosttyGridRef *ref)
     return ghostty_terminal_grid_ref(normal_term, pt, ref) == GHOSTTY_SUCCESS;
 }
 
+// what the shell's marks (OSC 133) make of a row: one flag, without reading its cells
+static GhosttyRowSemanticPrompt normal_row_semantic(s32 y)
+{
+    GhosttyRowSemanticPrompt semantic = GHOSTTY_ROW_SEMANTIC_NONE;
+    GhosttyGridRef ref;
+    GhosttyRow row;
+    if (normal_grid_ref(0, y, &ref) && ghostty_grid_ref_row(&ref, &row) == GHOSTTY_SUCCESS)
+    {
+        ghostty_row_get(row, GHOSTTY_ROW_DATA_SEMANTIC_PROMPT, &semantic);
+    }
+    return semantic;
+}
+
 static bool normal_load_row(s32 y)
 {
-    if (normal_row_text.valid && normal_row_text.y == y)
+    if (normal_row_text.valid && normal_row_text.y == y && normal_row_text.pane_gen == normal_pane->gen &&
+        normal_row_text.output_count == normal_pane->output_count && normal_row_text.rows == normal_rows &&
+        normal_row_text.width == normal_width)
     {
         return true;
     }
@@ -153,13 +172,10 @@ static bool normal_load_row(s32 y)
     }
     GhosttyRow row;
     normal_row_text.wrap = false;
-    normal_row_text.sem = GHOSTTY_ROW_SEMANTIC_NONE;
+    normal_row_text.sem = (s32)normal_row_semantic(y);
     if (ghostty_grid_ref_row(&ref, &row) == GHOSTTY_SUCCESS)
     {
         ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP, &normal_row_text.wrap);
-        GhosttyRowSemanticPrompt sp = GHOSTTY_ROW_SEMANTIC_NONE;
-        ghostty_row_get(row, GHOSTTY_ROW_DATA_SEMANTIC_PROMPT, &sp);
-        normal_row_text.sem = (s32)sp;
     }
     for (s32 x = 0; x < normal_width && x < MAX_ROW_CELLS; x++)
     {
@@ -176,7 +192,7 @@ static bool normal_load_row(s32 y)
             ghostty_cell_get(cell, GHOSTTY_CELL_DATA_SEMANTIC_CONTENT, &content);
             ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CONTENT_TAG, &tag);
         }
-        normal_row_text.cp[x] = cp;
+        normal_row_text.cp[x] = cp == 0x7f ? 0 : cp; // (a DEL that was printed: typed back, it would erase)
         normal_row_text.tail[x] = wide == GHOSTTY_CELL_WIDE_SPACER_TAIL;
         normal_row_text.more[x] = tag == GHOSTTY_CELL_CONTENT_CODEPOINT_GRAPHEME;
         normal_row_text.input[x] = content == GHOSTTY_CELL_SEMANTIC_INPUT;
@@ -186,6 +202,8 @@ static bool normal_load_row(s32 y)
         }
     }
     normal_row_text.y = y;
+    normal_row_text.pane_gen = normal_pane->gen, normal_row_text.output_count = normal_pane->output_count;
+    normal_row_text.rows = normal_rows, normal_row_text.width = normal_width;
     normal_row_text.valid = true;
     return true;
 }
@@ -408,7 +426,6 @@ static void normal_cursor_to_bottom(void)
     ghostty_terminal_scroll_viewport(normal_term, bottom);
     normal_begin(); // (view_off, view_len)
     normal_pane->dirty = true;
-    normal_row_text.valid = false; // (the output changed the rows)
     s32 y = normal_last_line();
     normal_state.cur = (Point){normal_first_char(y), y};
     normal_state.want_x = normal_state.cur.x;
@@ -457,18 +474,57 @@ static bool normal_track_take(GhosttyTrackedGridRef *ref, Point *p)
 static struct
 {
     GhosttyTrackedGridRef cursor, anchor, top;
-    bool held;     // the view was at the bottom: it goes back to top
-    Point cur;     // where the cursor was
-    Point program; // and the program's
-    s32 rows;      // the rows there were
+    GhosttyTrackedGridRef history; // the scrollback's last row: how far the rows moved up when the oldest went, and
+    s32 history_y;                 // whether the program cleared it
+    bool held;                     // the view was at the bottom: it goes back to top
+    Point cur;                     // where the cursor was
+    Point program;                 // and the program's
+    s32 rows;                      // the rows there were
+    GhosttyTerminalScreen screen;  // the one shown: the points are its
 } normal_hold;
+
+static GhosttyTerminalScreen normal_screen(GhosttyTerminal term)
+{
+    GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
+    ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
+    return screen;
+}
 
 static void normal_hold_drop(void)
 {
     ghostty_tracked_grid_ref_free(normal_hold.cursor); // (NULL: nothing)
     ghostty_tracked_grid_ref_free(normal_hold.anchor);
     ghostty_tracked_grid_ref_free(normal_hold.top);
-    normal_hold.cursor = normal_hold.anchor = normal_hold.top = NULL;
+    ghostty_tracked_grid_ref_free(normal_hold.history);
+    normal_hold.cursor = normal_hold.anchor = normal_hold.top = normal_hold.history = NULL;
+}
+
+// The scrollback's last row (NULL: there is none). It goes only when the program clears the scrollback, or when all of
+// it was replaced: at the limit the oldest rows go, some hundreds at once.
+static GhosttyTrackedGridRef normal_track_history(s32 *y)
+{
+    *y = normal_rows - (s32)view_len - 1;
+    return *y >= 0 ? normal_track_point((Point){0, *y}) : NULL;
+}
+
+// rows came above the text, or went (rows < 0): what is kept by its row goes with it
+static void normal_rows_moved(s32 rows)
+{
+    normal_state.saved.y = MAX(normal_state.saved.y + rows, 0);
+    normal_state.saved_off = (u64)MAX((s64)normal_state.saved_off + rows, 0);
+    normal_state.yank_start.y += rows, normal_state.yank_end.y += rows;
+    s32 gone = 0;
+    for (s32 i = 0; i < normal_state.match_count; i++)
+    {
+        normal_state.matches[i].start.y += rows, normal_state.matches[i].end.y += rows;
+        gone += normal_state.matches[i].start.y < 0;
+    }
+    if (gone)
+    { // (they are in order)
+        normal_state.matches += gone;
+        normal_state.match_count -= gone;
+        normal_state.cur_match = MAX(normal_state.cur_match - gone, -1);
+    }
 }
 
 static void normal_history_grew(Pane *pane, s32 rows)
@@ -477,14 +533,8 @@ static void normal_history_grew(Pane *pane, s32 rows)
     {
         return;
     }
-    normal_state.cur.y += rows, normal_state.anchor.y += rows, normal_state.saved.y += rows;
-    normal_state.saved_off += (u64)rows;
-    normal_state.yank_start.y += rows, normal_state.yank_end.y += rows;
-    for (s32 i = 0; i < normal_state.match_count; i++)
-    {
-        normal_state.match_start[i].y += rows, normal_state.match_end[i].y += rows;
-    }
-    normal_row_text.valid = false;
+    normal_state.cur.y += rows, normal_state.anchor.y += rows;
+    normal_rows_moved(rows);
     app.bar_dirty = true; // (the bar's line and count)
 }
 

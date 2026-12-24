@@ -105,7 +105,10 @@ static Pane *app_pane_by_gen(u64 gen)
 static s32 app_tick(void)
 {
     f64 began = time_now_ms();
-    f64 edit_due = 0; // (keys waiting for a change to be drawn: when they go on regardless)
+    f64 edit_due = 0;    // (keys waiting for a change to be drawn: when they go on regardless)
+    f64 search_due = 0;  // (a search of a long history goes on)
+    f64 jump_due = 0;    // (a jump waiting for its pane's text)
+    key_flush_forward(); // (what was typed goes to the pane it was typed in, before a message can move the focus)
     if (app.reconnecting && time_now_ms() >= app.reconnect_at)
     {
         app_try_reconnect();
@@ -116,9 +119,11 @@ static s32 app_tick(void)
     {
         rex_drain(&app.rex);
         navigation_run_deferred();
-        jump_tick();
+        jump_due = jump_tick();
         edit_due = normal_edit_tick();
+        search_due = normal_search_tick();
     }
+    picker_refresh_tick();
     mode_trip_check(); // (a trip's command finished outside a key: a minibuffer closed by a callback)
     key_flush_forward();
     autocmd_emit_queued();
@@ -135,6 +140,14 @@ static s32 app_tick(void)
     if (edit_due)
     {
         wake = MIN(wake, edit_due);
+    }
+    if (search_due)
+    {
+        wake = MIN(wake, search_due);
+    }
+    if (jump_due)
+    {
+        wake = MIN(wake, jump_due);
     }
     if (app.pane_sizes_at && now >= app.pane_sizes_at)
     { // (the window has the size it keeps)
@@ -220,8 +233,8 @@ static s32 app_tick(void)
     {
         pane_open_next();
     }
-    if (app.hold_until)
-    {
+    if (app.hold_until > now)
+    { // (past: a frame is due, and the window may be out of sight, drawing none)
         wake = MIN(wake, app.hold_until);
     }
     f64 compress_began = time_now_ms();
@@ -233,6 +246,11 @@ static s32 app_tick(void)
     for (s32 i = 0; i < pane_count_streams(); i++)
     {
         Pane *pane = pane_stream_at(i);
+        if (pane->waiting.len)
+        { // (output that came in the last turn; its stream may say nothing more)
+            app_pane_readable(pane);
+            wake = pane->waiting.len ? now : wake;
+        }
         if (pane_history_restore(pane, restore_stop))
         {
             wake = now; // (the rest after a look at input, and a frame)
@@ -272,9 +290,9 @@ static inline bool app_needs_compose(void)
     }
     for (s32 i = 0; i < app.pane_count; i++)
     {
-        if (app.panes[i]->dirty && !app.panes[i]->in_other_tab)
+        if (app.panes[i]->dirty && !app.panes[i]->in_other_tab && app.panes[i]->w > 0)
         {
-            return true; // (another tab's output draws nothing)
+            return true; // (the output of a pane out of sight draws nothing: another tab's, or behind a zoom)
         }
     }
     return false;

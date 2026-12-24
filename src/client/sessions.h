@@ -14,8 +14,11 @@ static s32 session_list(Arena *arena, SessionInfo **out);
 static s32 session_list_from(Rex *rex, Arena *arena, SessionInfo **out);
 // the session's view holds the pane this rextty draws in: true (and fail), and it is left
 static bool session_holds_rextty(const char *session_id, const char *label, const Json *view);
+// the place of the session with this id, else the first with this name, in a list (-1: none); how many have the name
+static s32 session_index(const SessionInfo *sessions, s32 count, const char *name, s32 *same_name_count);
 static s32 session_find_labeled(const char *name, char *id, u64 n, char *label, u64 ln);
 static s32 session_find_id(const char *name, char *id, u64 n);
+static s32 session_find_or_create(const char *name, char *id, u64 n);
 static s32 session_create(const char *label, char *id, u64 n);
 static void session_drop_state(void);
 // Show another session. The one left stays attached with its terminals up to date (app.kept_panes) until a third is

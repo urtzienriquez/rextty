@@ -404,7 +404,6 @@ static bool normal_edit_done(const EditLine *line)
     normal_edit.waiting_until = time_now_ms() + EDIT_WAIT_MS;
     normal_state.follow = true;
     normal_state.follow_output = false;
-    normal_row_text.valid = false;
     app.bar_dirty = true;
     return true;
 }
@@ -612,6 +611,48 @@ static void normal_edit_apply(EditLine *line, s32 op, s32 from, s32 to, bool lin
     normal_edit_done(line);
 }
 
+// Lines for a shell on another machine, which isn't known: one without bracketed paste runs each at once, and what is
+// printed there can say that it has it. Asked first.
+#define NORMAL_LINES_QUESTION "put these lines at the other machine's prompt? an old shell runs them at once (y/n) "
+
+static bool normal_edit_lines_may_run(const char *text, u64 size)
+{
+    static const char *const elsewhere[] = {"ssh", "mosh-client"};
+    return memchr(text, '\n', size) && pane_takes_paste(normal_pane) &&
+           normal_walk_program_is(normal_pane, elsewhere, array_count(elsewhere));
+}
+
+// p or P of lines, asked about
+typedef struct
+{
+    u64 pane_gen;
+    s32 cmd, count;
+} EditPut;
+static bool normal_edit_put_confirmed;
+
+static void normal_edit_put_on_confirm(void *context, s32 index, const char *text, const char *key)
+{
+    const EditPut *put = context;
+    if (text && (text[0] == 'y' || text[0] == 'Y') && normal_begin() && normal_pane->gen == put->pane_gen)
+    {
+        normal_edit_put_confirmed = true;
+        normal_run(put->cmd, put->count, 0);
+        normal_edit_put_confirmed = false;
+    }
+}
+
+// p or P of text that could run elsewhere: true if it is asked about first (yes: the same command again)
+static bool normal_edit_asks_lines(s32 cmd, s32 count, const char *text, u64 size)
+{
+    if (normal_edit_put_confirmed || !normal_edit_lines_may_run(text, size))
+    {
+        return false;
+    }
+    EditPut put = {normal_pane->gen, cmd, count};
+    prompt_open(NORMAL_LINES_QUESTION, NULL, true, normal_edit_put_on_confirm, &put, sizeof put);
+    return true;
+}
+
 // cc on a command run before: it takes the place of the one at the prompt, to be changed and run again
 static char normal_edit_recalled[EDIT_MAX_CHARS * 4 + 1];
 
@@ -647,12 +688,10 @@ static void normal_edit_recall_on_confirm(void *context, s32 index, const char *
 static void normal_edit_recall(const EditLine *old)
 {
     normal_edit_text(old, 0, old->count, normal_edit_recalled, sizeof normal_edit_recalled);
-    static const char *const elsewhere[] = {"ssh", "mosh-client"};
-    if (strchr(normal_edit_recalled, '\n') && pane_takes_paste(normal_pane) &&
-        normal_walk_program_is(normal_pane, elsewhere, array_count(elsewhere)))
-    { // (the text is the screen's, and which shell is there isn't known: one without bracketed paste runs each line)
-        prompt_open("put these lines at the other machine's prompt? an old shell runs them at once (y/n) ", NULL, true,
-                    normal_edit_recall_on_confirm, &normal_pane->gen, sizeof normal_pane->gen);
+    if (normal_edit_lines_may_run(normal_edit_recalled, strlen(normal_edit_recalled)))
+    {
+        prompt_open(NORMAL_LINES_QUESTION, NULL, true, normal_edit_recall_on_confirm, &normal_pane->gen,
+                    sizeof normal_pane->gen);
         return;
     }
     normal_edit_recall_put();
@@ -935,6 +974,10 @@ static void normal_edit_command(s32 cmd, s32 count, u32 ch)
                 notify(true, "too long to put in a command line (at most %d characters)", EDIT_MAX_CHARS);
                 return;
             }
+            if (normal_edit_asks_lines(cmd, n, (const char *)text->p, size))
+            {
+                return;
+            }
             normal_edit_record(line);
             line->cursor = cmd == A_PUT_AFTER && on_character ? normal_edit_step(line, i, 1, start, end) : i;
             for (s32 k = 0; k < n; k++)
@@ -957,6 +1000,11 @@ static void normal_edit_repeat(s32 count)
     if (change.cmd < 0)
     {
         notify(false, "no change to repeat yet");
+        return;
+    }
+    if (normal_edit_lines_may_run(normal_edit.typed, strlen(normal_edit.typed)))
+    {
+        notify(true, "not repeated: it has several lines, and the other machine could run them");
         return;
     }
     normal_edit.repeating = true;
@@ -994,6 +1042,14 @@ static bool normal_edit_holds_key(Key key, const u8 *raw, u64 raw_length)
     if (!normal_edit_is_waiting())
     {
         return false;
+    }
+    if (key.cp == KEY_ESC && !key.mods && normal_walk_is_on())
+    { // (a program that answers slowly: enough of it)
+        normal_walk_stop();
+        normal_edit.waiting = normal_edit.then_terminal = false;
+        normal_edit.held_count = 0;
+        app.bar_dirty = true;
+        return true;
     }
     if (normal_edit.held_count < EDIT_MAX_HELD && raw_length <= sizeof normal_edit.held[0].raw)
     {
@@ -1058,7 +1114,6 @@ static f64 normal_edit_tick(void)
     }
     else if (normal_state.on && normal_state.gen == normal_edit.waiting_gen && normal_begin())
     {
-        normal_row_text.valid = false;
         if (!normal_box_place_cursor() && !normal_walk_has_text_box())
         {
             normal_cursor_to_program();
@@ -1081,5 +1136,5 @@ static f64 normal_edit_tick(void)
         keymap_set_unmapped(before);
     }
     key_flush_forward();
-    return normal_edit.waiting ? normal_edit.waiting_until : 0;
+    return !normal_edit.waiting ? 0 : normal_walk_is_on() ? normal_walk_due() : normal_edit.waiting_until;
 }
