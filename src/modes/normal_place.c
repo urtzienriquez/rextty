@@ -372,8 +372,16 @@ static bool normal_place_restore(void)
 }
 
 // where a pane's kept cursor is in its view (false: nothing kept, it is on the program's, or not in the view)
-static bool normal_place_in_view(const Pane *pane, s32 *x, s32 *y)
+static bool normal_place_in_view(Pane *pane, s32 *x, s32 *y)
 {
+    if (pane->normal_kept && pane->normal_bottom && pane->term)
+    { // (G: on the last line, wherever output has put it; normal_place_restore goes there too)
+        normal_read_pane(pane);
+        normal_row_text.valid = false;
+        s32 last = normal_last_line();
+        *x = normal_first_char(last), *y = last - (s32)view_off;
+        return *y >= 0 && *y < (s32)view_len;
+    }
     GhosttyPointCoordinate at;
     if (!pane->normal_kept || !pane->normal_cursor ||
         ghostty_tracked_grid_ref_point(pane->normal_cursor, GHOSTTY_POINT_TAG_VIEWPORT, &at) != GHOSTTY_SUCCESS)

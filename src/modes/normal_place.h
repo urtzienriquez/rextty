@@ -8,7 +8,7 @@ static void normal_place_drop(Pane *pane);
 static void normal_place_keep(void);
 static bool normal_place_restore(void);
 // where a window's kept cursor is in its view (false: none there)
-static bool normal_place_in_view(const Pane *pane, s32 *x, s32 *y);
+static bool normal_place_in_view(Pane *pane, s32 *x, s32 *y);
 // around a resize of its terminal, around its output, and before a frame: the cursor goes back on its text
 static void normal_place_resize_begin(Pane *pane);
 static void normal_place_resize_end(Pane *pane);

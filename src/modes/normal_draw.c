@@ -173,7 +173,7 @@ static void normal_compose(void)
     app.cursor_block = true;
 }
 
-static bool normal_point_in_view(const Pane *pane, s32 *x, s32 *y)
+static bool normal_point_in_view(Pane *pane, s32 *x, s32 *y)
 {
     if (!normal_state.on || pane->gen != normal_state.gen || !normal_begin())
     {

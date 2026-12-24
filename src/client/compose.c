@@ -70,7 +70,8 @@ static bool pane_cursor_unfocused(Pane *pane, s32 *x, s32 *y)
     }
     GhosttyTerminalScrollbar rows = {0};
     ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &rows);
-    if (app.mode == MODE_NORMAL && pane->normal_kept && !pane->normal_follow && rows.total >= (u64)pane->normal_rows)
+    if (app.mode == MODE_NORMAL && pane->normal_kept && !pane->normal_follow &&
+        (pane->normal_bottom || rows.total >= (u64)pane->normal_rows))
     {
         if (normal_place_in_view(pane, x, y))
         {
