@@ -757,6 +757,16 @@ static void activity_seen(void)
     }
 }
 
+static void activity_mark_seen(const char *block_id)
+{
+    Activity *a = activity_find(block_id, false);
+    if (a && a->unseen)
+    {
+        a->unseen = false;
+        activity_marks_changed();
+    }
+}
+
 static void activity_forget_session(const char *session_id)
 {
     s32 k = 0;

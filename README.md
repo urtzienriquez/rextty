@@ -255,7 +255,7 @@ and what they do, like mini.clue. `+name` marks a group of more keys.
 | `d c`, `dd cc`, `x X s S C D r ~`, `g~ gu gU`, `p P`, `u ctrl+r`, `.` | change the command typed at the shell's prompt, as text in Neovim (`ciw`, `dt)`, `xp`); `cc` on a command run before puts it at the prompt again; deletes don't touch the clipboard |
 | `i a`, `I A` | TERMINAL mode: on the command, before or after the cursor; at its start or end (from anywhere) |
 | `esc` | leave the selection, then the search's highlights |
-| `:`, `ctrl+l` | the command line; redraw |
+| `:`, `ctrl+l` | the command line; redraw, and clear the window's `✓` or `✗` |
 | `K`, `gx` | the help for the word under the cursor; open the link under it, or the file (a PDF, a `.docx`) in the desktop's app for it |
 | `gf`, `ctrl+w f` | open the file under the cursor (`src/main.c:42:7`) in your editor, here or in a split; `:q` brings back what was here |
 | `gt gT`, `ctrl+pagedown ctrl+pageup` | next and previous tab (round from the last to the first); `3gt` tab 3, `2gT` two back |
@@ -464,7 +464,7 @@ it shows a prompt rextty recognises. `rextty.opt.activity_agents = "myagent"` ad
 When an agent waits, its mark and `:activity` say why: "needs permission", "has a question"
 or "needs a sign-in" (OSC 7501's kind). What agents do shows where they are: `✻` works (it
 turns while it does), `?` waits for you, `✓` is done and `✗` failed until you are on its window in TERMINAL mode (in NORMAL mode, even on that
-window, the mark stays: you may be scrolled back, reading).
+window, the mark stays: you may be scrolled back, reading; `ctrl+l` clears it).
 A tab carries its most urgent agent's mark (`2 docs ?`), and a window out of the focus that waits
 or finished has its outline in that colour. Another session shows only when an agent there needs
 you, as a tinted badge after the session's name (`default  work ?`, a click goes there);

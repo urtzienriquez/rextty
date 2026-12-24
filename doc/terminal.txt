@@ -143,7 +143,8 @@ What agents do shows where they are (|'activity_marks'|):
   ✓ is done, ✗ failed (`ok`, `error`), until you are on its window in
     TERMINAL mode: shown isn't seen. In NORMAL mode the view stays where
     you put it, so an agent that ends there keeps its mark, on another
-    window or on the one you're on; `i` on it clears it.
+    window or on the one you're on; `i` on it clears it, and <C-l>
+    does without leaving NORMAL mode.
 A tab shows the most urgent of its buffers' (`2 docs ?`), in place of ●. A
 window out of the focus that waits, is done or failed has its outline (a
 float: its frame) in that colour, beside the window you're on.

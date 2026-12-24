@@ -121,6 +121,8 @@ static s32 activity_spin_frame(void);
 static void activity_tick(f64 now, f64 *wake);
 // the visible terminals are seen (bells and marks go), and the focused one's agent's end, in TERMINAL mode
 static void activity_seen(void);
+// you say you saw that its agent is done or failed (:redraw, in NORMAL mode)
+static void activity_mark_seen(const char *block_id);
 static void activity_forget_session(const char *session_id);
 static void activity_forget_closed(const Json *view);
 // a pane ended

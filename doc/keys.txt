@@ -67,7 +67,7 @@ rextty's default keys, besides the leader's and NORMAL's text keys
 
 In NORMAL mode:
   :                  the command line                           (|:|)
-  <C-l>              redraw                                     (|<C-l>|)
+  <C-l>              redraw, clear a done or failed mark        (|<C-l>|)
   +  -  =            zoom                                       (|+|)
   gt  gT  g<Tab>     the next tab, the one before, the last one (|gt|)
   <C-^>  ]b  [b      the last buffer, the next, the one before  (|<C-^>|)

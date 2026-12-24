@@ -129,7 +129,7 @@ static const struct
     {N, "L b s", "buffertosession", "move the buffer to a session"},
     {N, "L b d", "bdelete", "end the buffer and its program"},
     {N, "shift+;", NULL, "command line"},
-    {N, "ctrl+l", "redraw", "redraw"},
+    {N, "ctrl+l", "redraw", "redraw, clear the done mark"},
     {N, "shift+=", "fontincrease", "zoom in"},
     {N, "-", "fontdecrease", "zoom out"},
     {N, "=", "fontreset", "zoom: 100%"},

@@ -304,7 +304,8 @@ shell is in now.
 These are in Rex's keymap, not NORMAL's text keys (|rextty-keys|):
 
 :                the command line (|cmdline.txt|)                           *:*
-<C-l>            redraw (|:redraw|)                                     *<C-l>*
+<C-l>            redraw, and clear this window's done or failed mark    *<C-l>*
+                 (|:redraw|)
 +  -  =          zoom in, out, back: the app window's font (|:fontincrease|);    *+*
                  in a terminal the font is the terminal's: use its keys   *-* *=*
 gt  gT           the next tab, the one before (|layout.txt|)

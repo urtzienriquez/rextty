@@ -907,8 +907,10 @@ static s32 command_fontreset(Args *a)
     return command_font_step(0);
 }
 
+// (<C-l>, as Neovim's, clears what lingers too: that the focused buffer's agent is done or failed)
 static s32 command_redraw(Args *a)
 {
+    activity_mark_seen(app.focused_buffer);
     app_redraw_all();
     return 0;
 }

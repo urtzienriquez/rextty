@@ -49,7 +49,9 @@ have runs nothing and says which they are (`:tab`). Your own commands
                         Rex server, after a question (|'confirm_kill'|). `ZQ`.      *ZQ*
                         The next `rextty` starts with a clean session. Saved
                         sessions stay (|saved-sessions|).
-:redr[aw]               Draw the screen again. <C-l>.                    *:redr* *:redraw*
+:redr[aw]               Draw the screen again, and clear the mark of the  *:redr* *:redraw*
+                        focused buffer's agent that is done or failed
+                        (|activity-marks|). <C-l>.
 :reload                 Run init.lua again, and have Rex read its own            *:reload*
                         (|rex-init|). <leader>r.
 :lua {code}             Run Lua, as in init.lua: `:lua rextty.opt.bar = "top"`.     *:lua*
