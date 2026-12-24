@@ -512,11 +512,14 @@ static s32 picker_start(const char *const *items, const char *const *descs, s32 
     picker_close();
     app.pick.on = true;
     snprintf(app.pick.prompt, sizeof app.pick.prompt, "%s", o && o->prompt ? o->prompt : "> ");
-    snprintf(app.pick.hint, sizeof app.pick.hint, "%s", o && o->hint ? o->hint : "");
+    snprintf(app.pick.note, sizeof app.pick.note, "%s", o && o->note ? o->note : "");
     snprintf(app.pick.badge, sizeof app.pick.badge, "%s", o && o->badge ? o->badge : "");
-    snprintf(app.pick.keys, sizeof app.pick.keys, "%s", o && o->keys ? o->keys : "");
     snprintf(app.pick.refresh, sizeof app.pick.refresh, "%s", o && o->refresh ? o->refresh : "");
     app.pick.keep_order = o && o->keep_order;
+    for (s32 i = 0; o && i < PICKER_MAX_KEYS; i++)
+    {
+        app.pick.keys[i] = o->keys[i];
+    }
     app.pick.input = o && (o->input || o->confirm);
     app.pick.confirm = o && o->confirm;
     app.pick.complete = o ? o->complete : NULL;
@@ -610,6 +613,7 @@ static void picker_refresh(const char *command)
     memcpy(query, app.pick.query.p, app.pick.query.len);
     u64 query_size = app.pick.query.len;
     s32 chosen = app.pick.sel;
+    bool help = app.pick.help;
     picker_close(); // (first: its callback frees what the list it made points to)
     clear_error();
     if (command_run(command))
@@ -621,6 +625,7 @@ static void picker_refresh(const char *command)
     {
         picker_text(query, query_size);
         app.pick.sel = MAX(0, MIN(chosen, app.pick.match_count - 1));
+        app.pick.help = help;
     }
     scratch_end(scratch);
 }
@@ -703,21 +708,128 @@ static void picker_set_text(const char *s)
     picker_refilter();
 }
 
-// "ctrl-x" for an extra key the caller asked for, else NULL
-static const char *picker_extra_key(Key k)
+// ---------------------------------------------------------------------------
+// the keys: what each does is here once, for picker_key and for <F1>
+
+typedef enum
 {
-    bool tab = k.cp == KEY_TAB && !k.mods; // ("tab": a list's key to mark items, as fzf's)
-    if (!app.pick.keys[0] || k.cp <= 0 || k.cp >= 128 || (!tab && !(k.mods & (MOD_CTRL | MOD_ALT))))
+    PICKER_NOTHING,
+    PICKER_ENTER,
+    PICKER_CANCEL,
+    PICKER_NEXT,
+    PICKER_PREVIOUS,
+    PICKER_PAGE_DOWN,
+    PICKER_PAGE_UP,
+    PICKER_FIRST,
+    PICKER_LAST,
+    PICKER_COMPLETE_NEXT,
+    PICKER_COMPLETE_PREVIOUS,
+    PICKER_CHOICE_NEXT, // (of the choices tab showed; with none shown, through history)
+    PICKER_CHOICE_PREVIOUS,
+    PICKER_HISTORY_NEXT,
+    PICKER_HISTORY_PREVIOUS,
+    PICKER_DELETE_LINE,
+    PICKER_DELETE_WORD,
+    PICKER_DELETE_BEFORE,
+    PICKER_DELETE_AFTER,
+    PICKER_LEFT,
+    PICKER_RIGHT,
+    PICKER_START,
+    PICKER_END,
+    PICKER_HELP,
+} PickerCommand;
+
+enum
+{ // where a key works
+    PICKER_IN_LIST = 1,
+    PICKER_IN_LINE = 2,
+    PICKER_IN_ALL = PICKER_IN_LIST | PICKER_IN_LINE,
+    PICKER_IN_COMPLETED = 4, // a line with completion
+    PICKER_IN_HISTORY = 8,   // a line with a history
+};
+
+// clang-format off
+static const struct
+{
+    s32 where;
+    PickerCommand command;
+    const char *keys, *does;
+} picker_keys[] = {
+    {PICKER_IN_LIST,      PICKER_ENTER,             "<CR>",                       "choose it"},
+    {PICKER_IN_LINE,      PICKER_ENTER,             "<CR>",                       "take the line"},
+    {PICKER_IN_ALL,       PICKER_CANCEL,            "<Esc> <C-c> <C-g> <C-[>",    "close"},
+    {PICKER_IN_LIST,      PICKER_NEXT,              "<C-n> <C-j> <Down> <Tab>",   "next"},
+    {PICKER_IN_LIST,      PICKER_PREVIOUS,          "<C-p> <C-k> <Up> <S-Tab>",   "previous"},
+    {PICKER_IN_LIST,      PICKER_FIRST,             "<M-g>",                      "top"},
+    {PICKER_IN_LIST,      PICKER_LAST,              "<M-G>",                      "bottom"},
+    {PICKER_IN_LIST,      PICKER_PAGE_DOWN,         "<C-d> <PageDown>",           "page down"},
+    {PICKER_IN_LIST,      PICKER_PAGE_UP,           "<C-S-u> <PageUp>",           "page up"},
+    {PICKER_IN_COMPLETED, PICKER_COMPLETE_NEXT,     "<Tab>",                      "complete, next choice"},
+    {PICKER_IN_COMPLETED, PICKER_COMPLETE_PREVIOUS, "<S-Tab>",                    "previous choice"},
+    {PICKER_IN_HISTORY | PICKER_IN_COMPLETED, PICKER_CHOICE_NEXT,     "<C-n> <C-j>", "next choice or line"},
+    {PICKER_IN_HISTORY | PICKER_IN_COMPLETED, PICKER_CHOICE_PREVIOUS, "<C-p> <C-k>", "previous choice or line"},
+    {PICKER_IN_HISTORY,   PICKER_HISTORY_NEXT,      "<Down> <M-n>",               "next line of the history"},
+    {PICKER_IN_HISTORY,   PICKER_HISTORY_PREVIOUS,  "<Up> <M-p>",                 "previous line of the history"},
+    {PICKER_IN_ALL,       PICKER_DELETE_LINE,       "<C-u>",                      "delete to the start"},
+    {PICKER_IN_ALL,       PICKER_DELETE_WORD,       "<C-w>",                      "delete a word"},
+    {PICKER_IN_ALL,       PICKER_DELETE_BEFORE,     "<BS> <C-h>",                 "delete a character"},
+    {PICKER_IN_ALL,       PICKER_DELETE_AFTER,      "<Del>",                      "delete the next character"},
+    {PICKER_IN_ALL,       PICKER_LEFT,              "<C-b> <Left>",               "a character left"},
+    {PICKER_IN_ALL,       PICKER_RIGHT,             "<C-f> <Right>",              "a character right"},
+    {PICKER_IN_ALL,       PICKER_START,             "<C-a> <Home>",               "start of the text"},
+    {PICKER_IN_ALL,       PICKER_END,               "<C-e> <End>",                "end of the text"},
+    {PICKER_IN_ALL,       PICKER_HELP,              "<F1>",                       "show or hide the keys"},
+};
+// clang-format on
+
+static bool picker_key_works(s32 i)
+{
+    s32 here = !app.pick.input ? PICKER_IN_LIST
+                               : PICKER_IN_LINE | (app.pick.complete ? PICKER_IN_COMPLETED : 0) |
+                                     (app.pick.history >= 0 ? PICKER_IN_HISTORY : 0);
+    return picker_keys[i].where & here;
+}
+
+// is k one of these keys ("<C-n> <Down>")?
+static bool picker_keys_have(const char *keys, Key k)
+{
+    k = key_spelling_normalize(k);
+    for (const char *at = keys; at && *at;)
     {
-        return NULL;
+        Key key;
+        u64 size = strcspn(at, " ");
+        if (key_feed_next(at, size, &key) == size && key_eq(key_spelling_normalize(key), k))
+        {
+            return true;
+        }
+        at += size, at += *at == ' ';
     }
-    static char name[32];
-    snprintf(name, sizeof name, "%s-%c", k.mods & MOD_CTRL ? "ctrl" : "alt", tolower(k.cp));
-    if (tab)
+    return false;
+}
+
+// the list's own key that k is, as its options wrote it, else NULL
+static const char *picker_own_key(Key k)
+{
+    for (s32 i = 0; i < PICKER_MAX_KEYS && app.pick.keys[i].key; i++)
     {
-        snprintf(name, sizeof name, "tab");
+        if (picker_keys_have(app.pick.keys[i].key, k))
+        {
+            return app.pick.keys[i].key;
+        }
     }
-    return text_list_has(app.pick.keys, name) ? name : NULL;
+    return NULL;
+}
+
+static PickerCommand picker_command_of(Key k)
+{
+    for (s32 i = 0; i < (s32)array_count(picker_keys); i++)
+    {
+        if (picker_key_works(i) && picker_keys_have(picker_keys[i].keys, k))
+        {
+            return picker_keys[i].command;
+        }
+    }
+    return PICKER_NOTHING;
 }
 
 // a list: move the chosen line
@@ -826,138 +938,153 @@ static void picker_history_move(s32 d)
     app.pick.in_history = false;
 }
 
-static void picker_edit_key(Key k)
-{ // line editing, in both kinds
-    bool ctrl = k.mods & MOD_CTRL;
-    if (k.cp == KEY_BACKSPACE || (ctrl && k.cp == 'h'))
+static void picker_delete_before(void)
+{
+    if (app.pick.input && !app.pick.query.len)
     {
-        if (app.pick.input && !app.pick.query.len)
-        {
-            picker_finish(-1, NULL, NULL); // (as Neovim's command line)
-        }
-        else if (app.pick.cur)
-        {
-            picker_delete_range(picker_previous_char(app.pick.cur), app.pick.cur);
-        }
+        picker_finish(-1, NULL, NULL); // (as Neovim's command line)
     }
-    else if (k.cp == KEY_DELETE)
+    else if (app.pick.cur)
     {
-        picker_delete_range(app.pick.cur, picker_next_char(app.pick.cur));
+        picker_delete_range(picker_previous_char(app.pick.cur), app.pick.cur);
     }
-    else if (ctrl && k.cp == 'u' && !(k.mods & MOD_SHIFT))
+}
+
+static void picker_delete_word(void)
+{
+    u64 a = app.pick.cur;
+    while (a > 0 && app.pick.query.p[a - 1] == ' ')
     {
-        picker_delete_range(0, app.pick.cur);
+        a--;
     }
-    else if (ctrl && k.cp == 'w')
+    while (a > 0 && app.pick.query.p[a - 1] != ' ')
     {
-        u64 a = app.pick.cur;
-        while (a > 0 && app.pick.query.p[a - 1] == ' ')
-        {
-            a--;
-        }
-        while (a > 0 && app.pick.query.p[a - 1] != ' ')
-        {
-            a--;
-        }
-        picker_delete_range(a, app.pick.cur);
+        a--;
     }
-    else if (k.cp == KEY_LEFT || (ctrl && k.cp == 'b'))
+    picker_delete_range(a, app.pick.cur);
+}
+
+static void picker_type(Key k)
+{
+    if (k.cp < 32 || k.cp >= 0x110000 || k.mods & (MOD_CTRL | MOD_ALT | MOD_SUPER))
     {
-        picker_cursor_to(picker_previous_char(app.pick.cur));
+        return;
     }
-    else if (k.cp == KEY_RIGHT || (ctrl && k.cp == 'f'))
+    s32 cp = k.cp;
+    if ((k.mods & MOD_SHIFT) && cp >= 'a' && cp <= 'z')
     {
-        picker_cursor_to(picker_next_char(app.pick.cur));
+        cp -= 'a' - 'A';
     }
-    else if (k.cp == KEY_HOME || (ctrl && k.cp == 'a'))
+    char u[4];
+    picker_text(u, (u64)utf8_encode((u32)cp, u));
+}
+
+static void picker_run(PickerCommand command)
+{
+    s32 page = MAX(app.opt.minibuffer_lines, 1);
+    switch (command)
     {
-        picker_cursor_to(0);
-    }
-    else if (k.cp == KEY_END || (ctrl && k.cp == 'e'))
-    {
-        picker_cursor_to(app.pick.query.len);
-    }
-    else if (k.cp >= 32 && k.cp < 0x110000 && !(k.mods & (MOD_CTRL | MOD_ALT | MOD_SUPER)))
-    {
-        s32 cp = k.cp;
-        if ((k.mods & MOD_SHIFT) && cp >= 'a' && cp <= 'z')
-        {
-            cp -= 'a' - 'A';
-        }
-        char u[4];
-        picker_text(u, (u64)utf8_encode((u32)cp, u));
+        case PICKER_NOTHING:
+            break;
+        case PICKER_ENTER:
+            picker_finish(app.pick.input ? -1 : picker_chosen(), picker_query_text(), NULL);
+            break;
+        case PICKER_CANCEL:
+            picker_finish(-1, NULL, NULL);
+            break;
+        case PICKER_NEXT:
+            picker_move(1);
+            break;
+        case PICKER_PREVIOUS:
+            picker_move(-1);
+            break;
+        case PICKER_PAGE_DOWN:
+            picker_move(page);
+            break;
+        case PICKER_PAGE_UP:
+            picker_move(-page);
+            break;
+        case PICKER_FIRST:
+            picker_move(-app.pick.match_count);
+            break;
+        case PICKER_LAST:
+            picker_move(app.pick.match_count);
+            break;
+        case PICKER_COMPLETE_NEXT:
+            picker_tab(1);
+            break;
+        case PICKER_COMPLETE_PREVIOUS:
+            picker_tab(-1);
+            break;
+        case PICKER_CHOICE_NEXT:
+            app.pick.listed ? picker_cycle(1) : picker_history_move(1);
+            break;
+        case PICKER_CHOICE_PREVIOUS:
+            app.pick.listed ? picker_cycle(-1) : picker_history_move(-1);
+            break;
+        case PICKER_HISTORY_NEXT:
+            picker_history_move(1);
+            break;
+        case PICKER_HISTORY_PREVIOUS:
+            picker_history_move(-1);
+            break;
+        case PICKER_DELETE_LINE:
+            picker_delete_range(0, app.pick.cur);
+            break;
+        case PICKER_DELETE_WORD:
+            picker_delete_word();
+            break;
+        case PICKER_DELETE_BEFORE:
+            picker_delete_before();
+            break;
+        case PICKER_DELETE_AFTER:
+            picker_delete_range(app.pick.cur, picker_next_char(app.pick.cur));
+            break;
+        case PICKER_LEFT:
+            picker_cursor_to(picker_previous_char(app.pick.cur));
+            break;
+        case PICKER_RIGHT:
+            picker_cursor_to(picker_next_char(app.pick.cur));
+            break;
+        case PICKER_START:
+            picker_cursor_to(0);
+            break;
+        case PICKER_END:
+            picker_cursor_to(app.pick.query.len);
+            break;
+        case PICKER_HELP:
+            app.pick.help = !app.pick.help;
+            app.layout_dirty = true; // (what it covered)
+            break;
     }
 }
 
 static void picker_key(Key k)
 {
-    bool ctrl = k.mods & MOD_CTRL, alt = k.mods & MOD_ALT;
     if (app.pick.confirm)
     {
         picker_finish(-1, k.cp == 'y' && !(k.mods & ~MOD_SHIFT) ? "y" : NULL, NULL);
         return;
     }
-    const char *extra = picker_extra_key(k);
-    bool cancel = k.cp == KEY_ESC || (ctrl && (k.cp == 'c' || k.cp == 'g' || k.cp == '['));
-    if (extra)
-    {
-        picker_finish(picker_chosen(), picker_query_text(), extra);
+    const char *own = picker_own_key(k);
+    PickerCommand command = own ? PICKER_NOTHING : picker_command_of(k);
+    if (!own && !command && (k.mods & MOD_SHIFT))
+    { // (shift with a key that has no meaning of its own with it: the key)
+        Key plain = {k.cp, k.mods & ~MOD_SHIFT};
+        own = picker_own_key(plain);
+        command = own ? PICKER_NOTHING : picker_command_of(plain);
     }
-    else if (k.cp == KEY_ENTER && !(k.mods & ~MOD_SHIFT))
+    if (own && strcmp(own, "<CR>") != 0)
     {
-        picker_finish(app.pick.input ? -1 : picker_chosen(), picker_query_text(), NULL);
+        picker_finish(picker_chosen(), picker_query_text(), own);
     }
-    else if (cancel)
+    else if (own || command)
     {
-        picker_finish(-1, NULL, NULL);
-    }
-    else if (app.pick.input)
-    {
-        if (k.cp == KEY_TAB)
-        {
-            picker_tab(k.mods & MOD_SHIFT ? -1 : 1);
-        }
-        // ctrl-n/p: through the choices tab showed; with none shown, through history
-        else if (ctrl && (k.cp == 'n' || k.cp == 'j'))
-        {
-            app.pick.listed ? picker_cycle(1) : picker_history_move(1);
-        }
-        else if (ctrl && (k.cp == 'p' || k.cp == 'k'))
-        {
-            app.pick.listed ? picker_cycle(-1) : picker_history_move(-1);
-        }
-        else if (k.cp == KEY_UP || (alt && k.cp == 'p'))
-        {
-            picker_history_move(-1);
-        }
-        else if (k.cp == KEY_DOWN || (alt && k.cp == 'n'))
-        {
-            picker_history_move(1);
-        }
-        else
-        {
-            picker_edit_key(k);
-        }
-    }
-    else if (k.cp == KEY_DOWN || k.cp == KEY_TAB || (ctrl && (k.cp == 'n' || k.cp == 'j')))
-    {
-        picker_move(k.cp == KEY_TAB && (k.mods & MOD_SHIFT) ? -1 : 1);
-    }
-    else if (k.cp == KEY_UP || (ctrl && (k.cp == 'p' || k.cp == 'k')))
-    {
-        picker_move(-1);
-    }
-    else if (k.cp == KEY_PAGEDOWN || (ctrl && k.cp == 'd'))
-    {
-        picker_move(MAX(app.opt.minibuffer_lines, 1));
-    }
-    else if (k.cp == KEY_PAGEUP || (ctrl && k.cp == 'u' && (k.mods & MOD_SHIFT)))
-    {
-        picker_move(-MAX(app.opt.minibuffer_lines, 1));
+        picker_run(own ? PICKER_ENTER : command);
     }
     else
     {
-        picker_edit_key(k);
+        picker_type(k);
     }
     picker_tell_moved();
 }
@@ -1021,6 +1148,73 @@ static s32 picker_top(void)
     return app.pick.on ? app.scr.rows - picker_height() : app.scr.rows;
 }
 
+// As fzf-lua's: the list's own keys and then the minibuffer's, in columns, over the whole width; typing goes on below
+static void picker_help_draw(void)
+{
+    if (!app.pick.on || !app.pick.help || app.pick.confirm)
+    {
+        return;
+    }
+    char keys[PICKER_MAX_KEYS + array_count(picker_keys)][64];
+    const char *does[array_count(keys)];
+    s32 count = 0, key_width = 0, does_width = 0;
+    for (; count < PICKER_MAX_KEYS && app.pick.keys[count].key; count++)
+    {
+        copy_text(keys[count], sizeof keys[0], app.pick.keys[count].key);
+        does[count] = app.pick.keys[count].does;
+    }
+    for (s32 i = 0; i < (s32)array_count(picker_keys); i++)
+    {
+        u64 used = 0;
+        keys[count][0] = 0;
+        for (const char *at = picker_keys[i].keys; *at && picker_key_works(i);)
+        { // (without those the list has for something else)
+            Key key;
+            char word[24];
+            u64 size = strcspn(at, " ");
+            snprintf(word, sizeof word, "%.*s", (s32)size, at);
+            if (key_feed_next(word, size, &key) && !picker_own_key(key))
+            {
+                text_append(keys[count], sizeof keys[0], &used, used ? " " : "", word);
+            }
+            at += size, at += *at == ' ';
+        }
+        does[count] = picker_keys[i].does;
+        count += used > 0;
+    }
+    for (s32 i = 0; i < count; i++)
+    {
+        key_width = MAX(key_width, screen_text_columns(keys[i]));
+        does_width = MAX(does_width, screen_text_columns(does[i]));
+    }
+    Screen *s = &app.scr;
+    const Options *o = &app.opt;
+    s32 column = key_width + 2 + does_width + 3, columns = MAX((s->cols - 1) / column, 1);
+    s32 space = picker_top() - (app.opt.bar == 1 ? 1 : 0) - 1; // (less the line above it)
+    s32 rows = MIN((count + columns - 1) / columns, space);
+    if (rows < 1)
+    {
+        return;
+    }
+    s32 y0 = picker_top() - rows - 1;
+    screen_fill(s, 0, y0, s->cols, rows + 1, COLOR_DEFAULT, o->c_bar_bg);
+    for (s32 x = 0; x < s->cols; x++)
+    {
+        screen_put(s, x, y0, "─", o->c_border_active, o->c_bar_bg);
+    }
+    if (app.overlay_count < (s32)array_count(app.overlays))
+    { // (images aren't drawn there)
+        app.overlays[app.overlay_count++] = (OverlayBox){0, y0, s->cols, rows + 1};
+    }
+    for (s32 i = 0; i < MIN(count, rows * columns); i++)
+    {
+        s32 x = 1 + i / rows * column, y = y0 + 1 + i % rows;
+        screen_text(s, x, y, MIN(key_width, s->cols - x), keys[i], COLOR_DEFAULT, o->c_bar_bg, GHOSTTY_STYLE_FLAG_BOLD);
+        x += key_width + 2; // (what it does: in the theme's cyan)
+        screen_text(s, x, y, MAX(MIN(does_width, s->cols - x), 0), does[i], COLOR_PALETTE(6), o->c_bar_bg, 0);
+    }
+}
+
 static void picker_draw(void)
 {
     Screen *s = &app.scr;
@@ -1062,10 +1256,12 @@ static void picker_draw(void)
         right = s->cols - cw;
         screen_text(s, right, y0, cw, count, o->c_bar_fg, o->c_bar_bg, 0);
     }
-    s32 hw = screen_text_columns(app.pick.hint);
+    char hint[240];
+    snprintf(hint, sizeof hint, "%s%s<F1> keys", app.pick.note, app.pick.note[0] ? "  " : "");
+    s32 hw = app.pick.confirm ? 0 : screen_text_columns(hint);
     if (hw && right - hw - 2 > x + 2)
     {
-        screen_text(s, right - hw - 2, y0, hw, app.pick.hint, o->c_bar_fg, o->c_bar_bg, 0);
+        screen_text(s, right - hw - 2, y0, hw, hint, o->c_bar_fg, o->c_bar_bg, 0);
     }
     // the cursor
     s32 cc = qx;

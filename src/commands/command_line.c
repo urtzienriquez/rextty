@@ -101,8 +101,7 @@ static s32 command_normalcommands(Args *a)
         draw_text_cell(&b, normal_commands[i].name, MIN(wn, 30));
         buffer_printf(&b, "  %s\n", normal_commands[i].desc);
     }
-    PickerOptions o = {
-        .prompt = "normal command ", .hint = "rextty.keymap.set(\"n\", keys, command)", .keep_order = true};
+    PickerOptions o = {.prompt = "normal command ", .note = "a mapping runs one as <Plug>(name)", .keep_order = true};
     s32 r = ui_pick_text((char *)b.p, b.len, &o, NULL, NULL, 0);
     buffer_free(&b);
     return r;
@@ -612,7 +611,7 @@ static void command_line(const char *initial)
                        .initial = initial,
                        .complete = command_complete,
                        .history = "command",
-                       .hint = "tab completes",
+                       .keys = {{"<CR>", "run it"}},
                        .arena = c.arena};
     picker_open(NULL, 0, &o, command_on_done, &c, sizeof c);
 }
@@ -723,7 +722,8 @@ static s32 command_commands(Args *a)
         buffer_printf(&b, "%s\n", builtin ? commands[i].help : user->desc ? user->desc : "(Lua)");
     }
     scratch_end(scratch);
-    PickerOptions o = {.prompt = "command ", .hint = "enter: type it"}; // (typed: the best matches first)
+    PickerOptions o = {.prompt = "command ",
+                       .keys = {{"<CR>", "type it on the command line"}}}; // (typed: the best matches first)
     s32 r = ui_pick_text((char *)b.p, b.len, &o, command_on_chosen, NULL, 0);
     buffer_free(&b);
     return r;

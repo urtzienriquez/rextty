@@ -365,7 +365,7 @@ static void saved_on_pick(void *context, s32 idx, const char *query, const char 
     }
     char name[256];
     copy_text(name, sizeof name, saves[idx].name);
-    if (key && !strcmp(key, "ctrl-x"))
+    if (key && !strcmp(key, "<C-x>"))
     {
         char q[300];
         snprintf(q, sizeof q, "sessiondelete %s", name);
@@ -417,9 +417,8 @@ static s32 command_sessionrestore(Args *a)
         items[i] = saves[i].name, items[save_count + i] = saves[i].desc;
     }
     PickerOptions o = {.prompt = "restore ",
-                       .hint = "enter restores (open: switches) · ctrl-x deletes",
                        .badge = SAVED_OPEN_MARK,
-                       .keys = "ctrl-x",
+                       .keys = {{"<CR>", "restore it"}, {"<C-x>", "delete it"}},
                        .keep_order = true,
                        .arena = arena};
     picker_open_desc(items, items + save_count, save_count, &o, saved_on_pick, &saves, sizeof saves);

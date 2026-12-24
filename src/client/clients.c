@@ -225,7 +225,7 @@ static s32 command_clients(Args *a)
     }
     PickerOptions picker_options = {
         .prompt = "client ",
-        .hint = "enter: go to its session",
+        .keys = {{"<CR>", "go to its session"}},
         .keep_order = true,
         .titles = picker_align(scratch.arena, lines, pick.count, "client\tsystem\tuser\tvia\tsession"),
         .arena = arena};

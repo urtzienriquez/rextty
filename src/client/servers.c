@@ -396,14 +396,14 @@ static s32 command_servers(Args *a)
     }
     if (!address_is_local(&app.rex.address) && !app.rex.address.label[0])
     { // (reached by an address of its own, not in the list)
-        char hint[600];
-        snprintf(hint, sizeof hint, "now: %s; rex hosts add NAME ADDRESS adds a server to the list",
+        char note[600];
+        snprintf(note, sizeof note, "now: %s; rex hosts add NAME ADDRESS adds a server to the list",
                  address_name(&app.rex.address));
-        options.hint = arena_copy_text(arena, hint);
+        options.note = arena_copy_text(arena, note);
     }
     else
     {
-        options.hint = "enter: attach to it (rex hosts add NAME ADDRESS adds a server to the list)";
+        options.note = "rex hosts add NAME ADDRESS adds one";
     }
     return picker_open_desc(names, descs, list.count, &options, servers_on_chosen, &list, sizeof list);
 }

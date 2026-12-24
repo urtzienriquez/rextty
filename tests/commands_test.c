@@ -59,9 +59,79 @@ static void columns_line_up(void)
     arena_release(arena);
 }
 
+static char picked[64];
+static void on_pick(void *context, s32 idx, const char *query, const char *key)
+{
+    snprintf(picked, sizeof picked, "%d %s %s", idx, query ? query : "-", key ? key : "-");
+}
+
+static void press(const char *keys)
+{
+    for (u64 i = 0, n = strlen(keys); i < n;)
+    {
+        Key key;
+        i += key_feed_next(keys + i, n - i, &key);
+        picker_key(key);
+    }
+}
+
+static void picker_keys_do(void)
+{
+    for (u64 i = 0; i < array_count(picker_keys); i++)
+    { // each is a key, and one of them only in each kind of minibuffer
+        for (const char *at = picker_keys[i].keys; *at;)
+        {
+            Key key;
+            u64 size = strcspn(at, " ");
+            CHECK(picker_keys[i].keys, key_feed_next(at, size, &key) == size);
+            for (u64 j = 0; j < i; j++)
+            {
+                CHECK(picker_keys[i].keys,
+                      !(picker_keys[i].where & picker_keys[j].where) || !picker_keys_have(picker_keys[j].keys, key));
+            }
+            at += size, at += *at == ' ';
+        }
+    }
+    const char *items[30];
+    for (s32 i = 0; i < 30; i++)
+    {
+        items[i] = i % 2 ? "odd" : "even";
+    }
+    PickerOptions o = {.keys = {{"<CR>", "take"}, {"<C-x>", "end"}, {"<Tab>", "mark"}}};
+    picker_open(items, 30, &o, on_pick, NULL, 0);
+    press("<M-G>");
+    CHECK("alt+G: the last", picker_chosen() == 29);
+    press("<C-p><C-n><C-n>");
+    CHECK("and no further", picker_chosen() == 29);
+    press("<M-g><C-n>");
+    CHECK("alt+g: the first", picker_chosen() == 1);
+    press("<F1>");
+    CHECK("F1 shows the keys", app.pick.help);
+    press("od");
+    CHECK("typing goes on", app.pick.help && app.pick.match_count == 15);
+    press("<F1>");
+    CHECK("F1 hides them", !app.pick.help);
+    press("<Tab>");
+    CHECK("the list's own key goes before the minibuffer's", !strcmp(picked, "1 od <Tab>"));
+    picker_open(items, 30, &o, on_pick, NULL, 0);
+    press("<C-S-x>");
+    CHECK("with shift too", !strcmp(picked, "0  <C-x>"));
+    picker_open(items, 30, &o, on_pick, NULL, 0);
+    press("<CR>");
+    CHECK("enter", !strcmp(picked, "0  -"));
+    picker_open(items, 30, &o, on_pick, NULL, 0);
+    press("<C-[>");
+    CHECK("closed", !app.pick.on && !strcmp(picked, "-1 - -"));
+    o = (PickerOptions){.input = true};
+    picker_open(NULL, 0, &o, on_pick, NULL, 0);
+    press("one two<C-w>x<C-a>y<C-e><BS><CR>");
+    CHECK("a line is edited", !strcmp(picked, "-1 yone  -"));
+}
+
 int main(void)
 {
     columns_line_up();
+    picker_keys_do();
     // the full name
     resolves("tabnew", "tabnew");
     resolves("tabs", "tabs");

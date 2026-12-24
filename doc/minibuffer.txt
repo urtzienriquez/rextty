@@ -21,8 +21,10 @@ chosen line in `select`'s (|rextty.color.set()|).
   <Esc> <C-g> <C-c> <C-[>  cancel
   <Down> <Tab> <C-n> <C-j> the next line
   <Up> <S-Tab> <C-p> <C-k> the line before
+  <M-g>  <M-G>             the first line, the last
   <PageDown> <C-d>         a page down
   <PageUp> <C-S-u>         a page up
+  <F1>                     show the keys that work here, or hide them *minibuffer-keys*
 
 A list of places (|:ls|, |:sessions|, |:tabs|, |:servers|) has the one you are      *alternate*
 in as its first line, dim, which can't be chosen; the one you were in before is
@@ -31,7 +33,8 @@ for the last buffer, <leader>ff<CR> for the last session. (With none before,
 and in `:servers`, the first of the others is chosen.) Without the list: `:b #`, `:session #`,
 `:tabnext #` (`g<Tab>`).
 
-Some lists take more keys; each says so in its help (|:sessions|, |:floats|).
+Some lists have keys of their own (|:ls|, |:sessions|, |:floats|): <F1> shows
+them first. It works on every line you type too, and typing goes on below it.
 The line you typed is edited as any other (|cmdline-editing|).
 
 ==============================================================================

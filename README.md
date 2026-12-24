@@ -121,7 +121,8 @@ corner (red for errors), and go away on their own: after 3 seconds, 6 for an err
 
 - **Choosing from a list:** type to filter. Matching is fuzzy, space-separated words must all
   match, and a capital letter makes it case-sensitive. Enter picks; esc or ctrl-g cancels;
-  up/down, ctrl-n/p and tab move.
+  up/down, ctrl-n/p and tab move, alt-g and alt-G go to the top and the bottom. F1 shows every
+  key that works in the list, its own first (`ctrl-v` to split in `:ls`), as fzf-lua does.
 - **The `:` command line:** tab shows the choices for the word at the cursor, with their
   descriptions (none chosen yet); then tab/shift-tab or ctrl-n/ctrl-p put one in and move
   through them, like Neovim's wildmenu. Typing narrows them to those that still match;

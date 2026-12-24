@@ -247,6 +247,7 @@ static bool app_compose(bool *held_out)
     }
     if (app.pick.on)
     {
+        picker_help_draw();
         picker_draw(); // (last: nothing is over the minibuffer)
     }
     else

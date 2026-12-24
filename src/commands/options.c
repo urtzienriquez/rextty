@@ -575,7 +575,7 @@ static s32 command_set(Args *a)
             draw_text_cell(&list, options[i].name, 24);
             buffer_printf(&list, "  %s\n", value);
         }
-        PickerOptions o = {.prompt = "option ", .hint = "enter: change it"};
+        PickerOptions o = {.prompt = "option ", .keys = {{"<CR>", "change it"}}};
         s32 result = ui_pick_text((char *)list.p, list.len, &o, options_on_chosen, NULL, 0);
         buffer_free(&list);
         return result;

@@ -102,7 +102,7 @@ static void resume_on_reply(void *context, const Json *payload, const Json *erro
     }
     scratch_end(scratch);
     PickerOptions o = {
-        .prompt = "program resume ", .hint = "▶ is what comes back after a server restart", .keep_order = true};
+        .prompt = "program resume ", .note = "▶ is what comes back after a server restart", .keep_order = true};
     ui_pick_text((char *)b.p, b.len, &o, NULL, NULL, 0);
     buffer_free(&b);
 }

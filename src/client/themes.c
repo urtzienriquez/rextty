@@ -522,7 +522,11 @@ static s32 command_themes(Args *a)
     list.count = theme_names(arena, &list.names);
     const char *current = theme_chosen();
     const char **descs = arena_push_array(arena, const char *, (u64)MAX(list.count, 1));
-    PickerOptions options = {.prompt = "theme: ", .keep_order = true, .moved = theme_on_moved, .arena = arena};
+    PickerOptions options = {.prompt = "theme: ",
+                             .keep_order = true,
+                             .moved = theme_on_moved,
+                             .arena = arena,
+                             .keys = {{"<CR>", "keep it"}}};
     for (s32 i = 0; i < list.count; i++)
     {
         bool dark = !strcmp(list.names[i], app.opt.theme_dark), light = !strcmp(list.names[i], app.opt.theme_light);
@@ -535,7 +539,6 @@ static s32 command_themes(Args *a)
             options.selected = i;
         }
     }
-    options.hint = "a theme shows as it's chosen; enter keeps it, escape goes back";
     return picker_open_desc((const char *const *)list.names, descs, list.count, &options, theme_on_chosen, &list,
                             sizeof list);
 }

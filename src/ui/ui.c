@@ -56,7 +56,7 @@ static s32 command_messages(Args *a)
         const char *level = note->level == MESSAGE_ERROR ? "error" : note->level == MESSAGE_WARN ? "warning" : "";
         buffer_printf(&b, "%s  %-7s  %s\n", at, level, note->text);
     }
-    PickerOptions o = {.prompt = "messages ", .hint = "enter copies one", .keep_order = true};
+    PickerOptions o = {.prompt = "messages ", .keys = {{"<CR>", "copy it"}}, .keep_order = true};
     s32 result = ui_pick_text(b.p ? (char *)b.p : "", b.len, &o, messages_on_pick, &newest, sizeof newest);
     buffer_free(&b);
     return result;
@@ -159,7 +159,7 @@ static void ui_on_session_picked(void *context, s32 idx, const char *query, cons
     }
     const char *id = idx >= 0 && idx < l->n ? l->v[idx].id : NULL;
     const char *label = idx >= 0 && idx < l->n ? l->v[idx].label : "";
-    if (key && !strcmp(key, "ctrl-x") && id)
+    if (key && !strcmp(key, "<C-x>") && id)
     {
         char cmd[160];
         snprintf(cmd, sizeof cmd, "sessionclose %s", id);
@@ -168,7 +168,7 @@ static void ui_on_session_picked(void *context, s32 idx, const char *query, cons
             notify_failure(NULL);
         }
     }
-    else if (key && !strcmp(key, "ctrl-r") && id)
+    else if (key && !strcmp(key, "<C-r>") && id)
     {
         char q[200];
         snprintf(q, sizeof q, "rename %s: ", label);
@@ -236,8 +236,7 @@ static void ui_pick_session(void)
     picker_align(scratch.arena, items, l.n + 1, NULL);
     PickerOptions o = {.prompt = "session ",
                        .header = items[l.n],
-                       .hint = "enter switch or create · ctrl-x close · ctrl-r rename",
-                       .keys = "ctrl-x,ctrl-r",
+                       .keys = {{"<CR>", "switch to it, or make it"}, {"<C-x>", "close it"}, {"<C-r>", "rename it"}},
                        .keep_order = false,
                        .refresh = "sessions",
                        .arena = arena};

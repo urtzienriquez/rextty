@@ -765,10 +765,10 @@ static s32 action_ask_open_pick(s32 chosen, const char *query)
         }
     }
     PickerOptions picker_options = {.prompt = action_ask.label,
-                                    .hint = action_ask.multiple ? "tab marks · enter: the marked ones (none: this one)"
-                                            : action_ask.allow_other ? "enter with no match: the text typed"
-                                                                     : NULL,
-                                    .keys = action_ask.multiple ? "tab" : NULL,
+                                    .keys = {{"<CR>", action_ask.multiple      ? "the marked ones (none: this one)"
+                                                      : action_ask.allow_other ? "choose it (no match: the text)"
+                                                                               : "choose it"},
+                                             {action_ask.multiple ? "<Tab>" : NULL, "mark it"}},
                                     .keep_order = true, // (in the script's order)
                                     .initial = query,
                                     .selected = chosen};
@@ -780,7 +780,7 @@ static s32 action_ask_open_pick(s32 chosen, const char *query)
 static void action_on_ask_pick(void *context, s32 idx, const char *query, const char *key)
 {
     bool chosen = idx >= 0 && idx < action_ask.count;
-    if (query && key && !strcmp(key, "tab") && action_ask.multiple)
+    if (query && key && !strcmp(key, "<Tab>") && action_ask.multiple)
     { // (mark it, or not, and on to the next)
         if (chosen)
         {

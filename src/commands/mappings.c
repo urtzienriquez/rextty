@@ -375,7 +375,7 @@ static s32 keys_pick(const char *modes, const char *lhs)
         fail("no mapping found"); // (Neovim's words)
         return -1;
     }
-    PickerOptions o = {.prompt = "keys ", .hint = "what each key does", .arena = list.arena};
+    PickerOptions o = {.prompt = "keys ", .arena = list.arena};
     o.titles = picker_align(list.arena, list.rows, list.count, "KEYS\tDESCRIPTION\tRUNS\tMODE\tFROM");
     return picker_open(list.rows, list.count, &o, NULL, NULL, 0);
 }

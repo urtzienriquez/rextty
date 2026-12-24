@@ -17,17 +17,29 @@ enum
     PICKER_CONTEXT_SIZE = 1024
 };
 
+enum
+{
+    PICKER_MAX_KEYS = 6
+};
+
+// a key of one list's own, and what it does there: what <F1> shows
+typedef struct
+{
+    const char *key, *does; // "<C-x>", "close it" (they outlive the minibuffer: literals)
+} PickerKey;
+
 typedef struct
 {
     const char *prompt; // "session "
-    const char *hint;   // a short help, shown dim on the right
+    const char *note;   // something to know about the list, shown dim on the right (what its keys do is in `keys`)
     const char *badge;  // a list: a description that starts with this word shows it bold, in the `ok` colour
     // a list: a line above the choices that can't be chosen: where you are (the current buffer, session...), so that
     // the first choice, chosen at the start, is where you were before
     const char *header;
     const char *titles; // a list in columns: their names, above everything (picker_align)
-    const char *keys;   // extra keys that end it, e.g. "ctrl-x,ctrl-r" or "tab" (passed as key)
-    bool keep_order;    // filter only: don't sort by how well they match
+    // keys that end it, given to `done` as written here; "<CR>" only says what enter does (given as NULL)
+    PickerKey keys[PICKER_MAX_KEYS];
+    bool keep_order; // filter only: don't sort by how well they match
     // a line of text instead of a choice (done gets idx -1 and the text)
     bool input;
     bool confirm;                                     // a y/n question: the first key answers ("y" or cancelled)
@@ -49,9 +61,11 @@ static char *picker_align(Arena *arena, const char **rows, s32 count, const char
 typedef struct
 {
     bool on, dirty;
-    char prompt[96], hint[200], keys[96];
-    char badge[32];   // PickerOptions.badge
-    char refresh[32]; // PickerOptions.refresh
+    char prompt[96], note[200];
+    PickerKey keys[PICKER_MAX_KEYS]; // PickerOptions.keys
+    bool help;                       // <F1>: its keys are shown
+    char badge[32];                  // PickerOptions.badge
+    char refresh[32];                // PickerOptions.refresh
     bool keep_order, input, confirm;
     CompleteFn complete;
     void (*changed)(void *context, const char *text);
@@ -98,5 +112,7 @@ static void picker_key(Key k);
 // the minibuffer's first row (the screen's height when closed)
 static s32 picker_top(void);
 static void picker_draw(void);
+// (from the frame, before it) every key that works in it, above it
+static void picker_help_draw(void);
 
 #endif

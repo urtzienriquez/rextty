@@ -835,7 +835,7 @@ static void float_on_pick(void *context, s32 index, const char *query, const cha
         notify(true, "floats: that floating window is gone");
         return;
     }
-    if (key && !strcmp(key, "ctrl-x"))
+    if (key && !strcmp(key, "<C-x>"))
     {
         if (!strcmp(json_get_str(layer, "state", "normal"), "minimized"))
         {
@@ -883,8 +883,7 @@ static s32 command_floats(Args *a)
         return 0;
     }
     PickerOptions picker_options = {.prompt = "float ",
-                                    .hint = "enter brings it back · ctrl-x minimizes",
-                                    .keys = "ctrl-x",
+                                    .keys = {{"<CR>", "bring it back"}, {"<C-x>", "minimize it"}},
                                     .keep_order = true,
                                     .arena = arena};
     return picker_open_desc(names + first, descs + first, list.count, &picker_options, float_on_pick, &list,
@@ -947,12 +946,12 @@ static void panes_on_pick(void *context, s32 index, const char *query, const cha
         view_show(info->block_id);
         return;
     }
-    if (!key || !strcmp(key, "ctrl-g"))
+    if (!key || !strcmp(key, "<C-g>"))
     {
         navigation_defer_switch(info->session_id, info->block_id);
         return;
     }
-    if (!strcmp(key, "ctrl-x"))
+    if (!strcmp(key, "<C-x>"))
     {
         if (hidden_delete(info->session_id, info->block_id, true))
         {
@@ -960,12 +959,12 @@ static void panes_on_pick(void *context, s32 index, const char *query, const cha
         }
         return;
     }
-    if (!strcmp(key, "ctrl-t"))
+    if (!strcmp(key, "<C-t>"))
     {
         view_show_in_tab(info->block_id);
         return;
     }
-    bool down = !strcmp(key, "ctrl-s");
+    bool down = !strcmp(key, "<C-s>");
     view_show_beside(info->block_id, down ? "vertical" : "horizontal", "after");
 }
 
@@ -1039,13 +1038,15 @@ static s32 buffers_open(bool all)
     }
     const char *titles =
         all ? "session\tprogram\tname\twhere\tstate\ttitle" : "  #\t\tprogram\tname\twhere\tstate\ttitle";
-    PickerOptions picker_options = {
-        .prompt = "buffer ",
-        .hint = all ? "enter go to it · ctrl-x ends it"
-                    : "enter here · ctrl-v ctrl-s split · ctrl-t new tab · ctrl-g its window · ctrl-x ends it",
-        .keys = all ? "ctrl-x" : "ctrl-v,ctrl-s,ctrl-t,ctrl-g,ctrl-x",
-        .titles = picker_align(arena, lines, count, titles),
-        .arena = arena};
+    PickerOptions picker_options = {.prompt = "buffer ",
+                                    .keys = {{"<CR>", all ? "go to it" : "show it here"},
+                                             {"<C-x>", "end it and its program"},
+                                             {all ? NULL : "<C-v>", "split right"},
+                                             {all ? NULL : "<C-s>", "split down"},
+                                             {all ? NULL : "<C-t>", "in a new tab"},
+                                             {all ? NULL : "<C-g>", "go to its window"}},
+                                    .titles = picker_align(arena, lines, count, titles),
+                                    .arena = arena};
     s32 first = !strcmp(items[0].block_id, app.focused_buffer) ? 1 : 0;
     picker_options.header = first ? lines[0] : NULL;
     PaneList list = {items + first, count - first, all};
