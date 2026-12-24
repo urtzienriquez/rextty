@@ -85,6 +85,7 @@ static void gui_queue_render(void)
 static void gui_quit(void)
 {
     app.quit = true;
+    app_leave(); // (while the window is still there, for what its autocmds do)
     if (gui.gapp)
     {
         g_application_quit(G_APPLICATION(gui.gapp));

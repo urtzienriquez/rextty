@@ -483,10 +483,12 @@ static void view_emit_opened_closed(const Json *old_view, const Json *new_view)
                         AutocmdArgs args = {0};
                         copy_text(args.pane, sizeof args.pane, block_id);
                         copy_text(args.tab, sizeof args.tab, json_get_str(w, "window_id", ""));
+                        const char *name = view_label_of(b); // (app.view is still the old one)
+                        copy_text(args.name, sizeof args.name, name ? name : "");
                         // (a pane that came with its terminal here was hidden)
                         const char *event = k ? (hidden_has(block_id) ? "buffer_hidden" : "buffer_closed")
                                               : (pane_by_id(block_id) ? "buffer_shown" : "buffer_opened");
-                        config_emit_later(event, &args);
+                        autocmd_emit_later(event, &args);
                     }
                 }
             }
@@ -538,7 +540,7 @@ static void view_focus_moved(const char *left_tab, const char *left_block, bool 
     {
         AutocmdArgs args = {0};
         copy_text(args.tab, sizeof args.tab, app.active_tab);
-        queue_events ? config_emit_later("tab_changed", &args) : config_emit_with("tab_changed", &args);
+        queue_events ? autocmd_emit_later("tab_changed", &args) : autocmd_emit_with("tab_changed", &args);
     }
     if (strcmp(left_block, app.focused) || buffer_changed)
     {
@@ -552,7 +554,7 @@ static void view_focus_moved(const char *left_tab, const char *left_block, bool 
         help_on_focus();
         AutocmdArgs args = {0};
         copy_text(args.pane, sizeof args.pane, app.focused_buffer);
-        queue_events ? config_emit_later("window_changed", &args) : config_emit_with("window_changed", &args);
+        queue_events ? autocmd_emit_later("window_changed", &args) : autocmd_emit_with("window_changed", &args);
     }
     bufferplugin_update();
 }

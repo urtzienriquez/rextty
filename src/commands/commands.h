@@ -31,6 +31,7 @@ static s32 command_sessionnext(Args *a);
 static s32 command_sessionprevious(Args *a);
 static s32 command_sessionrename(Args *a);
 // the index of the tab shown (-1: none)
+static s32 tab_index_of(const char *id);
 static s32 tab_current_index(void);
 static s32 command_tabnew(Args *a);
 static void tab_focus_id(const char *id);

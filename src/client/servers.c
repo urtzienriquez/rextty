@@ -150,7 +150,7 @@ static s32 servers_switch_now(const char *server)
     view_relayout();
     app_redraw_all();
     notify(false, "server %s", address_is_local(&app.rex.address) ? "on this machine" : address_name(&app.rex.address));
-    config_emit("attached");
+    autocmd_emit("attached");
     return 0;
 }
 

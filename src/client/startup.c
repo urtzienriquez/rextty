@@ -177,7 +177,17 @@ static void app_try_reconnect(void)
     view_relayout(); // (streams for the panes attach couldn't open: tickets weren't asked for while reconnecting)
     app_redraw_all();
     notify(false, "reconnected");
-    config_emit("attached");
+    autocmd_emit("attached");
+}
+
+static void app_leave(void)
+{
+    static bool left; // (the window can be asked to close more than once)
+    if (!left && app.session_id[0])
+    {
+        left = true;
+        autocmd_emit("leaving");
+    }
 }
 
 static void app_finish(void)

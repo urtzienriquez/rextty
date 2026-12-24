@@ -43,11 +43,10 @@ static s32 command_detach(Args *a)
     return 0;
 }
 
-static void session_close_now(const char *id)
+static void session_close_now(const char *id, bool force)
 {
     char label[160] = "", found[96];
-    bool current = !strcmp(id, app.session_id);
-    if (current)
+    if (!strcmp(id, app.session_id))
     {
         copy_text(label, sizeof label, app.session_label);
     }
@@ -56,6 +55,12 @@ static void session_close_now(const char *id)
         session_find_labeled(id, found, sizeof found, label, sizeof label);
         clear_error(); // (no answer: the close says what is wrong)
     }
+    if (closing_session(id, label, force))
+    {
+        notify_failure("sessionclose");
+        return;
+    }
+    bool current = !strcmp(id, app.session_id); // (now: an autocmd can have shown another)
     Buffer b = {0};
     session_payload(&b, id);
     // (a connection may only destroy a session it's attached to)
@@ -89,7 +94,7 @@ static void session_on_confirm_close(void *context, s32 index, const char *text,
 {
     if (text && (text[0] == 'y' || text[0] == 'Y'))
     {
-        session_close_now(context);
+        session_close_now(context, false);
     }
 }
 
@@ -112,7 +117,7 @@ static s32 command_sessionclose(Args *a)
     }
     if (a->bang || !app.opt.confirm_kill)
     {
-        session_close_now(id);
+        session_close_now(id, a->bang);
         return 0;
     }
     char q[320], hidden[64] = "";
@@ -126,8 +131,22 @@ static s32 command_sessionclose(Args *a)
     return 0;
 }
 
-static void server_stop_now(void)
+static void server_stop_now(bool force)
 {
+    ArenaTemp scratch = scratch_begin(NULL);
+    SessionInfo *sessions;
+    s32 count = session_list(scratch.arena, &sessions), stopped = 0;
+    clear_error(); // (no answer: server_stop says so)
+    for (s32 i = 0; i < count && !stopped; i++)
+    {
+        stopped = closing_session(sessions[i].id, sessions[i].label, force);
+    }
+    scratch_end(scratch);
+    if (stopped)
+    {
+        notify_failure("serverstop");
+        return;
+    }
     app.stopping = true;
     if (server_stop(&app.rex))
     {
@@ -143,7 +162,7 @@ static void server_on_confirm_stop(void *context, s32 index, const char *text, c
 {
     if (text && (text[0] == 'y' || text[0] == 'Y'))
     {
-        server_stop_now();
+        server_stop_now(false);
     }
 }
 
@@ -151,7 +170,7 @@ static s32 command_serverstop(Args *a)
 {
     if (a->bang || !app.opt.confirm_kill)
     {
-        server_stop_now();
+        server_stop_now(a->bang);
     }
     else
     {
@@ -270,16 +289,21 @@ static s32 command_sessionrename(Args *a)
 }
 
 // the index of the tab shown (-1: none)
-static s32 tab_current_index(void)
+static s32 tab_index_of(const char *id)
 {
     for (s32 i = 0; i < app.tab_count; i++)
     {
-        if (!strcmp(app.tabs[i].id, app.active_tab))
+        if (!strcmp(app.tabs[i].id, id))
         {
             return i;
         }
     }
     return -1;
+}
+
+static s32 tab_current_index(void)
+{
+    return tab_index_of(app.active_tab);
 }
 
 // a tab as Neovim's tab commands name one: N (counting from 'tab_base_index', as the bar), +N or -N from this one
@@ -478,6 +502,17 @@ static s32 command_tabclose(Args *a)
     {
         return word ? -1 : 0;
     }
+    char id[96];
+    copy_text(id, sizeof id, app.tabs[i].id);
+    if (closing_tabs(id, NULL, a->bang))
+    {
+        return -1;
+    }
+    current = tab_current_index(), i = tab_index_of(id); // (the autocmds can have changed the tabs)
+    if (i < 0)
+    {
+        return 0;
+    }
     if (i == current && app.tab_count > 1)
     {
         tab_focus_id(app.tabs[i + 1 < app.tab_count ? i + 1 : i - 1].id);
@@ -495,6 +530,17 @@ static s32 command_tabonly(Args *a)
     if (keep < 0)
     {
         return word ? -1 : 0;
+    }
+    char id[96];
+    copy_text(id, sizeof id, app.tabs[keep].id);
+    if (closing_tabs(NULL, id, a->bang))
+    {
+        return -1;
+    }
+    keep = tab_index_of(id); // (the autocmds can have changed the tabs)
+    if (keep < 0)
+    {
+        return 0;
     }
     if (keep != tab_current_index())
     {
@@ -851,15 +897,25 @@ static void command_close_block(const char *id)
 
 static s32 command_close(Args *a)
 {
-    if (app.focused[0])
+    char window_id[96];
+    copy_text(window_id, sizeof window_id, app.focused);
+    if (closing_windows(&(Closing){.block_id = window_id}, a->bang))
     {
-        hidden_close_pane(app.focused);
+        return -1;
+    }
+    if (window_id[0] && view_has_block(app.view, window_id)) // (an autocmd can have closed it)
+    {
+        hidden_close_pane(window_id);
     }
     return 0;
 }
 
 static s32 command_only(Args *a)
 {
+    if (closing_windows(&(Closing){.tab_id = app.active_tab, .stays_id = app.focused}, a->bang))
+    {
+        return -1;
+    }
     hidden_close_others();
     return 0;
 }

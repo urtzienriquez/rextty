@@ -253,6 +253,10 @@ static void activity_fold(Activity *a)
     {
         a->state = MAX(a->state, a->rec[i].state);
     }
+    if (a->record_count)
+    {
+        copy_text(a->reporter, sizeof a->reporter, activity_who(a));
+    }
 }
 
 static void activity_desktop_notify(const char *title, const char *body)
@@ -539,6 +543,17 @@ static void activity_set_record(Activity *a, const char *id, const Json *record)
     copy_text(rec->kind, sizeof rec->kind, json_get_str(record, "kind", ""));
 }
 
+// agent_changed: what the terminal's agent does now
+static void activity_emit_agent(const Activity *a)
+{
+    AutocmdArgs args = {0};
+    copy_text(args.session, sizeof args.session, a->session_id);
+    copy_text(args.pane, sizeof args.pane, a->block_id);
+    copy_text(args.agent, sizeof args.agent, a->reporter);
+    copy_text(args.status, sizeof args.status, activity_state_word(a->block_id));
+    autocmd_emit_later("agent_changed", &args);
+}
+
 // A terminal's state may have changed (its records did): its marks, and a note and a notification for what happened out
 // of sight (tell). before: its state then. a can be elsewhere after (activity_mark may wait on the server).
 static void activity_state_moved(Activity *a, s32 before, bool tell)
@@ -557,6 +572,7 @@ static void activity_state_moved(Activity *a, s32 before, bool tell)
     a->at = time_now_ms();
     a->unseen = false;
     activity_marks_changed();
+    activity_emit_agent(a);
     if (a->state != ACT_IDLE && !a->tab_position && strcmp(a->session_id, app.session_id) != 0)
     {
         activity_session_changed(a->session_id); // (where it is, for the bar)
@@ -661,8 +677,13 @@ static void activity_event(const char *session_id, const char *block_id, const c
         }
         if (a->state != ACT_IDLE || a->unseen)
         { // (what its programs said ended with them)
+            bool was_idle = a->state == ACT_IDLE;
             a->record_count = 0;
             a->state = ACT_IDLE;
+            if (!was_idle)
+            {
+                activity_emit_agent(a);
+            }
             a->unseen = false;
             activity_marks_changed();
         }
@@ -670,12 +691,12 @@ static void activity_event(const char *session_id, const char *block_id, const c
         a->exited = true;
         a->exit_code = (s32)json_get_int(pl, "exit_code", 0, INT32_MIN, INT32_MAX);
         args.exit_code = a->exit_code, args.has_exit_code = true;
-        config_emit_later("buffer_exited", &args);
+        autocmd_emit_later("buffer_exited", &args);
         return;
     }
     if (!strcmp(name, "bell"))
     {
-        config_emit_later("bell", &args);
+        autocmd_emit_later("bell", &args);
         if (!visible && !activity_is_muted(block_id))
         {
             a->bell = true;

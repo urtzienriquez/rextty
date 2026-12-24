@@ -21,7 +21,8 @@ argument of a command that takes text keeps its spaces: `:echo two  spaces`.
 
                                                                  *:bang* *!*
 A `!` after a command skips its question: `:sessionclose!` closes without
-asking. It means nothing else.
+asking. It also closes what an autocmd would keep (|autocmd-closing|). It means
+nothing else.
 
                                                         *command-errors*
 A command that fails says why in red, naming the command and, where it isn't

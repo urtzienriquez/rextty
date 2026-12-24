@@ -1086,66 +1086,344 @@ static s32 lua_api_print(lua_State *l)
     return 0;
 }
 
-// rextty.autocmd.set(event, fn, opts): fn(event) runs on the event; returns the id for del
+// the value on top of the stack is a string or a list of them: its item i (from 1), NULL after the last. what: its
+// name, for the error if it is neither
+static const char *lua_api_text_at(lua_State *l, s32 i, const char *what)
+{
+    if (lua_type(l, -1) == LUA_TSTRING)
+    {
+        return i == 1 ? lua_tostring(l, -1) : NULL;
+    }
+    if (!lua_istable(l, -1))
+    {
+        luaL_error(l, "autocmd: %s: a string or a list of them, not a %s", what, luaL_typename(l, -1));
+    }
+    lua_rawgeti(l, -1, i);
+    if (!lua_isnil(l, -1) && lua_type(l, -1) != LUA_TSTRING)
+    {
+        luaL_error(l, "autocmd: %s: a list of strings, not of a %s", what, luaL_typename(l, -1));
+    }
+    const char *text = lua_tostring(l, -1);
+    lua_pop(l, 1); // (it stays in the list)
+    return text;
+}
+
+// the events that the value on top of the stack names (a name, or a list), as bits: 1 << autocmd_event_index
+static u32 lua_api_autocmd_events(lua_State *l)
+{
+    u32 events = 0;
+    const char *name;
+    for (s32 i = 1; (name = lua_api_text_at(l, i, "the event")); i++)
+    {
+        s32 event = autocmd_event_index(name);
+        if (event < 0)
+        {
+            char known[600] = "";
+            u64 used = 0;
+            for (u64 k = 0; k < array_count(autocmd_events); k++)
+            {
+                text_append(known, sizeof known, &used, k ? ", " : "", autocmd_events[k].name);
+            }
+            luaL_error(l, "autocmd: no event '%s' (%s; one of your own: 'user', with its name as the pattern)", name,
+                       known);
+        }
+        events |= 1u << event;
+    }
+    if (!events)
+    {
+        luaL_error(l, "autocmd: no event is named");
+    }
+    return events;
+}
+
+// the buffer that the option `buffer` (or `buf`) names: true, the focused one, or a target; "" without it
+static void lua_api_autocmd_buffer(lua_State *l, s32 index, char *buffer_id, u64 size)
+{
+    buffer_id[0] = 0;
+    lua_getfield(l, index, "buffer");
+    lua_getfield(l, index, "buf");
+    s32 at = lua_isnil(l, -1) ? -2 : -1;
+    char number[32];
+    const char *target = lua_isboolean(l, at) ? "0" : lua_api_target(l, at, number, sizeof number);
+    bool is_set = lua_isboolean(l, at) ? lua_toboolean(l, at) : !lua_isnil(l, at);
+    PaneInfo info;
+    if (is_set && !target)
+    {
+        luaL_error(l, "autocmd: buffer: true (the focused one), a number, a name or an id");
+    }
+    if (is_set && target_pane(target, &info))
+    {
+        lua_api_raise(l, "autocmd");
+    }
+    lua_pop(l, 2);
+    if (is_set)
+    {
+        copy_text(buffer_id, size, info.block_id);
+    }
+}
+
+// an option that is a string: NULL without it (anything else is an error: a filter that ignored it would fit too much)
+static const char *lua_api_autocmd_text(lua_State *l, s32 index, const char *name)
+{
+    const char *text = lua_api_string_field(l, index, name);
+    lua_getfield(l, index, name);
+    if (!text && !lua_isnil(l, -1))
+    {
+        luaL_error(l, "autocmd: %s: a string, not a %s", name, luaL_typename(l, -1));
+    }
+    lua_pop(l, 1);
+    return text;
+}
+
+// the group that the option names, "" without it
+static const char *lua_api_autocmd_group(lua_State *l, s32 index)
+{
+    const char *group = lua_api_autocmd_text(l, index, "group");
+    if (group && (!*group || strlen(group) >= sizeof autocmds.items->group))
+    {
+        luaL_error(l, "autocmd: a group's name has 1 to %d characters", (s32)sizeof autocmds.items->group - 1);
+    }
+    return group ? group : "";
+}
+
+// rextty.autocmd.set(event, fn, opts), as nvim_create_autocmd: fn(args) runs on the event, or on each of a list; opts:
+// { desc, group, pattern, buffer, once }. Returns the id for del
 static s32 lua_api_autocmd_set(lua_State *l)
 {
-    const char *event = luaL_checkstring(l, 1);
+    clear_error();
+    lua_settop(l, 3);
     luaL_checktype(l, 2, LUA_TFUNCTION);
-    bool known = false;
-    char events[400] = "";
-    u64 used = 0;
-    for (u64 i = 0; i < array_count(autocmd_events); i++)
+    lua_api_check_options(l, 3, "desc group pattern buffer buf once");
+    if (lua_isnil(l, 3))
     {
-        known = known || !strcmp(autocmd_events[i], event);
-        text_append(events, sizeof events, &used, i ? ", " : "", autocmd_events[i]);
+        lua_newtable(l), lua_replace(l, 3);
     }
-    if (!known)
+    lua_pushvalue(l, 1);
+    u32 events = lua_api_autocmd_events(l);
+    const char *group = lua_api_autocmd_group(l, 3);
+    char buffer_id[96];
+    lua_api_autocmd_buffer(l, 3, buffer_id, sizeof buffer_id);
+    for (s32 event = 0; event < (s32)array_count(autocmd_events) && buffer_id[0]; event++)
     {
-        return luaL_error(l, "autocmd: no event '%s' (%s)", event, events);
+        if (events >> event & 1 && !autocmd_event_has_buffer(event))
+        {
+            return luaL_error(l, "autocmd: %s is about no buffer: it can't have one", autocmd_events[event].name);
+        }
     }
-    lua_getfield(l, LUA_REGISTRYINDEX, AUTOCMDS);
-    lua_createtable(l, 0, 3);
-    lua_pushstring(l, event), lua_setfield(l, -2, "event");
+    lua_createtable(l, 0, 3); // (what the autocmds of the list share)
     lua_pushvalue(l, 2), lua_setfield(l, -2, "fn");
-    if (lua_istable(l, 3))
-    {
-        lua_getfield(l, 3, "desc"), lua_setfield(l, -2, "desc");
+    lua_getfield(l, 3, "desc"), lua_setfield(l, -2, "desc");
+    lua_getfield(l, 3, "pattern");
+    if (!lua_isnil(l, -1))
+    { // (a copy: a list can change after)
+        lua_newtable(l);
+        lua_insert(l, -2);
+        const char *pattern;
+        s32 i = 1;
+        for (; (pattern = lua_api_text_at(l, i, "pattern")); i++)
+        {
+            lua_pushstring(l, pattern), lua_rawseti(l, -3, i);
+        }
+        if (i == 1)
+        {
+            return luaL_error(l, "autocmd: pattern: the list is empty");
+        }
+        lua_pop(l, 1);
     }
-    lua_rawseti(l, -2, ++config_autocmd_last_id);
-    lua_pop(l, 1);
-    lua_pushinteger(l, config_autocmd_last_id);
+    lua_setfield(l, -2, "pattern");
+    s32 id = autocmd_new_id();
+    for (s32 event = 0; event < (s32)array_count(autocmd_events); event++)
+    {
+        if (events >> event & 1)
+        {
+            lua_pushvalue(l, -1);
+            s32 ref = luaL_ref(l, LUA_REGISTRYINDEX);
+            autocmd_add(id, event, ref, group, buffer_id, lua_api_opts_bool(l, 3, "once"));
+        }
+    }
+    lua_pushinteger(l, id);
     return 1;
 }
 
+// which autocmds del and list are about: those that fit every field set
+typedef struct
+{
+    s32 id;
+    u32 events; // (0: any)
+    const char *group, *pattern;
+    char buffer_id[96];
+} LuaAutocmdFilter;
+
+// the filter at index 1 (nil: every one): { event, group, buffer, pattern }, or del's id
+static void lua_api_autocmd_filter(lua_State *l, LuaAutocmdFilter *filter)
+{
+    *filter = (LuaAutocmdFilter){0};
+    lua_settop(l, 1);
+    if (lua_type(l, 1) == LUA_TNUMBER)
+    {
+        filter->id = (s32)lua_tointeger(l, 1);
+        return;
+    }
+    lua_api_check_options(l, 1, "event group buffer buf pattern"); // (a slip would remove too much)
+    if (lua_isnil(l, 1))
+    {
+        return;
+    }
+    lua_getfield(l, 1, "event");
+    filter->events = lua_isnil(l, -1) ? 0 : lua_api_autocmd_events(l);
+    lua_pop(l, 1);
+    filter->group = lua_api_autocmd_group(l, 1);
+    filter->pattern = lua_api_autocmd_text(l, 1, "pattern");
+    lua_api_autocmd_buffer(l, 1, filter->buffer_id, sizeof filter->buffer_id);
+}
+
+static bool lua_api_autocmd_fits(lua_State *l, const Autocmd *autocmd, const LuaAutocmdFilter *filter)
+{
+    if (!autocmd->id || (filter->id && filter->id != autocmd->id) ||
+        (filter->events && !(filter->events >> autocmd->event & 1)) ||
+        (filter->group && *filter->group && strcmp(filter->group, autocmd->group) != 0) ||
+        (filter->buffer_id[0] && strcmp(filter->buffer_id, autocmd->buffer_id) != 0))
+    {
+        return false;
+    }
+    if (!filter->pattern)
+    {
+        return true;
+    }
+    bool found = false;
+    lua_rawgeti(l, LUA_REGISTRYINDEX, autocmd->ref);
+    lua_getfield(l, -1, "pattern");
+    s32 count = lua_istable(l, -1) ? (s32)lua_objlen(l, -1) : 0;
+    for (s32 i = 1; i <= count && !found; i++)
+    {
+        lua_rawgeti(l, -1, i);
+        const char *pattern = lua_tostring(l, -1);
+        found = pattern && !strcmp(pattern, filter->pattern);
+        lua_pop(l, 1);
+    }
+    lua_pop(l, 2);
+    return found;
+}
+
+static void lua_api_autocmd_remove(lua_State *l, const LuaAutocmdFilter *filter)
+{
+    for (s32 i = 0; i < autocmds.count; i++)
+    {
+        if (lua_api_autocmd_fits(l, &autocmds.items[i], filter))
+        {
+            autocmd_remove(i);
+        }
+    }
+    autocmd_tidy();
+}
+
+// rextty.autocmd.del(id), or a filter as nvim_clear_autocmds's: { event, group, buffer, pattern }
 static s32 lua_api_autocmd_del(lua_State *l)
 {
-    s32 id = (s32)luaL_checkinteger(l, 1);
-    lua_getfield(l, LUA_REGISTRYINDEX, AUTOCMDS);
-    lua_pushnil(l);
-    lua_rawseti(l, -2, id);
-    lua_pop(l, 1);
+    clear_error();
+    if (lua_type(l, 1) != LUA_TNUMBER)
+    {
+        luaL_checktype(l, 1, LUA_TTABLE);
+    }
+    LuaAutocmdFilter filter;
+    lua_api_autocmd_filter(l, &filter);
+    lua_api_autocmd_remove(l, &filter);
     return 0;
 }
 
-// rextty.autocmd.list(): every autocmd, as {id, event, desc, fn}
+// rextty.autocmd.list(filter): the autocmds, as {id, event, group, pattern, buffer, once, desc, fn}
 static s32 lua_api_autocmd_list(lua_State *l)
 {
+    clear_error();
+    LuaAutocmdFilter filter;
+    lua_api_autocmd_filter(l, &filter);
     lua_newtable(l);
-    lua_getfield(l, LUA_REGISTRYINDEX, AUTOCMDS);
-    s32 k = 1;
-    for (s32 id = 1; id <= config_autocmd_last_id; id++)
+    s32 count = 0;
+    for (s32 i = 0; i < autocmds.count; i++)
     {
-        lua_rawgeti(l, -1, id);
-        if (!lua_istable(l, -1))
+        const Autocmd *autocmd = &autocmds.items[i];
+        if (!lua_api_autocmd_fits(l, autocmd, &filter))
         {
-            lua_pop(l, 1);
             continue;
         }
-        lua_pushinteger(l, id), lua_setfield(l, -2, "id");
-        lua_rawseti(l, -3, k++);
+        lua_createtable(l, 0, 8);
+        lua_rawgeti(l, LUA_REGISTRYINDEX, autocmd->ref);
+        static const char *const shared[] = {"fn", "desc", "pattern"};
+        for (u64 k = 0; k < array_count(shared); k++)
+        {
+            lua_getfield(l, -1, shared[k]), lua_setfield(l, -3, shared[k]);
+        }
+        lua_pop(l, 1);
+        lua_pushinteger(l, autocmd->id), lua_setfield(l, -2, "id");
+        lua_api_set_string(l, "event", autocmd_events[autocmd->event].name);
+        lua_api_set_string(l, "group", autocmd->group[0] ? autocmd->group : NULL);
+        lua_api_set_string(l, "buffer", autocmd->buffer_id[0] ? autocmd->buffer_id : NULL);
+        lua_pushboolean(l, autocmd->once), lua_setfield(l, -2, "once");
+        lua_rawseti(l, -2, ++count);
     }
-    lua_pop(l, 1);
     return 1;
+}
+
+// rextty.autocmd.group(name, { clear = true }), as nvim_create_augroup: the group's name, for set's `group`, emptied
+// unless clear is false: a file read again doesn't add its autocmds twice
+static s32 lua_api_autocmd_group_new(lua_State *l)
+{
+    clear_error();
+    lua_settop(l, 2);
+    luaL_checkstring(l, 1);
+    lua_api_check_options(l, 2, "clear");
+    lua_newtable(l);
+    lua_pushvalue(l, 1), lua_setfield(l, -2, "group");
+    LuaAutocmdFilter filter = {.group = lua_api_autocmd_group(l, 3)};
+    if (lua_istable(l, 2))
+    {
+        lua_getfield(l, 2, "clear");
+    }
+    if (!lua_istable(l, 2) || lua_isnil(l, -1) || lua_toboolean(l, -1))
+    {
+        lua_api_autocmd_remove(l, &filter);
+    }
+    lua_pushvalue(l, 1);
+    return 1;
+}
+
+// rextty.autocmd.run(event, { pattern, buffer, group, data }), as nvim_exec_autocmds: the event's autocmds now. One of
+// your own is the event "user", with its name as the pattern
+static s32 lua_api_autocmd_run(lua_State *l)
+{
+    clear_error();
+    lua_settop(l, 2);
+    lua_api_check_options(l, 2, "pattern buffer buf group data");
+    if (lua_isnil(l, 2))
+    {
+        lua_newtable(l), lua_replace(l, 2);
+    }
+    lua_pushvalue(l, 1);
+    u32 events = lua_api_autocmd_events(l);
+    AutocmdArgs args = {0};
+    const char *pattern = lua_api_autocmd_text(l, 2, "pattern"), *group = lua_api_autocmd_group(l, 2);
+    if (events >> autocmd_event_index("user") & 1 && (!pattern || !*pattern))
+    {
+        return luaL_error(l, "autocmd: a user event needs its name: { pattern = \"MyEvent\" }");
+    }
+    copy_text(args.name, sizeof args.name, pattern ? pattern : "");
+    lua_api_autocmd_buffer(l, 2, args.pane, sizeof args.pane);
+    bool has_buffer = args.pane[0];
+    lua_getfield(l, 2, "data");
+    args.data_ref = lua_isnil(l, -1) ? 0 : luaL_ref(l, LUA_REGISTRYINDEX);
+    for (s32 event = 0; event < (s32)array_count(autocmd_events); event++)
+    {
+        if (events >> event & 1)
+        {
+            if (!has_buffer)
+            {
+                copy_text(args.pane, sizeof args.pane, autocmd_event_has_buffer(event) ? app.focused_buffer : "");
+            }
+            autocmd_emit_group(autocmd_events[event].name, &args, *group ? group : NULL);
+        }
+    }
+    config_unref(args.data_ref);
+    return 0;
 }
 
 // --- theme ------------------------------------------------------------------
@@ -1967,8 +2245,9 @@ static void lua_api_open(void)
     static const luaL_Reg command[] = {
         {"set", lua_api_command_set}, {"del", lua_api_command_del}, {"list", lua_api_command_list}, {NULL, NULL}};
     lua_api_subtable("command", command);
-    static const luaL_Reg autocmd[] = {
-        {"set", lua_api_autocmd_set}, {"del", lua_api_autocmd_del}, {"list", lua_api_autocmd_list}, {NULL, NULL}};
+    static const luaL_Reg autocmd[] = {{"set", lua_api_autocmd_set},   {"del", lua_api_autocmd_del},
+                                       {"list", lua_api_autocmd_list}, {"group", lua_api_autocmd_group_new},
+                                       {"run", lua_api_autocmd_run},   {NULL, NULL}};
     lua_api_subtable("autocmd", autocmd);
     static const luaL_Reg timer[] = {
         {"set", lua_api_timer_set}, {"del", lua_api_timer_del}, {"list", lua_api_timer_list}, {NULL, NULL}};

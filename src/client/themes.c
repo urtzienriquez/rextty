@@ -181,7 +181,7 @@ static void theme_show(const char *name, const Theme *theme)
         theme_showing = true;
         AutocmdArgs args = {0};
         copy_text(args.theme, sizeof args.theme, name);
-        config_emit_with("theme_changed", &args);
+        autocmd_emit_with("theme_changed", &args);
         theme_showing = false;
     }
     theme_send();

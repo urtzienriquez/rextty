@@ -707,6 +707,11 @@ static s32 command_floatclose(Args *a)
     {
         return -1;
     }
+    if (closing_windows(&(Closing){.layer = layer, .ends = !float_visible_without(layer)}, a->bang) ||
+        !(layer = float_focused("floatclose"))) // (again: the autocmds can have changed the view)
+    {
+        return -1;
+    }
     if ((!app.opt.hidden && !app.second_view_count) || !float_visible_without(layer))
     { // (the tab's only panes on show: the float ends)
         return float_layer_call("floatclose", "session.close_layer");

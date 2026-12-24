@@ -143,7 +143,7 @@ static bool hidden_on_closed(const char *block_id)
     hidden_remove(block_id);
     AutocmdArgs args = {0};
     copy_text(args.pane, sizeof args.pane, block_id);
-    config_emit_later("buffer_closed", &args);
+    autocmd_emit_later("buffer_closed", &args);
     view_relayout(); // (its terminal goes)
     return true;
 }
@@ -721,7 +721,9 @@ static s32 hidden_delete_now(const char *session_id, const char *block_id)
 static void hidden_on_confirm_delete(void *context, s32 index, const char *text, const char *key)
 {
     const HiddenDelete *pane = context;
-    if (text && (text[0] == 'y' || text[0] == 'Y') && hidden_delete_now(pane->session_id, pane->block_id))
+    if (text && (text[0] == 'y' || text[0] == 'Y') &&
+        (closing_buffer(pane->session_id, pane->block_id, false) ||
+         hidden_delete_now(pane->session_id, pane->block_id)))
     {
         notify_failure("bdelete");
     }
@@ -730,15 +732,20 @@ static void hidden_on_confirm_delete(void *context, s32 index, const char *text,
 static s32 hidden_delete(const char *session_id, const char *block_id, bool ask)
 {
     bool here = !strcmp(session_id, app.session_id);
-    if (here && !hidden_has(block_id))
-    {
-        hidden_end_visible(block_id); // (:undo brings it back; its other windows close: views_repair)
-        return 0;
-    }
     const Pane *p = pane_by_id(block_id);
     // (at a prompt: Rex says too that the shell is in front, as any output can mark a prompt)
-    if (!ask || !app.opt.confirm_kill || (p && (p->exited || (p->at_prompt && normal_walk_is_shell(p)))))
+    if ((here && !hidden_has(block_id)) || !ask || !app.opt.confirm_kill ||
+        (p && (p->exited || (p->at_prompt && normal_walk_is_shell(p)))))
     {
+        if (closing_buffer(session_id, block_id, !ask))
+        {
+            return -1;
+        }
+        if (here && view_has_block(app.view, block_id))
+        {
+            hidden_end_visible(block_id); // (:undo brings it back; its other windows close: views_repair)
+            return 0;
+        }
         return hidden_delete_now(session_id, block_id);
     }
     HiddenDelete pane = {0};

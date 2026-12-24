@@ -123,7 +123,7 @@ static void check_lua_module(void)
     lua_pop(l, 1);
     for (u64 i = 0; i < array_count(autocmd_events); i++)
     {
-        expect_tag("an autocmd event", autocmd_events[i]);
+        expect_tag("an autocmd event", autocmd_events[i].name);
     }
 }
 

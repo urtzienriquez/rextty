@@ -104,7 +104,7 @@ static void bufferplugin_run(const char *block_id, const char *buffertype)
     AutocmdArgs args = {0};
     copy_text(args.pane, sizeof args.pane, block_id);
     copy_text(args.buffertype, sizeof args.buffertype, buffertype);
-    config_emit_with("buffertype", &args);
+    autocmd_emit_with("buffertype", &args);
 }
 
 static void bufferplugin_update(void)

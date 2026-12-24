@@ -144,54 +144,129 @@ rextty.command.list()                                  *rextty.command.list()*
 5. Events                                                        *lua-autocmd*
 
 rextty.autocmd.set({event}, {fn} [, {opts}])            *rextty.autocmd.set()*
-        Run {fn} on {event}. Returns an id. `opts.desc` describes it. {fn}
-        gets one table, as Neovim's autocmds do: `event` (its name),
-        `session` (the id of the session it happened in) and what the event
-        is about: `tab`, `buffer` (ids: |rextty.buffer.get()| tells the rest),
-        `buffertype`, `theme`, `mode`, `exit_code`. >
+        Run {fn} on {event} (|autocmd-events|), or on each of a list of them,
+        as `nvim_create_autocmd`. Returns an id. {opts}:
+          `desc`      what it is for
+          `pattern`   only for what has this name, or one of a list: `*` is any
+                      text, `?` one character, `[ab]` one of them
+                      (|autocmd-pattern|)
+          `buffer`    only for this buffer (a |buffer-target|; `true` or `0`:
+                      the focused one; `buf` too). Goes when the buffer ends
+          `once`      runs once, then goes
+          `group`     the group it is in (|rextty.autocmd.group()|)
+        {fn} gets one table, as Neovim's autocmds do: `event`, `match` (the
+        text the pattern fitted), `id`, `group`, `data`
+        (|rextty.autocmd.run()|), `session` (the id of the session it
+        happened in) and what the event is about: `tab`, `buffer` (ids:
+        |rextty.buffer.get()| tells the rest), `buffertype`, `theme`, `mode`,
+        `client`, `agent`, `status`, `exit_code`. When it returns `true` it is
+        removed. >
             rextty.autocmd.set("command_finished", function(args)
               if args.exit_code ~= 0 then
-                rextty.notify("failed: " .. rextty.buffer.get(args.buffer).short_id, "error")
+                rextty.notify("the tests failed", "error")
               end
-            end)
+            end, { pattern = "tests" })
+            rextty.autocmd.set("agent_changed", function(args)
+              rextty.system({ "paplay", "/path/to/bell.ogg" })
+            end, { pattern = { "blocked", "done" } })
 <
 rextty.autocmd.del({id})                                *rextty.autocmd.del()*
-        Remove one.
+        Remove one, by its id; or those that fit a filter, as
+        `nvim_clear_autocmds`: a table of `event`, `group`, `pattern` (one of
+        theirs, as written) and `buffer`. `{}` is every one.
 
-rextty.autocmd.list()                                  *rextty.autocmd.list()*
-        Every one, as `{ id, event, desc, fn }`.
+rextty.autocmd.list([{filter}])                        *rextty.autocmd.list()*
+        Every one, or those of the filter, as `{ id, event, pattern, group,
+        buffer, once, desc, fn }`.
 
-The events:
+rextty.autocmd.group({name} [, {opts}])               *rextty.autocmd.group()*
+        Neovim's `nvim_create_augroup`: empties the group and returns its
+        {name}, for `opts.group`. A file that runs again (a |bufferplugin|)
+        then has its autocmds once. `{ clear = false }`: keeps what is in it.
+>
+            local group = rextty.autocmd.group("mine")
+            rextty.autocmd.set("bell", ring, { group = group })
+<
+rextty.autocmd.run({event} [, {opts}])                  *rextty.autocmd.run()*
+        Run the event's autocmds now, as `nvim_exec_autocmds`. {opts}:
+        `pattern` (the name it is about), `buffer`, `group` (only its
+        autocmds) and `data`, any value for `args.data`. Events of your own
+        are the event |user|, with their name as the pattern: >
+            rextty.autocmd.set("user", function(args)
+              rextty.notify("deployed to " .. args.data.host)
+            end, { pattern = "Deployed" })
+            rextty.autocmd.run("user", { pattern = "Deployed",
+                                         data = { host = "test" } })
+<
+                                                             *autocmd-pattern*
+A pattern is compared with the name of what the event is about: a session, a
+tab, a buffer (its name or its program), a buffertype, a theme, a mode, a
+client's program; an agent's status or its name; and an event of your own by
+its name.
+
+The events:                                                   *autocmd-events*
   attached          rextty attached to a session (at start)        *attached*
   session_changed   another session is shown                *session_changed*
+  session_closing   before a session is closed (|autocmd-closing|)
+                                                            *session_closing*
+  leaving           rextty is about to end: detached, its window  *leaving*
+                    closed, or no session left. It can't be stopped
   tab_changed       another tab is shown (`tab`)                *tab_changed*
-  window_changed      another window has the focus, or this one
-                    shows another buffer (`buffer`)   *window_changed*
-  buffertype          the focused buffer's buffertype changed            *buffertype*
+  tab_closing       before a tab is closed (`tab`)              *tab_closing*
+  window_changed    another window has the focus, or this    *window_changed*
+                    one shows another buffer (`buffer`)
+  window_closing    before a window is closed (`buffer`,     *window_closing*
+                    `tab`); its buffer goes on, unless
+                    |buffer_closing| follows
+  buffertype        the focused buffer's buffertype changed      *buffertype*
                     (`buffer`, `buffertype`; |bufferplugin|)
+  buffer_opened     a buffer was made in the session shown    *buffer_opened*
+                    (`buffer`, `tab`)
+  buffer_closing    before a buffer and its program are      *buffer_closing*
+                    ended: `:bdelete`, or its last window
+                    where that ends it (|'hidden'|)
+  buffer_closed     a buffer of the session shown ended       *buffer_closed*
+                    (`buffer`, `tab`: none for a hidden one)
+  buffer_hidden     no window shows a buffer now, still       *buffer_hidden*
+                    running (`buffer`, `tab`: |hidden-buffers|)
+  buffer_shown      a window shows a hidden buffer again       *buffer_shown*
+                    (`buffer`, `tab`)
+  command_finished  a shell's command ended (`buffer`,     *command_finished*
+                    `exit_code`): in a buffer shown, by its prompt marks
+                    (|shell-integration|)
+  buffer_exited     a buffer's program ended (`buffer`,       *buffer_exited*
+                    `exit_code`), in any session
+  bell              a program rang the bell (`buffer`), in any session *bell*
+  agent_changed     an agent (Claude Code, opencode...)       *agent_changed*
+                    started, waits for you or finished
+                    (`buffer`, `agent`: its name, `status`: `"working"`,
+                    `"blocked"`, `"done"`, `"error"`, or `""`: idle or gone),
+                    in any session: what the bar's marks show
   theme_changed     a theme was shown (`theme`;               *theme_changed*
                     |theme-autocmd|)
   mode_changed      NORMAL or TERMINAL mode (`mode`:           *mode_changed*
                     `"normal"` or `"terminal"`)
-  buffer_opened       a buffer was made in the session shown        *buffer_opened*
-                    (`buffer`, `tab`)
-  buffer_closed       a buffer of the session shown ended (`buffer`,   *buffer_closed*
-                    `tab`: "" for a hidden one)
-  buffer_hidden       no window shows a buffer now, still running (`buffer`,  *buffer_hidden*
-                    `tab`: |hidden-buffers|)
-  buffer_shown        a window shows a hidden buffer again (`buffer`,      *buffer_shown*
-                    `tab`)
-  command_finished  a shell's command ended (`buffer`,       *command_finished*
-                    `exit_code`): in a buffer shown, by its prompt marks
-                    (|shell-integration|)
-  buffer_exited       a buffer's program ended (`buffer`,             *buffer_exited*
-                    `exit_code`), in any session
-  bell              a program rang the bell (`buffer`), in any session   *bell*
   client_attached   another client attached to this session  *client_attached*
                     (`client`: its id; |:clients|); not the `rex`
                     command, which attaches for a moment
   client_detached   another client left this session         *client_detached*
                     (`client`)
+  user              yours: |rextty.autocmd.run()|                      *user*
+
+                                                             *autocmd-closing*
+An autocmd of `session_closing`, `tab_closing`, `window_closing` or
+`buffer_closing` that fails stops the closing, and its error is shown. With the
+command's `!` (`:close!`, `:bdelete!`) it is closed all the same. >
+    rextty.autocmd.set("buffer_closing", function(args)
+      if rextty.buffer.get(args.buffer).status == "working" then
+        error("claude is still working (:bdelete! ends it)", 0)
+      end
+    end, { pattern = "claude" })
+<
+They are about what rextty closes: its commands, keys and lists. When a
+program ends by itself, or Rex or another client closes something, only
+|buffer_closed| tells, after. A session that closes says nothing of each of
+its tabs and buffers.
 
 ==============================================================================
 6. Actions                                                        *lua-action*

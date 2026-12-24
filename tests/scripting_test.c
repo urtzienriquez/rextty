@@ -130,24 +130,24 @@ static void test_parts(void)
 // queued events: the session they happened in, a pane's bells once a tick, the rest all kept
 static void test_queue(void)
 {
-    config_emit_queue_count = 0;
+    autocmd_queue_count = 0;
     copy_text(app.session_id, sizeof app.session_id, "session:one");
     AutocmdArgs args = {0};
     copy_text(args.pane, sizeof args.pane, "block:a");
-    config_emit_later("bell", &args);
-    config_emit_later("bell", &args);
+    autocmd_emit_later("bell", &args);
+    autocmd_emit_later("bell", &args);
     args.has_exit_code = true;
-    config_emit_later("command_finished", &args);
-    config_emit_later("command_finished", &args);
+    autocmd_emit_later("command_finished", &args);
+    autocmd_emit_later("command_finished", &args);
     copy_text(app.session_id, sizeof app.session_id, "session:two");
-    bool ok = config_emit_queue_count == 3 && !strcmp(config_emit_queue[0].args.session, "session:one");
+    bool ok = autocmd_queue_count == 3 && !strcmp(autocmd_queue[0].args.session, "session:one");
     if (!ok)
     {
-        printf("FAIL queued events: %d (want 3), session %s\n", config_emit_queue_count,
-               config_emit_queue_count ? config_emit_queue[0].args.session : "-");
+        printf("FAIL queued events: %d (want 3), session %s\n", autocmd_queue_count,
+               autocmd_queue_count ? autocmd_queue[0].args.session : "-");
         failures++;
     }
-    config_emit_queue_count = 0;
+    autocmd_queue_count = 0;
     app.session_id[0] = 0;
 }
 
@@ -168,28 +168,28 @@ static void expect_finished(const char *what, const char *stream, s32 events, bo
             failures++;
             return;
         }
-        config_emit_queue_count = 0;
+        autocmd_queue_count = 0;
         // (in three writes: the end of the first is kept for the second, whatever their sizes)
         u64 third = cut / 2;
         pane_live_write(&pane, (const u8 *)stream, third);
         pane_live_write(&pane, (const u8 *)stream + third, cut - third);
         pane_live_write(&pane, (const u8 *)stream + cut, n - cut);
-        bool ok = config_emit_queue_count == events;
-        for (s32 i = 0; ok && i < config_emit_queue_count; i++)
+        bool ok = autocmd_queue_count == events;
+        for (s32 i = 0; ok && i < autocmd_queue_count; i++)
         {
-            const AutocmdArgs *args = &config_emit_queue[i].args;
-            ok = !strcmp(config_emit_queue[i].event, "command_finished") && !strcmp(args->pane, pane.block_id) &&
+            const AutocmdArgs *args = &autocmd_queue[i].args;
+            ok = !strcmp(autocmd_queue[i].event, "command_finished") && !strcmp(args->pane, pane.block_id) &&
                  args->has_exit_code == has_code && (!has_code || code < 0 || args->exit_code == code);
         }
         if (!ok)
         {
-            printf("FAIL %s, cut at %zu: %d events (want %d)\n", what, cut, config_emit_queue_count, events);
+            printf("FAIL %s, cut at %zu: %d events (want %d)\n", what, cut, autocmd_queue_count, events);
             failures++;
         }
         buffer_free(&pane.pre);
         ghostty_terminal_free(pane.term);
     }
-    config_emit_queue_count = 0;
+    autocmd_queue_count = 0;
 }
 
 static void test_finished(void)
@@ -239,6 +239,167 @@ static void test_timers(void)
     config_teardown();
 }
 
+static bool lua_runs(const char *code)
+{
+    clear_error();
+    return config_run(code) == 0 && !error_message()[0]; // (an error as it runs is only notified)
+}
+
+static bool lua_is(const char *expression)
+{
+    char code[500];
+    snprintf(code, sizeof code, "local ok = %s; if not ok then error('ran: ' .. tostring(ran), 0) end", expression);
+    return lua_runs(code);
+}
+
+// the event about a buffer, and whether an autocmd stops what it is before
+static s32 buffer_event(const char *event, const char *block_id, const char *program, bool force)
+{
+    AutocmdArgs args = {0};
+    copy_text(args.pane, sizeof args.pane, block_id);
+    copy_text(args.program, sizeof args.program, program);
+    clear_error();
+    return autocmd_emit_closing(event, &args, force);
+}
+
+static void test_autocmds(void)
+{
+    app_clean = true;
+    app.view = json_parse(test_view, strlen(test_view));
+    copy_text(app.session_id, sizeof app.session_id, "session:s1");
+    copy_text(app.session_label, sizeof app.session_label, "work");
+    copy_text(app.focused, sizeof app.focused, "block:0000-bbbb22");
+    copy_text(app.focused_buffer, sizeof app.focused_buffer, "block:0000-bbbb22");
+    config_setup();
+    lua_runs("ran = ''; set = rextty.autocmd.set; run = rextty.autocmd.run\n"
+             "function note(what) return function(args) ran = ran .. what; last = args end end\n"
+             "function fails(f, text) local ok, err = pcall(f)\n"
+             "  if ok or not err:find(text, 1, true) then error(tostring(err), 0) end end");
+
+    // events of your own, and their data
+    CHECK("a user event",
+          lua_runs("set('user', note('u'), { pattern = 'Mine' }); set('user', note('*'))\n"
+                   "run('user', { pattern = 'Mine', data = { x = 3 } }); run('user', { pattern = 'Other' })"));
+    CHECK("by its name", lua_is("ran == 'u**' and last.match == 'Other' and last.data == nil"));
+    CHECK("its data", lua_runs("run('user', { pattern = 'Mine', data = { x = 3 } })") &&
+                          lua_is("last.data.x == 3 and last.event == 'user' and last.session == 'session:s1'"));
+    CHECK("it needs a name", lua_runs("fails(function() run('user') end, 'needs its name')"));
+
+    // lists, once, true, del
+    CHECK("two events, one id", lua_runs("ran = ''; id = set({ 'bell', 'tab_changed' }, note('l'))\n"
+                                         "run('bell'); run({ 'tab_changed', 'bell' })") &&
+                                    lua_is("ran == 'lll' and #rextty.autocmd.list({ event = 'bell' }) == 1"));
+    CHECK("gone together",
+          lua_runs("ran = ''; rextty.autocmd.del(id); run('bell'); run('tab_changed')") && lua_is("ran == ''"));
+    CHECK("once", lua_runs("set('bell', function() ran = ran .. 'o'; run('bell') end, { once = true })\n"
+                           "run('bell'); run('bell')") &&
+                      lua_is("ran == 'o'"));
+    CHECK("true ends it", lua_runs("ran = ''; n = 0; set('bell', function() n = n + 1; return n == 2 end)\n"
+                                   "for i = 1, 5 do run('bell') end") &&
+                              lua_is("n == 2 and #rextty.autocmd.list({ event = 'bell' }) == 0"));
+    CHECK("one removes the next, and adds one",
+          lua_runs("ran = ''; local b; set('bell', function() rextty.autocmd.del(b); set('bell', note('c')) end)\n"
+                   "b = set('bell', note('b')); run('bell')") &&
+              lua_is("ran == ''") && lua_runs("run('bell')") && lua_is("ran == 'c'"));
+    lua_runs("rextty.autocmd.del({ event = 'bell' })");
+
+    // patterns: a buffer's name or its program; a list; what fits is args.match
+    lua_runs("ran = ''; set('buffer_closed', note('n'), { pattern = 'te*' })\n"
+             "set('buffer_closed', note('p'), { pattern = { 'nvim', 'cl?ude' } })");
+    buffer_event("buffer_closed", "block:0000-aaaa11", "bash", true);
+    CHECK("a name", lua_is("ran == 'n' and last.match == 'tests' and last.buffer == 'block:0000-aaaa11'"));
+    buffer_event("buffer_closed", "block:0000-bbbb22", "claude", true);
+    CHECK("a program", lua_is("ran == 'np' and last.match == 'claude'"));
+    AutocmdArgs agent = {.agent = "claude", .status = "blocked"};
+    lua_runs("ran = ''; set('agent_changed', note('b'), { pattern = 'blocked' })\n"
+             "set('agent_changed', note('d'), { pattern = 'done' })\n"
+             "set('agent_changed', note('i'), { pattern = 'claude' })");
+    autocmd_emit_with("agent_changed", &agent);
+    CHECK("an agent", lua_is("ran == 'bi' and last.agent == 'claude' and last.status == 'blocked'"));
+    lua_runs("ran = ''; set('session_changed', note('s'), { pattern = 'work' })");
+    autocmd_emit("session_changed");
+    CHECK("a session's name", lua_is("ran == 's' and last.match == 'work'"));
+
+    // one buffer's, which go with it
+    lua_runs("rextty.autocmd.del({}); ran = ''; set('bell', note('a'), { buffer = 'tests' })\n"
+             "set('bell', note('f'), { buffer = true }); set('bell', note('0'), { buf = 0 })");
+    buffer_event("bell", "block:0000-aaaa11", "", true);
+    CHECK("the buffer named", lua_is("ran == 'a'"));
+    buffer_event("bell", "block:0000-bbbb22", "", true);
+    CHECK("the focused one", lua_is("ran == 'af0'"));
+    AutocmdArgs closed = {.pane = "block:0000-bbbb22"};
+    autocmd_emit_with("buffer_closed", &closed);
+    CHECK("a closed buffer's go", lua_is("#rextty.autocmd.list() == 1"));
+    CHECK("no buffer in a tab's event",
+          lua_runs("fails(function() set('tab_changed', note(''), { buffer = 0 }) end, 'about no buffer')"));
+
+    // groups
+    CHECK("a group is emptied when it is made again",
+          lua_runs("rextty.autocmd.del({}); for i = 1, 3 do local g = rextty.autocmd.group('mine')\n"
+                   "  set('bell', note('g'), { group = g }) end; ran = ''; set('bell', note('x')); run('bell')") &&
+              lua_is("ran == 'gx' and rextty.autocmd.list({ group = 'mine' })[1].group == 'mine'"));
+    CHECK("unless clear is false", lua_runs("rextty.autocmd.group('mine', { clear = false }); ran = ''\n"
+                                            "run('bell', { group = 'mine' })") &&
+                                       lua_is("ran == 'g'"));
+    CHECK("a filter by pattern", lua_runs("set('user', note(''), { pattern = { 'A', 'B' } }); set('user', note(''))\n"
+                                          "rextty.autocmd.del({ pattern = 'B' })") &&
+                                     lua_is("#rextty.autocmd.list({ event = 'user' }) == 1"));
+
+    // slips are errors, and remove nothing
+    CHECK("an unknown option", lua_runs("fails(function() set('bell', note(''), { onec = true }) end, 'onec')"));
+    CHECK("an unknown event", lua_runs("fails(function() set('BufEnter', note('')) end, 'buffer_opened')"));
+    CHECK("an unknown filter", lua_runs("n = #rextty.autocmd.list()\n"
+                                        "fails(function() rextty.autocmd.del({ grup = 'mine' }) end, 'grup')\n"
+                                        "fails(function() rextty.autocmd.del({ pattern = { 'B' } }) end, 'pattern')\n"
+                                        "fails(function() rextty.autocmd.del() end, 'table')") &&
+                                   lua_is("#rextty.autocmd.list() == n"));
+
+    // before something closes: an error stops it, and a ! goes on
+    lua_runs("rextty.autocmd.del({}); ran = ''; set('buffer_closing', function() error('not yet', 0) end)\n"
+             "set('buffer_closing', note('after'))");
+    CHECK("stopped", buffer_event("buffer_closing", "block:0000-aaaa11", "", false) &&
+                         !strcmp(error_message(), "not yet") && lua_is("ran == ''"));
+    CHECK("forced", !buffer_event("buffer_closing", "block:0000-aaaa11", "", true) && lua_is("ran == 'after'"));
+
+    // the windows a command closes, each said before, and the buffers that end with them
+    lua_runs("rextty.autocmd.del({}); ran = ''\n"
+             "set('window_closing', function(a) ran = ran .. 'w' .. a.buffer:sub(-1) end)\n"
+             "set('tab_closing', function(a) ran = ran .. 't' .. a.match end)\n"
+             "set('buffer_closing', function(a) ran = ran .. 'b' .. a.buffer:sub(-1) end)");
+    app.opt.hidden = true;
+    closing_windows(&(Closing){.block_id = "block:0000-aaaa11"}, false);
+    CHECK("a window, its buffer hidden", lua_is("ran == 'w1'"));
+    lua_runs("ran = ''");
+    closing_windows(&(Closing){.stays_id = "block:0000-bbbb22"}, false);
+    CHECK("the others", lua_is("ran == 'w1w3w4'"));
+    lua_runs("ran = ''");
+    closing_windows(&(Closing){0}, false);
+    CHECK("the last ones end their buffers", lua_is("ran == 'w1b1w2b2w3b3w4b4'"));
+    app.opt.hidden = false;
+    lua_runs("ran = ''");
+    closing_windows(&(Closing){.block_id = "block:0000-aaaa11"}, false);
+    CHECK("without 'hidden' too", lua_is("ran == 'w1b1'"));
+    SecondView second = {.block_id = "block:0000-cccc33", .buffer_id = "block:0000-aaaa11"};
+    app.second_views = &second, app.second_view_count = 1;
+    lua_runs("ran = ''");
+    closing_windows(&(Closing){.block_id = "block:0000-aaaa11"}, false);
+    CHECK("not while another window shows it", lua_is("ran == 'w1'"));
+    lua_runs("ran = ''");
+    closing_windows(&(Closing){.stays_id = "block:0000-bbbb22"}, false);
+    CHECK("once, with the last of its windows", lua_is("ran == 'w1w1b1w4b4'"));
+    app.second_views = NULL, app.second_view_count = 0;
+    options_default();
+
+    // events that cause each other end with an error
+    lua_runs("rextty.autocmd.del({}); n = 0; set('bell', function() n = n + 1; run('bell') end)");
+    app.message[0] = 0;
+    lua_runs("run('bell')");
+    CHECK("a loop ends", lua_is("n == 10") && strstr(app.message, "without end"));
+    config_teardown();
+    json_free(app.view);
+    app.view = NULL;
+}
+
 int main(void)
 {
     test_targets();
@@ -246,6 +407,7 @@ int main(void)
     test_queue();
     test_finished();
     test_timers();
+    test_autocmds();
     if (!failures)
     {
         printf("scripting: all passed\n");

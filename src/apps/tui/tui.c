@@ -653,6 +653,7 @@ static s32 tui_run(const char *name)
             last_frame_at = now;
         }
     }
+    app_leave();
     arena_release(poll_arena);
     buffer_clear(&tui_output);
     host_image_finish(&tui_output); // (the host forgets the images)

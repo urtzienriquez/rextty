@@ -7,6 +7,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <fnmatch.h>
 #include <inttypes.h>
 #include <limits.h>
 #include <locale.h>
@@ -105,6 +106,7 @@
 #include "commands/command_line.h"
 #include "commands/actions.h"
 #include "commands/lua.h"
+#include "commands/autocmds.h"
 #include "commands/lua_api.h"
 #include "commands/lua_complete.h"
 #include "commands/bufferplugin.h"
@@ -121,6 +123,7 @@
 #include "session/pane_commands.h"
 #include "session/hidden.h"
 #include "session/views.h"
+#include "session/closing.h"
 #include "session/marks.h"
 #include "session/watch.h"
 #include "session/activity.h"

@@ -37,6 +37,7 @@ typedef struct Activity
     char program[64];   // the foreground program
     char agent[32];     // the agent in front (watch_agent_name; "": none)
     Watch watch;        // what is seen of an agent that reports nothing
+    char reporter[48];  // who reported last (activity_who): agent_changed names it when it leaves, its records gone
     f64 told_at;        // when a program's own notification (OSC 9, 777) was last shown
     char cwd[512];
     ActivityRecord rec[6];

@@ -137,11 +137,12 @@ r.command.set("scratch", function(c)
 end, { desc = "[NAME] a throwaway session" })
 
 -- Events ----------------------------------------------------------------------
--- attached, session_changed, tab_changed, window_changed, buffertype, theme_changed, mode_changed,
--- buffer_opened, buffer_closed, buffer_hidden, buffer_shown, command_finished, buffer_exited, bell, client_attached,
--- client_detached.
--- The callback gets one table, as Neovim's: { event, session, and what it is about: tab, buffer,
--- buffertype, theme, mode, exit_code, client }.
+-- attached, session_changed, session_closing, leaving, tab_changed, tab_closing, window_changed, window_closing,
+-- buffertype, buffer_opened, buffer_closing, buffer_closed, buffer_hidden, buffer_shown, command_finished,
+-- buffer_exited, bell, agent_changed, theme_changed, mode_changed, client_attached, client_detached, and user (yours).
+-- The callback gets one table, as Neovim's: { id, event, match, group, data, session, and what it is about: tab,
+-- buffer, buffertype, theme, mode, client, agent, status, exit_code }.
+-- Options, as nvim_create_autocmd's: desc, pattern, buffer, once, group.
 
 r.autocmd.set("session_changed", function()
   r.notify("session " .. r.session.current().name)
@@ -153,11 +154,15 @@ r.command.set("test", function()
   r.buffer.send("make test", { buffer = "tests", submit = true })
 end, { desc = "run the tests in the buffer named tests" })
 r.autocmd.set("command_finished", function(args)
-  local buffer = r.buffer.get(args.buffer)
-  if buffer and buffer.name == "tests" and (args.exit_code or 0) ~= 0 then
+  if (args.exit_code or 0) ~= 0 then
     r.notify("tests failed: " .. (r.buffer.text(args.buffer, { lines = 2 })[1] or ""), "error")
   end
-end, { desc = "say when the tests fail" })
+end, { pattern = "tests", desc = "say when the tests fail" })
+
+-- An error in a ..._closing autocmd stops the closing (:bdelete! ends the buffer all the same).
+-- r.autocmd.set("buffer_closing", function(args)
+--   if r.buffer.get(args.buffer).status == "working" then error("claude is still working", 0) end
+-- end, { pattern = "claude", desc = "keep a busy agent" })
 
 -- The API ---------------------------------------------------------------------
 -- r.cmd("split down")                 run any command line (nil, err on failure)
@@ -166,7 +171,9 @@ end, { desc = "say when the tests fail" })
 -- r.keymap.set/del/get/list/group         mappings ({ lhs, mode, rhs or callback, desc, expr, remap, nowait, buffer, source, active })
 -- r.v.count, r.v.count1                   the count typed before a mapping's keys (none: 0, 1)
 -- r.command.set/del/list                  your commands ({ name, desc })
--- r.autocmd.set(event, fn, opts) -> id, r.autocmd.del(id), r.autocmd.list()
+-- r.autocmd.set(event, fn, opts) -> id, r.autocmd.del(id or filter), r.autocmd.list(filter)
+-- r.autocmd.group(name) -> name           a group, emptied: for opts.group
+-- r.autocmd.run("user", { pattern = "Mine", data = ... })  an event of your own
 -- r.action.run("dev"), r.action.list()   Rex's actions (:action), from Rex's init.lua
 -- r.session.list() / current()            { id, name, current }
 -- r.tab.list({ session = "work" })        the session's tabs (or another's): { id, name, index, active, session }

@@ -45,7 +45,7 @@ static void mode_set(s32 mode)
     clue_update();
     AutocmdArgs args = {0};
     copy_text(args.mode, sizeof args.mode, mode == MODE_NORMAL ? "normal" : "terminal");
-    config_emit_later("mode_changed", &args);
+    autocmd_emit_later("mode_changed", &args);
 }
 
 static void mode_trip_start(void)

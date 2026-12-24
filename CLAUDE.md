@@ -134,9 +134,9 @@ here. When a rule and the code disagree, fix the code or, if the rule is wrong, 
 | `src/terminal/` | `pane` (a pane's libghostty mirror and data stream), `viewport` (the part of its terminal a window shows: wrapped where it is narrower), `screen` (the grid and flushing it), `images` |
 | `src/client/` | the attached client: `app` (its state), `panes`, `pane_input`, `view` (layout), `titles` (the names of panes and tabs), `sessions`, `events`, `keyboard`, `mouse`, `draw` (bar, borders), `messages`, `compose`, `startup`, `colors`, `themes` (the theme shown, light and dark, `:themes`), `links` (opening links: `:open`, `gx`, `rex open`), `servers` (which server: `-S`, the host list, `:servers`), `clients` (the server's other clients: `:clients`, attaching and leaving), `clipboard` (programs' copies, OSC 52), `shells` (the shell a pane runs, rextty's bash integration, where a new shell starts), `run` (start and the tick) |
 | `src/modes/` | `modes` (TERMINAL and NORMAL, the clue box), `normal*` (NORMAL's text: its commands, text, a window's place in it (`normal_place`), search, motions, running, changing the shell's command line, changing the text typed in a program (`normal_box`, its cursor moved by `normal_walk`), keys, drawing) |
-| `src/commands/` | `options`, `mappings` (the user's mappings: keys to keys or a function, `:map`, `:keys`), `commands` (session, tab and rextty commands), `edit` (files in the user's editor: `:edit`, `gf`), `command_line` (the `:` table and completion), `actions`, `lua` (the state, autocmds), `lua_api` (the `rextty` module), `lua_complete`, `bufferplugin` (buffertypes and a pane's own keys), `async` (Lua's timers and programs) |
+| `src/commands/` | `options`, `mappings` (the user's mappings: keys to keys or a function, `:map`, `:keys`), `commands` (session, tab and rextty commands), `edit` (files in the user's editor: `:edit`, `gf`), `command_line` (the `:` table and completion), `actions`, `lua` (the state, calling into it), `autocmds` (events and what runs on them), `lua_api` (the `rextty` module), `lua_complete`, `bufferplugin` (buffertypes and a pane's own keys), `async` (Lua's timers and programs) |
 | `src/ui/` | `picker` (the minibuffer: lists, prompts, completion, history), `ui` (messages, prompts, choosing a session) |
-| `src/session/` | saved sessions (`saved`, `saved_programs`, `save`, `restore`, `saved_list`), `navigation` (undo, focus history), `marks` (marks and the jump list), `hidden` (hidden buffers: closing, showing, `:undo` of a hide), `views` (several windows on one buffer), `targets` (naming sessions, tabs and panes; the list of every pane), `pane_commands`, `activity`, `watch` (agents that report nothing, seen by their screen), `resume`, `nvim` |
+| `src/session/` | saved sessions (`saved`, `saved_programs`, `save`, `restore`, `saved_list`), `navigation` (undo, focus history), `marks` (marks and the jump list), `hidden` (hidden buffers: closing, showing, `:undo` of a hide), `views` (several windows on one buffer), `closing` (the events before something closes, which can stop it), `targets` (naming sessions, tabs and panes; the list of every pane), `pane_commands`, `activity`, `watch` (agents that report nothing, seen by their screen), `resume`, `nvim` |
 | `src/help/` | `help` (`:help`: the pages compiled in, tags, rendering, the reader pane both use, `K`), `tutor` (`:tutor`: the lessons and their exercises); `help_pages.h` is made from `doc/` |
 | `doc/` | the help's pages in Neovim's help format (`help.txt` is the contents), and `tutor.txt`; `tools/gen_help.py` makes `src/help/help_pages.h` from them (a Makefile rule) |
 | `src/apps/` | `main.c` (the unity file, the arguments, which front end runs), `frontend` (what the shared code asks of a front end, sent to the running one), `cli` (the commands that do their work and end: `rextty sessions`, `help`...) |
@@ -230,7 +230,7 @@ tells you the others.
 - **Arguments**: directions `left down up right`; neighbours `next previous` (`+` and `-`
   too); a number counts from `rextty.opt.tab_base_index`. A missing name asks for it in the
   minibuffer (with completion) or uses the current one.
-- **`!`** after a command skips its question (`:sessionclose!`); `:normal!` skips mappings, as Neovim's. It means nothing else.
+- **`!`** after a command skips its question (`:sessionclose!`), and an autocmd that would stop it (`:close!`); `:normal!` skips mappings, as Neovim's. It means nothing else.
 
 ### Commands (`:`)
 
@@ -278,7 +278,7 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
   is the count typed before a mapping (`vim.v`).
 - Registries have the same three functions, `set`, `del`, `list`:
   `rextty.keymap.set(mode, lhs, rhs, opts)`, `rextty.command.set(name, fn, opts)`,
-  `rextty.autocmd.set(event, fn, opts)` (returns an id for `del`), `rextty.theme.set(name, colors)`
+  `rextty.autocmd.set(event, fn, opts)` (returns an id for `del`; also `group` and `run`), `rextty.theme.set(name, colors)`
   (and `rextty.theme.get(name)`: its colours), `rextty.mark.set(name, opts)` (and `rextty.jump.list()`,
   as Neovim's `getjumplist()`).
 - Colours, as Neovim's highlight groups: `rextty.color.set(name, value)`, `get`, `list` change and read one
@@ -307,11 +307,16 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
   (levels `"info"`, `"warn"`, `"error"`), `rextty.ui.select`, `rextty.ui.input`.
 - `rextty.opt.<name>`: read and set any option; a wrong value is an error naming what is
   allowed. A table option (`theme = {dark = …, light = …}`) is assigned whole.
-- Events (`rextty.autocmd`): `attached`, `session_changed`, `tab_changed`, `window_changed`,
-  `buffertype`, `theme_changed`, `mode_changed`, `buffer_opened`, `buffer_closed`, `buffer_hidden`, `buffer_shown`, `command_finished`,
-  `buffer_exited`, `bell`, `client_attached`, `client_detached`. The callback gets one table, as Neovim's: `event`, `session`, and what the
-  event is about (`tab`, `buffer`, `buffertype`, `theme`, `mode`, `exit_code`, `client`). An event found where Lua
-  can't run (a pane's output being read) is queued for `app_tick` (`config_emit_later`).
+- Events (`rextty.autocmd`): `attached`, `session_changed`, `session_closing`, `leaving`, `tab_changed`, `tab_closing`,
+  `window_changed`, `window_closing`, `buffertype`, `buffer_opened`, `buffer_closing`, `buffer_closed`, `buffer_hidden`,
+  `buffer_shown`, `command_finished`, `buffer_exited`, `bell`, `agent_changed`, `theme_changed`, `mode_changed`,
+  `client_attached`, `client_detached`, `user`. They are the table `autocmd_events` in `commands/autocmds.c`, with what
+  the patterns of each are compared with. The options are Neovim's (`pattern`, `buffer`, `once`, `group`, `desc`), and so
+  is the callback's table: `id`, `event`, `match`, `group`, `data`, `session`, and what the event is about (`tab`,
+  `buffer`, `buffertype`, `theme`, `mode`, `client`, `agent`, `status`, `exit_code`). An event found where Lua can't run
+  (a pane's output being read) is queued for `app_tick` (`autocmd_emit_later`).
+- A `..._closing` event comes before anything changed, and an autocmd that fails stops the closing (`session/closing.c`);
+  a command that closes something asks there first, passes its `!` as `force`, and looks again for what it had found.
 - Keymap modes are Neovim's letters or names: `n`/`normal`, `t`/`terminal`, `v`/`x`/`visual`,
   `o` (after an operator), `""` for every mode, a Rex mode's name, or a list `{"n", "t"}`.
   One spelling each: no other synonyms. A `rhs` is, as Neovim's, the keys to type

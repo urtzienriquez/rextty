@@ -5,6 +5,8 @@
 static s32 app_attach(const char *name, s32 depth);
 static void app_start_reconnecting(void);
 static void app_try_reconnect(void);
+// rextty is about to end, everything still there: the leaving autocmds (once)
+static void app_leave(void);
 static void app_finish(void);
 // A window opens at its own size, and the window manager gives it another right after (qtile under Wayland: 75 ms).
 // Told both, a full-screen program already running may not draw its screen whole again (opencode). So when rextty

@@ -650,6 +650,9 @@ r.keymap.del("n", "<leader>wo")
 -- commands and events of your own; every registry has set, del and list
 r.command.set("work", function(c) r.cmd.session("work") end, { desc = "go to work" }) -- c: name, args, fargs, bang
 r.autocmd.set("session_changed", function() r.notify(r.session.current().name) end)
+r.autocmd.set("agent_changed", function(args) r.notify(args.agent .. " " .. args.status) end,
+  { pattern = { "blocked", "done" } })
+r.autocmd.set("buffer_closing", function() error("keep it (:bdelete! ends it)", 0) end, { pattern = "server" })
 
 -- run any command: r.cmd("tabnew logs"), or r.cmd.tabnew("logs")
 ```
@@ -660,7 +663,7 @@ r.autocmd.set("session_changed", function() r.notify(r.session.current().name) e
 | `rextty.feedkeys(keys)` | keys as if typed (`"<leader>ff"`), as `nvim_feedkeys`; `:normal KEYS` runs them in NORMAL mode (`feedkeys(keys, "n")`, `:normal!`: whatever is mapped) |
 | `rextty.keymap.set/del/get/list/group`, `rextty.v.count` | mappings, as `vim.keymap.set` (`:help mapping`); also `:nmap`, `:nnoremap` and the rest |
 | `rextty.command.set/del/list` | your own commands |
-| `rextty.autocmd.set/del/list` | events: `attached`, `session_changed`, `tab_changed`, `window_changed`, `buffertype`, `theme_changed`, `mode_changed`, `buffer_opened`, `buffer_closed`, `buffer_hidden`, `buffer_shown`, `command_finished`, `buffer_exited`, `bell`, `client_attached`, `client_detached`; the callback gets a table (`args.buffer`, `args.exit_code`...) |
+| `rextty.autocmd.set/del/list/group/run` | functions run on events, as `nvim_create_autocmd` (`pattern`, `buffer`, `once`, `group`; `run`: your own events): `attached`, `session_changed`, `session_closing`, `leaving`, `tab_changed`, `tab_closing`, `window_changed`, `window_closing`, `buffertype`, `buffer_opened`, `buffer_closing`, `buffer_closed`, `buffer_hidden`, `buffer_shown`, `command_finished`, `buffer_exited`, `bell`, `agent_changed`, `theme_changed`, `mode_changed`, `client_attached`, `client_detached`, `user`; the callback gets a table (`args.buffer`, `args.exit_code`...), and an error in a `..._closing` one stops the closing (`:help lua-autocmd`) |
 | `rextty.action.run(name, args)`, `rextty.action.list()` | Rex's actions (`:action`) |
 | `rextty.server.list/current` | this machine's Rex server and those of `rex hosts`; the one attached to |
 | `rextty.client.list({session})` | the server's clients (other rextty, `rex`, apps, phones), as `:clients` |

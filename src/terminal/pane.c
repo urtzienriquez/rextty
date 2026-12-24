@@ -274,7 +274,7 @@ static void pane_note_prompt_marks(Pane *pane, const u8 *data, u64 size, u64 sea
                 {
                     args.exit_code = MIN(args.exit_code * 10 + (letter[i] - '0'), 1 << 20);
                 }
-                config_emit_later("command_finished", &args);
+                autocmd_emit_later("command_finished", &args);
                 if (pane->command_at)
                 {
                     activity_command_finished(pane, time_now_ms() - pane->command_at, args.has_exit_code,

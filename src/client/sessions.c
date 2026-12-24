@@ -277,7 +277,7 @@ static s32 session_switch_from(const char *id, bool keep)
     {
         view_switch_note("here"); // (the session shown before this one: the next frame shows it)
     }
-    config_emit("session_changed");
+    autocmd_emit("session_changed");
     return 0;
 }
 

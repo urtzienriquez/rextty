@@ -147,7 +147,8 @@ static void clients_on_session(const char *client_id, bool attached, const Json 
     }
     AutocmdArgs args = {0};
     copy_text(args.client, sizeof args.client, client_id);
-    config_emit_with(attached ? "client_attached" : "client_detached", &args);
+    copy_text(args.name, sizeof args.name, name);
+    autocmd_emit_with(attached ? "client_attached" : "client_detached", &args);
 }
 
 // :clients's list: the first session of each client, to go to it (in the minibuffer's arena)
