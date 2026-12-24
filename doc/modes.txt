@@ -55,7 +55,7 @@ i  a  I  A          From NORMAL mode: TERMINAL mode. On the command typed at
                     mode), to rextty's NORMAL. rextty asks Neovim its mode
                     through Neovim's socket: no setup.
                     Another key back: map it in mode `t`, as >
-                        rextty.keymap.set("t", "<C-[>", ":mode normal")
+                        rextty.keymap.set("t", "<C-[>", "<C-\\><C-n>")
 <                   (<C-[> needs the kitty keyboard protocol, as in Ghostty,
                     to tell it from <Esc>.)
 

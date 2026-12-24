@@ -134,7 +134,7 @@ here. When a rule and the code disagree, fix the code or, if the rule is wrong, 
 | `src/terminal/` | `pane` (a pane's libghostty mirror and data stream), `viewport` (the part of its terminal a window shows: wrapped where it is narrower), `screen` (the grid and flushing it), `images` |
 | `src/client/` | the attached client: `app` (its state), `panes`, `pane_input`, `view` (layout), `titles` (the names of panes and tabs), `sessions`, `events`, `keyboard`, `mouse`, `draw` (bar, borders), `messages`, `compose`, `startup`, `colors`, `themes` (the theme shown, light and dark, `:themes`), `links` (opening links: `:open`, `gx`, `rex open`), `servers` (which server: `-S`, the host list, `:servers`), `clients` (the server's other clients: `:clients`, attaching and leaving), `clipboard` (programs' copies, OSC 52), `shells` (the shell a pane runs, rextty's bash integration, where a new shell starts), `run` (start and the tick) |
 | `src/modes/` | `modes` (TERMINAL and NORMAL, the clue box), `normal*` (NORMAL's text: its commands, text, a window's place in it (`normal_place`), search, motions, running, changing the shell's command line, changing the text typed in a program (`normal_box`, its cursor moved by `normal_walk`), keys, drawing) |
-| `src/commands/` | `options`, `commands` (session, tab and rextty commands), `edit` (files in the user's editor: `:edit`, `gf`), `command_line` (the `:` table and completion), `actions`, `lua` (the state, autocmds), `lua_api` (the `rextty` module), `lua_complete`, `bufferplugin` (buffertypes and a pane's own keys), `async` (Lua's timers and programs) |
+| `src/commands/` | `options`, `mappings` (the user's mappings: keys to keys or a function, `:map`, `:keys`), `commands` (session, tab and rextty commands), `edit` (files in the user's editor: `:edit`, `gf`), `command_line` (the `:` table and completion), `actions`, `lua` (the state, autocmds), `lua_api` (the `rextty` module), `lua_complete`, `bufferplugin` (buffertypes and a pane's own keys), `async` (Lua's timers and programs) |
 | `src/ui/` | `picker` (the minibuffer: lists, prompts, completion, history), `ui` (messages, prompts, choosing a session) |
 | `src/session/` | saved sessions (`saved`, `saved_programs`, `save`, `restore`, `saved_list`), `navigation` (undo, focus history), `marks` (marks and the jump list), `hidden` (hidden buffers: closing, showing, `:undo` of a hide), `views` (several windows on one buffer), `targets` (naming sessions, tabs and panes; the list of every pane), `pane_commands`, `activity`, `watch` (agents that report nothing, seen by their screen), `resume`, `nvim` |
 | `src/help/` | `help` (`:help`: the pages compiled in, tags, rendering, the reader pane both use, `K`), `tutor` (`:tutor`: the lessons and their exercises); `help_pages.h` is made from `doc/` |
@@ -183,7 +183,7 @@ here. When a rule and the code disagree, fix the code or, if the rule is wrong, 
 - Each lifetime's arena is in the struct that owns it, with a comment that says when it is
   released: a JSON tree (`json_free` on any node), the session view (a `json_clone`; the
   tabs live in it), the resolved keymap and the server's actions (each reply), the user's
-  keymap and the config (`config_arena`: until the config is read again), a
+  mappings and the config (`config_arena`: until the config is read again), a
   choice list, an open minibuffer and its items, each history, a pane (the `Pane` itself is
   in its arena), the screen grids (until the next resize), the connection's requests and
   queued events, the client's arrays (`app_arena()`), the fonts, the GUI window.
@@ -230,7 +230,7 @@ tells you the others.
 - **Arguments**: directions `left down up right`; neighbours `next previous` (`+` and `-`
   too); a number counts from `rextty.opt.tab_base_index`. A missing name asks for it in the
   minibuffer (with completion) or uses the current one.
-- **`!`** after a command skips its question (`:sessionclose!`). It means nothing else.
+- **`!`** after a command skips its question (`:sessionclose!`); `:normal!` skips mappings, as Neovim's. It means nothing else.
 
 ### Commands (`:`)
 
@@ -266,8 +266,7 @@ names Rex's keymap binds keys to (`pane.split`, `client.tab.new`, `session.save`
 every Rex client): rextty performs each by running one of its commands, and never renames
 them. An action is a line of the table `actions` in `commands/actions.c`: its name, title,
 category and the command it runs. rextty adds no action of its own for a command: its keys
-reach Rex as `rextty.cmd` (a command line), `rextty.cmdline` (`:`) and `rextty.lua` (a Lua
-function), which no other client may ask for. The defaults (`keymap_defaults`) are command
+reach Rex as `rextty.cmd` (a command line) and `rextty.cmdline` (`:`), which no other client may ask for. The defaults (`keymap_defaults`) are command
 lines. An action is run by `:action NAME` and `rextty.action.run`, for what only Rex has
 (`rex.action`, block methods), and named in the help's `index-actions` and `rex.txt` only.
 
@@ -275,7 +274,8 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
 
 - `rextty.cmd("tabnew work")` runs a command line; `rextty.cmd.tabnew("work")` the same
   (as `vim.cmd`). There are no other wrappers of commands. `rextty.feedkeys(keys)` types keys
-  as if pressed (`nvim_feedkeys`), and `:normal KEYS` in NORMAL mode, as Neovim's.
+  as if pressed (`nvim_feedkeys`; mode `"n"`: whatever is mapped), and `:normal KEYS` in NORMAL mode, as Neovim's. `rextty.v.count`
+  is the count typed before a mapping (`vim.v`).
 - Registries have the same three functions, `set`, `del`, `list`:
   `rextty.keymap.set(mode, lhs, rhs, opts)`, `rextty.command.set(name, fn, opts)`,
   `rextty.autocmd.set(event, fn, opts)` (returns an id for `del`), `rextty.theme.set(name, colors)`
@@ -314,9 +314,10 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
   can't run (a pane's output being read) is queued for `app_tick` (`config_emit_later`).
 - Keymap modes are Neovim's letters or names: `n`/`normal`, `t`/`terminal`, `v`/`x`/`visual`,
   `o` (after an operator), `""` for every mode, a Rex mode's name, or a list `{"n", "t"}`.
-  One spelling each: no other synonyms. A `rhs` is, as Neovim's, a command line
-  (`":tabnew"`, or the command without `:`; a Rex action is `":action NAME"`), a NORMAL-mode
-  text command, or a Lua function.
+  One spelling each: no other synonyms. A `rhs` is, as Neovim's, the keys to type
+  (`"<C-d>zz"`, `":tabnew<CR>"`), with `<Cmd>LINE<CR>`, `<Plug>(NORMAL command)` and `<Nop>`, or a Lua function
+  (with `expr`: it returns the keys). They have their built-in meaning unless `remap`. Mappings stay in rextty
+  (`commands/mappings.c`): Rex gets the defaults and what was taken away from them, so a server never sends one.
 - A buffer's own keys, as Neovim's filetypes and ftplugins: a buffer's buffertype is `help`, `tutor`
   or its program; when the focused buffer's changes, rextty runs its own bufferplugin (the help's
   keys), `<config>/bufferplugin/<buffertype>.lua`, then the `buffertype` autocmds
@@ -329,7 +330,7 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
 
 Named object first, then what they set, with the unit where there is one:
 `tab_base_index`, `window_resize_step`, `window_borders`, `buffer_hidden`, `window_dim_unfocused`,
-`undo_seconds`, `clue_delay_ms`, `minibuffer_lines`, `scroll_enters_normal`,
+`undo_seconds`, `clue_delay_ms`, `timeout_ms`, `minibuffer_lines`, `scroll_enters_normal`,
 `yank_enters_terminal`, `yank_highlight_ms`, `bar`, `activity_marks`, `activity_agents`, `bar_right`, `tab_title`, `notify_desktop`,
 `notify_command_seconds`, `remote_control`, `shell`, `shell_integration`, `start_mode`, `leader`, `mouse`,
 `mouse_hide_while_typing`, `paste_protection`, `resize_overlay`, `scrollbar`, `minimum_contrast`, `title`,
@@ -339,7 +340,7 @@ range or words, whether `false` turns it off, what it changes); reading, setting
 completion go through that table, and `:set` (Neovim's: `name?`, `name=value`, `name`, `noname`)
 too. Defaults are in `options_default()` only; README and
 `examples/init.lua` list them all. `false` turns off what can be off (`bar`,
-`clue_delay_ms`, `window_dim_unfocused`, `undo_seconds`, `yank_highlight_ms`, `theme`, `remote_control`,
+`clue_delay_ms`, `timeout_ms`, `window_dim_unfocused`, `undo_seconds`, `yank_highlight_ms`, `theme`, `remote_control`,
 `notify_command_seconds`, `minimum_contrast`).
 
 ### Command line (`rextty ...`)

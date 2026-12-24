@@ -408,7 +408,7 @@ static void help_index(Buffer *out)
     }
     buffer_append_text(out, "\n==============================================================================\n"
                             "NORMAL MODE                                                    *index-normal*\n\n"
-                            "NORMAL mode's commands by name (what |rextty.keymap.set()| takes), with their\n"
+                            "NORMAL mode's commands by name (in a mapping: |<Plug>|), with their\n"
                             "keys (|normal.txt|). n: NORMAL, v: visual, o: after an operator.\n\n");
     for (s32 cmd = 0; cmd < NCMDS; cmd++)
     {

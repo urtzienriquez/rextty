@@ -55,6 +55,7 @@
 #include "commands/commands.c"
 #include "commands/edit.c"
 #include "commands/command_line.c"
+#include "commands/mappings.c"
 #include "commands/actions.c"
 #include "commands/lua.c"
 #include "commands/lua_api.c"

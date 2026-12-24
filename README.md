@@ -272,7 +272,7 @@ and what they do, like mini.clue. `+name` marks a group of more keys.
 | `ctrl+^` (`ctrl+6`), `ctrl+w ^` | the buffer before this one, here / in a split |
 | `]b [b` | the next and previous buffer, here |
 | `ctrl+w v / s` | split, on the same buffer: right / below |
-| `ctrl+w n` | a new window on the right with a new shell (below: `rextty.keymap.set("n", "<C-w>n", ":new")`) |
+| `ctrl+w n` | a new window on the right with a new shell (below: `rextty.keymap.set("n", "<C-w>n", ":new<CR>")`) |
 | `ctrl+w t / b` | the first window (top left) / the last |
 | `ctrl+w T` | move the window to a new tab |
 | `ctrl+w gt / gT / g tab` | as `gt`, `gT`, `g tab` |
@@ -343,7 +343,7 @@ tabs use Neovim's keys (above). Keys are written in Rex's spelling: `shift+5` is
 | `ff` | `:sessions` | enter switches (or creates), ctrl-x closes, ctrl-r renames; the session before is chosen, so `ff` enter goes back to it |
 | `fb` | `:buffers` | the session's buffers: enter shows one here |
 | `fB` | `:allbuffers` | the buffers of every session: enter goes to one |
-| `fk` | `:keys` | the keys in force and the file that set each one |
+| `fk` | `:keys` | what every key does, its description and where it is from |
 | `fa` | `:activity` | buffers that need you, are working, or finished |
 | `fr` | `:resumes` | what Program Resume will bring back after a restart |
 | **`s`** | **session** | |
@@ -398,7 +398,7 @@ The mouse works too:
 
 ## Rex's keymap
 
-rextty sends Rex its defaults. Rex layers them, bottom to top:
+Three layers, bottom to top (Rex resolves the first two; your mappings are keys, and stay in rextty):
 
 1. rextty's defaults
 2. `~/.config/rex/init.lua`
@@ -614,6 +614,7 @@ lists them with the defaults. The API is Neovim's shape: `rextty.opt`, `rextty.k
 local r = rextty
 r.opt.leader = ","                 -- NORMAL mode's leader (default: space)
 r.opt.start_mode = "terminal"      -- (default: "normal")
+r.opt.timeout_ms = 600             -- a mapping that begins a longer one runs after this; false: never (default: 1000)
 r.opt.clue_delay_ms = 1000         -- before the clue box shows; false: never (default: 500)
 r.opt.hidden = true                -- a buffer without a window keeps running; false: it ends
 r.opt.window_dim_unfocused = 0.25  -- fade the windows without the focus, text and background; 0: off (default: 0.18)
@@ -630,18 +631,20 @@ r.opt.theme = { dark = "tokyonight_night", light = "tokyonight_day" } -- or one 
 r.opt.font_family = "Iosevka Term"  -- the app window (default: "JetBrainsMono Nerd Font", 13)
 
 -- modes: "n" NORMAL, "t" TERMINAL, "" every mode, "v" selecting, "o" after y, or a list.
--- Keys in Neovim notation. The right side, as Neovim's: a command line, a text command
--- (:normalcommands), or a function.
-r.keymap.set("n", "<leader>aa", ":split", { desc = "split down" })
+-- Keys in Neovim notation. The right side, as Neovim's: the keys to type, or a function.
+-- Options: desc, remap, expr, nowait, unique, buffer.
+r.keymap.set("n", "<leader>aa", ":split<CR>", { desc = "split down" })
 r.keymap.set("", "<M-n>", function() r.cmd.windowfocus("left") end)
-r.keymap.set("t", "<C-[>", ":mode normal")                    -- another way back (kitty protocol)
-r.keymap.set("n", "Q", "next-word")
+r.keymap.set("t", "<C-[>", "<C-\\><C-n>")                     -- another way back (kitty protocol)
+r.keymap.set("n", "<C-d>", "<C-d>zz", { desc = "half page down, centered" })
+r.keymap.set("n", "Q", "<Plug>(next-word)")                 -- a NORMAL command by name (:normalcommands)
+r.keymap.set("n", "j", function() return r.v.count == 0 and "3j" or "j" end, { expr = true })
 r.keymap.group("n", "<leader>a", "apps")                    -- the clue box shows +apps
 r.keymap.del("n", "<leader>wo")
 
 -- a buffer's own keys, as Neovim's ftplugins: ~/.config/rextty/bufferplugin/<buffertype>.lua runs when
 -- the focused buffer's buffertype (help, tutor, or its program: nvim, lazygit...) changes, e.g. lazygit.lua:
---   r.keymap.set("n", "q", ":close", { buffer = true })
+--   r.keymap.set("n", "q", ":close<CR>", { buffer = true })
 
 -- commands and events of your own; every registry has set, del and list
 r.command.set("work", function(c) r.cmd.session("work") end, { desc = "go to work" }) -- c: name, args, fargs, bang
@@ -653,8 +656,8 @@ r.autocmd.set("session_changed", function() r.notify(r.session.current().name) e
 | Lua | |
 |---|---|
 | `rextty.cmd(line)`, `rextty.cmd.NAME(...)` | run a command |
-| `rextty.feedkeys(keys)` | keys as if typed (`"<leader>ff"`), as `nvim_feedkeys`; `:normal KEYS` runs them in NORMAL mode |
-| `rextty.keymap.set/del/list/group` | key bindings |
+| `rextty.feedkeys(keys)` | keys as if typed (`"<leader>ff"`), as `nvim_feedkeys`; `:normal KEYS` runs them in NORMAL mode (`feedkeys(keys, "n")`, `:normal!`: whatever is mapped) |
+| `rextty.keymap.set/del/get/list/group`, `rextty.v.count` | mappings, as `vim.keymap.set` (`:help mapping`); also `:nmap`, `:nnoremap` and the rest |
 | `rextty.command.set/del/list` | your own commands |
 | `rextty.autocmd.set/del/list` | events: `attached`, `session_changed`, `tab_changed`, `window_changed`, `buffertype`, `theme_changed`, `mode_changed`, `buffer_opened`, `buffer_closed`, `buffer_hidden`, `buffer_shown`, `command_finished`, `buffer_exited`, `bell`, `client_attached`, `client_detached`; the callback gets a table (`args.buffer`, `args.exit_code`...) |
 | `rextty.action.run(name, args)`, `rextty.action.list()` | Rex's actions (`:action`) |

@@ -86,7 +86,7 @@ static void mode_trip_stay(void)
 // after a key and each tick: a trip whose command is done goes back to TERMINAL
 static void mode_trip_check(void)
 {
-    if (!mode_trip.on || !mode_trip.done || app.mode != MODE_NORMAL)
+    if (!mode_trip.on || !mode_trip.done || app.mode != MODE_NORMAL || key_is_fed())
     {
         return;
     }
@@ -103,6 +103,40 @@ static const char *mode_name(void)
     return app.mode == MODE_NORMAL ? "normal" : "terminal";
 }
 
+// a key of the text side's; one it has no use for after an operator (alt+h) ends that, and is the keymap's
+static void mode_text_key(Key k)
+{
+    bool after_operator = normal_busy() && !normal_count_alone();
+    if (after_operator && normal_canonical_key(k).cp == ':' && !(k.mods & (MOD_CTRL | MOD_ALT | MOD_SUPER)) &&
+        !normal_takes_key(k))
+    { // (Vim's way to one's own text object: onoremap L :<C-u>normal! 0v$<CR>)
+        normal_count_drop();
+        command_line("");
+        return;
+    }
+    if (!normal_key(k) && after_operator)
+    {
+        keymap_key(k), keymap_take_replay();
+    }
+}
+
+static void mode_replay(KeymapReplay replay)
+{
+    bool before = keymap_set_unmapped(replay.unmapped);
+    for (s32 i = 0; i < replay.count; i++)
+    {
+        if (i == 0 && replay.first_plain)
+        {
+            mode_text_key(replay.keys[i]);
+        }
+        else
+        {
+            mode_key(replay.keys[i]);
+        }
+    }
+    keymap_set_unmapped(before);
+}
+
 static void mode_key(Key k)
 {
     normal_sync();
@@ -111,38 +145,21 @@ static void mode_key(Key k)
         pane_history_finish(pane_focused()); // (gg, a search, a count: all of its text)
     }
     bufferplugin_update(); // (the help's pane is known as the help once its text is there)
-    s32 count = normal_count_alone();
-    if ((normal_busy() && !count) || (!keymap_waiting() && normal_pane_key_starts(k)))
-    { // y, f or a sequence of the text side's, or a key of the pane's own: its key
-        if (!normal_key(k))
-        {
-            keymap_key(k), keymap_take_replay(NULL, 0);
-        }
+    if (!keymap_waiting() && normal_takes_key(k))
+    { // (y, f or a sequence of the text side's: its key)
+        mode_text_key(k);
         return;
     }
     // (after a count too, the keymap first: 3gt is its, with the count; 3gg the text side's, which keeps it)
-    bool took = keymap_key_counted(k, count);
-    Key replay[8];
-    s32 n = keymap_take_replay(replay, (s32)array_count(replay));
-    if (n)
-    { // a sequence of the keymap's that matched nothing: the text side's keys
-        for (s32 i = 0; i < n; i++)
-        {
-            normal_key(replay[i]);
-        }
-        return;
+    bool took = keymap_key(k);
+    KeymapReplay replay = keymap_take_replay();
+    if (replay.count)
+    { // (a sequence of the keymap's that matched nothing: gg, after the g of gt)
+        mode_replay(replay);
     }
-    if (!took)
+    else if (!took)
     {
-        normal_key(k);
-    }
-    else if (count && !keymap_waiting())
-    { // (the keymap ran it, with the count)
-        normal_count_drop();
-    }
-    if (took && !keymap_waiting())
-    {
-        mode_trip_done(); // (a binding ran)
+        mode_text_key(k);
     }
 }
 

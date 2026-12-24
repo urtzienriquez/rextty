@@ -9,7 +9,7 @@ Options are read and set through `rextty.opt`, as Neovim's `vim.opt`: >
 <
 Set them in init.lua, or now with |:set|. A wrong value is an error that
 names what is allowed. `false` turns off what can be off (|'bar'|,
-|'clue_delay_ms'|, |'window_dim_unfocused'|, |'undo_seconds'|,
+|'clue_delay_ms'|, |'timeout_ms'|, |'window_dim_unfocused'|, |'undo_seconds'|,
 |'yank_highlight_ms'|, |'theme'|, |'remote_control'|).
 
 :se[t]                  Every option and its value; enter types `:set` *:se* *:set*
@@ -40,6 +40,11 @@ KEYS AND MODES
 'clue_delay_ms'         0 to 60000, or false (default 500)        *'clue_delay_ms'*
         How long a key sequence waits before the clue box lists the next
         keys (|clue-box|). false: never.
+
+'timeout_ms'            0 to 60000, or false (default 1000)          *'timeout_ms'*
+        How long keys that you mapped, and that begin a longer sequence too,
+        wait for the next key before they run (|map-ambiguous|), as Neovim's
+        'timeoutlen'. false: until the next key.
 
 'scroll_enters_normal'  boolean (default true)              *'scroll_enters_normal'*
         Scrolling back with the wheel in TERMINAL mode goes to NORMAL mode,

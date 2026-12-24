@@ -57,6 +57,7 @@ static const Option options[] = {
     {"hidden",           OPTION_BOOL,     FIELD(hidden),              0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"minibuffer_lines",      OPTION_INTEGER,  FIELD(minibuffer_lines),         1,    50,     NULL,                   false, OPTION_CHANGES_SCREEN},
     {"clue_delay_ms",         OPTION_INTEGER,  FIELD(clue_delay_ms),            -1,   60000,  NULL,                   true,  OPTION_CHANGES_SCREEN},
+    {"timeout_ms",            OPTION_INTEGER,  FIELD(timeout_ms)   ,            -1,   60000,  NULL,                   true,  OPTION_CHANGES_SCREEN},
     {"start_mode",            OPTION_WORDS,    FIELD(start_mode),               0,    0,      "normal terminal",      false, OPTION_CHANGES_SCREEN},
     {"scroll_enters_normal",  OPTION_BOOL,     FIELD(scroll_enters_normal),     0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"yank_enters_terminal",  OPTION_BOOL,     FIELD(yank_enters_terminal),     0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
@@ -108,6 +109,7 @@ static void options_default(void)
     o->yank_highlight_ms = 150; // (Neovim's vim.hl.on_yank)
     o->start_mode = MODE_NORMAL;
     o->clue_delay_ms = 500;
+    o->timeout_ms = 1000; // (Neovim's 'timeoutlen')
     o->shell_integration = true;
     copy_text(o->font_family, sizeof o->font_family, "JetBrainsMono Nerd Font"); // (Ghostty's)
     o->font_size = 13;

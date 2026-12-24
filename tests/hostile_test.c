@@ -48,7 +48,7 @@ static const char *sent_to(Pane *pane)
 
 static void press(const char *keys)
 {
-    key_feed(keys, strlen(keys));
+    key_feed(keys, strlen(keys), 0);
 }
 
 static bool server_binds(AddressKind kind, const char *action, const char *argument, const char *value)
@@ -63,7 +63,7 @@ static bool server_binds(AddressKind kind, const char *action, const char *argum
     keymap_on_reply(NULL, reply, NULL);
     json_free(reply);
     app.rex.address.kind = ADDRESS_UNIX;
-    return keymap_state.binding_count > 0;
+    return keymap_state.bindings.count > 0;
 }
 
 static bool server_binds_command(AddressKind kind, const char *command)

@@ -2,7 +2,7 @@
 // tutor) or the program running in it (nvim, lazygit, claude, bash). When the focused pane's buffertype changes, its
 // own keys go and rextty runs what is written for the new one: its own bufferplugin (the help's keys and the tutor's),
 // then <config>/bufferplugin/<buffertype>.lua, then the buffertype autocmds. There, rextty.keymap.set(..., { buffer =
-// true }) binds a key of that pane only (normal_map_set_pane). Only the focused pane's keys matter, so only it is
+// true }) binds a key of that pane only (mapping_set). Only the focused pane's keys matter, so only it is
 // looked at.
 
 typedef struct
@@ -27,15 +27,15 @@ static const struct
     {"help", "local function map(modes, lhs, rhs, desc)\n"
              "  rextty.keymap.set(modes, lhs, rhs, { buffer = true, desc = desc })\n"
              "end\n"
-             "map('n', '<CR>', 'help-follow')\n"
-             "map('n', '<C-]>', 'help-follow')\n"
-             "map('n', '<C-o>', 'help-back')\n"
-             "map('n', '<C-t>', 'help-back')\n"
-             "map('n', '<C-i>', 'help-forward')\n"
-             "map('n', '<Tab>', 'help-forward')\n"
-             "map('n', 'q', ':close', 'close the help')\n"
-             "map({ 'n', 'v', 'o' }, ']]', 'next-heading')\n"
-             "map({ 'n', 'v', 'o' }, '[[', 'previous-heading')\n"
+             "map('n', '<CR>', '<Plug>(help-follow)')\n"
+             "map('n', '<C-]>', '<Plug>(help-follow)')\n"
+             "map('n', '<C-o>', '<Plug>(help-back)')\n"
+             "map('n', '<C-t>', '<Plug>(help-back)')\n"
+             "map('n', '<C-i>', '<Plug>(help-forward)')\n"
+             "map('n', '<Tab>', '<Plug>(help-forward)')\n"
+             "map('n', 'q', '<Cmd>close<CR>', 'close the help')\n"
+             "map({ 'n', 'v', 'o' }, ']]', '<Plug>(next-heading)')\n"
+             "map({ 'n', 'v', 'o' }, '[[', '<Plug>(previous-heading)')\n"
              "for _, key in ipairs({ 'i', 'a', 'I', 'A' }) do\n"
              "  map('n', key, function()\n"
              "    rextty.notify('the help is read in NORMAL mode (q closes it)')\n"
@@ -44,8 +44,8 @@ static const struct
     {"tutor", "local function map(lhs, rhs, desc)\n"
               "  rextty.keymap.set('n', lhs, rhs, { buffer = true, desc = desc })\n"
               "end\n"
-              "map('<CR>', 'help-follow', 'open the help at the link')\n"
-              "map('<C-]>', 'help-follow', 'open the help at the link')\n"
+              "map('<CR>', '<Plug>(help-follow)', 'open the help at the link')\n"
+              "map('<C-]>', '<Plug>(help-follow)', 'open the help at the link')\n"
               "for _, key in ipairs({ 'i', 'a', 'I', 'A' }) do\n"
               "  map(key, function()\n"
               "    rextty.notify('the tutor is read in NORMAL mode: type in the shell beside it')\n"
@@ -123,7 +123,7 @@ static void bufferplugin_update(void)
         }
         else
         {
-            normal_map_clear_pane(run->block_id); // (its pane is gone)
+            mapping_clear_buffer(run->block_id); // (its pane is gone)
         }
     }
     bufferplugin_state.run_count = kept;
@@ -150,7 +150,7 @@ static void bufferplugin_update(void)
         copy_text(run->block_id, sizeof run->block_id, pane->buffer_id);
     }
     copy_text(run->buffertype, sizeof run->buffertype, buffertype);
-    normal_map_clear_pane(pane->buffer_id);
+    mapping_clear_buffer(pane->buffer_id);
     if (buffertype[0])
     {
         bufferplugin_state.running = true; // (what it does may change the focus: that is looked at after)

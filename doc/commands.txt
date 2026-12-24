@@ -17,8 +17,8 @@ Arguments:
                                                                *:count*
 A tab command takes a count before its name too, as Neovim's: `:3tabnext` is
 `:tabnext 3`, `:$tabmove` is `:tabmove $`. A count typed before a key whose
-command takes one goes to it: `3gt` runs `:3tabnext`. (Rex's actions and Lua
-functions don't take a count.) Another command with a count is an error.
+command takes one goes to it: `3gt` runs `:3tabnext`. (Rex's actions take
+none; a mapping's Lua function reads it in |rextty.v|.) Another command with a count is an error.
 
                                                         *:abbreviation*
 A command runs from any beginning of its name that no other command has:
@@ -80,10 +80,34 @@ have runs nothing and says which they are (`:tab`). Your own commands
                         |key-notation|, then go back to the mode you were in,
                         as Neovim's `:normal`: `:normal <leader>ff` does what
                         those keys do, `:normal 3k` moves the cursor. Your own
-                        bindings count. What the keys leave unfinished ends as
+                        mappings count; with `:normal!` they don't, and each
+                        key has its built-in meaning. What the keys leave unfinished ends as
                         by <Esc>. In Lua: |rextty.feedkeys()|.
 :norm[al]               From TERMINAL mode: the keys you type next, for one
                         NORMAL command, then TERMINAL again (|<M-Space>|).
+                                                                    *:map*
+:map {lhs} {rhs}        Map keys (|mapping|) in NORMAL mode, while selecting
+                        and after an operator; the keys of {rhs} are mapped
+                        too. Until the next `:reload`: init.lua keeps them.
+                        {lhs} may have <nowait>, <unique> and <buffer> before
+                        it, as Neovim's.
+:nm[ap]                 The same, in NORMAL mode.                *:nm* *:nmap*
+:vm[ap] :xm[ap]         While selecting.           *:vm* *:vmap* *:xm* *:xmap*
+:om[ap]                 After an operator.                       *:om* *:omap*
+:tma[p]                 In TERMINAL mode.                       *:tma* *:tmap*
+:no[remap]              As `:map`, but the keys of {rhs} have  *:no* *:noremap*
+                        their built-in meaning. So for each mode:
+:nn[oremap] :vn[oremap]              *:nn* *:nnoremap* *:vn* *:vnoremap*
+:xn[oremap] :ono[remap] :tno[remap]  *:xn* *:xnoremap* *:ono* *:onoremap*
+                                     *:tno* *:tnoremap*
+:map  :nmap {lhs} ...   Without {rhs}: list the mode's keys that begin so, as
+                        |:keys|.
+:unm[ap] {lhs}          Remove a mapping of `:map`'s modes.   *:unm* *:unmap*
+:nun[map] :vu[nmap] :xu[nmap] :ou[nmap] :tunma[p] {lhs}
+                        Remove it from one mode; with no mapping there, the
+                        default key goes (|rextty.keymap.del()|).
+                                    *:nun* *:nunmap* *:vu* *:vunmap* *:xu*
+                                *:xunmap* *:ou* *:ounmap* *:tunma* *:tunmap*
 :search [backward]      Search the buffer's text in NORMAL mode (|/|).             *:search*
 :search next|previous   The last search's next match, or the one before, in
                         NORMAL mode (|n|, |N|).
@@ -95,8 +119,9 @@ have runs nothing and says which they are (`:tab`). Your own commands
 Each opens a list in the minibuffer (|minibuffer.txt|): type to filter,
 <Enter> picks.
 
-:keys                   The keys in force, and the file that set each.             *:keys*
-                        <leader>fk.
+:keys                   What every key does: its description, what it runs,         *:keys*
+                        its mode, and where it is from. <leader>fk. One mode's:
+                        |:map| with no arguments.
 :commands               Every command, with its keys: yours too.    *:commands*
                         <Enter> puts it on the command line. <leader><Space>.
 :sessions               The sessions, each with its agents (`? 1  ✻ 2`,         *:sessions*

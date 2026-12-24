@@ -17,7 +17,7 @@ Keys are written in Neovim's notation:
 A sequence is keys one after the other: `gx`, `<leader>ff`, `<C-w>v`.
 
 Rex spells the same keys its own way, `ctrl+x`, `alt+shift+h`, `shift+5` for
-`%`, and so do `:keys`, the clue box and |'leader'| when you give it so.
+`%`, and so does |'leader'| when you give it so.
 
 ==============================================================================
 THE LEADER                                                    *leader-keys*
@@ -37,7 +37,7 @@ key for; windows, splits and tabs use Neovim's keys (|CTRL-W|).
   <leader>ff         the sessions (|:sessions|)                    *<leader>ff*
   <leader>fb         the session's buffers, hidden ones too (|:ls|)  *<leader>fb*
   <leader>fB         the buffers of every session (|:allbuffers|)  *<leader>fB*
-  <leader>fk         the keys in force, and where each comes from  *<leader>fk*
+  <leader>fk         what every key does, and where it is from     *<leader>fk*
                      (|:keys|)
   <leader>fa         what programs are doing (|:activity|)         *<leader>fa*
   <leader>fr         what Program Resume brings back (|:resumes|)  *<leader>fr*
@@ -91,31 +91,72 @@ them away if you need them there (|rextty.keymap.del()|).
 ==============================================================================
 MAPPING KEYS                                                       *mapping*
 
-In init.lua (|lua.txt|): >
-    rextty.keymap.set("n", "<leader>g", ":split down", { desc = "split down" })
-    rextty.keymap.set("", "<M-n>", function() rextty.cmd.windowfocus("left") end)
-    rextty.keymap.set("n", "Q", "next-word")
-    rextty.keymap.group("n", "<leader>a", "apps")
-    rextty.keymap.del("n", "<leader>wo")
+As in Neovim: some keys (the left side) type others (the right side), in
+init.lua (|lua.txt|): >
+    local map = rextty.keymap.set
+    map("n", "<C-d>", "<C-d>zz", { desc = "half page down, centered" })
+    map("n", "<leader>g", ":split down<CR>")
+    map("n", "<leader>R", ":tabrename ")      -- the command line stays open
+    map({ "n", "v" }, "<M-m>", "<Cmd>messages<CR>")
+    map("t", "<Esc><Esc>", "<C-\\><C-n>")
+    map("n", "Q", "<Plug>(next-word)")
+    map("n", "s", "<Nop>")
+    map("n", "<M-n>", function() rextty.cmd.windowfocus("left") end)
 <
-The mode (|keymap-modes|), the keys, then what they do, as in Neovim: a
-command line, a NORMAL command or a Lua function (|rextty.keymap.set()|). A
-key you map replaces the default; |rextty.keymap.del()| removes one, a default
-or Rex's. Keys can be bound in Rex's init.lua too (|rex-keymap|).
+or on the command line (|:map|): `:nnoremap <C-d> <C-d>zz`. Each has a mode
+(|keymap-modes|) and options (|rextty.keymap.set()|). The right side is keys as
+you would type them, and may have:
+  :{command}<CR>    a command line, typed: without the <CR> it stays open
+  <Cmd>{command}<CR>  the command without the command line, in the     *<Cmd>*
+                    mode rextty is in: a selection stays, and after an
+                    operator what the command selects is what it acts on
+                    (as with `:`). A text object of your own, the line's
+                    first word: `:onoremap F :<C-u>normal! 0ve<CR>`
+  <Plug>({name})    one of NORMAL's commands by name: `<Plug>(next-word)`,
+                    in whatever mode rextty is (|index-normal|)       *<Plug>*
+  <Nop>             nothing: the key does nothing                      *<Nop>*
+
+                                                         *remap* *recursive-mapping*
+The keys of the right side have their built-in meaning, whatever is mapped (by
+you, by Rex's init.lua): that is why `<C-d>` can be `<C-d>zz`. With
+`{ remap = true }` (or `:map`, without "nore") they are mapped in their turn,
+but for a right side that begins with its own left side, whose first keys
+aren't. Mappings that run each other without end stop with "recursive
+mapping".
+
+                                                                *map-count*
+A count typed before the keys goes to the first command of the right side
+(`3Q`). A function reads it in |rextty.v|.
+
+                                                              *map-ambiguous*
+When keys you mapped also begin a longer sequence (`g` and `gt`), rextty waits
+for the next key, and after |'timeout_ms'| runs the short one. `nowait` runs it
+at once.
+
+A mapping doesn't wait for Rex: `:split` and the other commands that open or
+close something end a moment later, so keys after one in the same mapping may
+still reach the window you were in. Do the rest in a |buffer_opened| or
+|window_changed| autocmd.
+
+A mapping takes the place of the default; |rextty.keymap.del()| (`:nunmap`)
+brings that back, and with no mapping there takes the default itself away.
+Keys can be bound in Rex's init.lua too (|rex-keymap|).
 
 How a key is resolved, the first that has it:
-  1. a Rex mode that is on (|rex-modes|);
-  2. in TERMINAL mode: the keys of `t` and `""`; any other key goes to the
-     program;
-  3. in NORMAL mode: Rex's keymap (rextty's keys, Rex's init.lua, yours of
-     `n` and `""`), then NORMAL's text keys (`n`, `v`, `o`); while one of
-     NORMAL's sequences is being typed (`y`, `f`), NORMAL's keys first.
-     After a count (`3`) Rex's keymap still comes first, and its key's
-     command gets the count (`3gt`: |:count|).
-A key that starts a longer sequence waits for the next (|clue-box|).
+  1. the focused buffer's own mappings (|bufferplugin|), in NORMAL mode;
+  2. a Rex mode that is on (|rex-modes|);
+  3. your mappings of the mode, then those of `""`;
+  4. Rex's keymap: its init.lua's keys and rextty's defaults. While selecting
+     they are NORMAL mode's;
+  5. in NORMAL mode, its text keys (|normal.txt|); in TERMINAL mode, the key
+     goes to the program.
+In the middle of NORMAL's own keys (the character of `f`, the rest of `gu`)
+they come first, and after an operator Rex's keymap comes last. After a count
+(`3`) the key's command gets it (`3gt`: |:count|). A key that starts a longer
+sequence waits for the next (|clue-box|).
 
-`:keys` (<leader>fk) lists what is in force, and the file that set each;
-`:normalcommands` lists NORMAL's commands.
+`:keys` (<leader>fk) lists what every key does, its description and where it
+is from; `:normalcommands` lists NORMAL's commands.
 
 ==============================================================================
 A BUFFER'S OWN KEYS                                               *bufferplugin*
@@ -130,7 +171,7 @@ rextty runs, in this order:
   3. the |buffertype| autocmds.
 There, `{ buffer = true }` makes a key of that buffer only: >
     -- ~/.config/rextty/bufferplugin/lazygit.lua
-    rextty.keymap.set("n", "q", ":close", { buffer = true })
+    rextty.keymap.set("n", "q", ":close<CR>", { buffer = true })
 <
 A buffer's own keys are NORMAL mode's (`n`, `v`, `o`), and come before every
 other key of NORMAL mode, Rex's keymap's too. `:keys` and the clue box show

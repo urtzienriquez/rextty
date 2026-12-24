@@ -14,6 +14,7 @@ local r = rextty
 
 r.opt.leader = "<Space>"            -- NORMAL mode's leader; Neovim key notation (<C-a>, ,) or Rex's (ctrl+a)
 r.opt.start_mode = "normal"         -- the mode rextty starts in: "normal" or "terminal"
+r.opt.timeout_ms = 1000             -- keys you mapped that begin a longer sequence too run after this (false: never)
 r.opt.clue_delay_ms = 500           -- before the clue box lists the next keys of a sequence (false: never)
 r.opt.mouse = true                  -- click to focus, wheel to scroll, drag borders
 r.opt.mouse_hide_while_typing = true -- the app window hides the pointer while you type
@@ -70,8 +71,8 @@ r.opt.font_features = ""            -- HarfBuzz's, e.g. "-calt" (no contextual l
 -- r.opt.tab_title = function(tab) return tab.name end
 
 -- Keys ------------------------------------------------------------------------
--- Keys go to Rex's keymap: rextty's defaults, then ~/.config/rex/init.lua, then
--- these. <leader>fk (:keys) lists what's in force; <leader><space> (:commands) finds any command.
+-- As Neovim's mappings, over rextty's defaults and ~/.config/rex/init.lua's keys.
+-- <leader>fk (:keys) lists what every key does; <leader><space> (:commands) finds any command.
 --
 -- rextty is modal, like Neovim: NORMAL (keys move through the text and run
 -- rextty's keys; space is the leader) and TERMINAL (i; every key goes to the
@@ -80,24 +81,23 @@ r.opt.font_features = ""            -- HarfBuzz's, e.g. "-calt" (no contextual l
 -- rextty.keymap.set(mode, lhs, rhs, opts)
 --   mode: "n" (NORMAL), "t" (TERMINAL), "" (every mode), "v" (selecting),
 --         "o" (after y), a Rex mode's name, or a list of them
---   lhs:  Neovim notation: "<leader>aa", "gx", "<C-w>v", "<M-h>"
---   rhs:  as Neovim's: a command line (":split", see :commands; one of
---         Rex's actions is ":action NAME"), a NORMAL-mode text command
---         ("next-word", see :normalcommands), or a Lua function
---   opts: { desc = "..." }  (shows in the clue box; else the command line)
+--   lhs:  Neovim notation: "<leader>aa", "gx", "<C-w>v", "<M-h>"; or a list
+--   rhs:  the keys typed in its place ("<C-d>zz", ":split<CR>", "<Cmd>split<CR>",
+--         "<Plug>(next-word)": see :normalcommands; "<Nop>"), or a Lua function
+--   opts: desc (shows in :keys and the clue box), remap, expr, nowait, unique, buffer
 -- rextty.keymap.group(mode, lhs, name): the clue box shows "+name" for lhs
 
 local map = r.keymap.set
 
-map("n", "<leader>g", ":split", { desc = "split down" })
-map("n", "<leader>ee", ":windowbalance", { desc = "balance the windows" })
+map("n", "<leader>g", ":split<CR>", { desc = "split down" })
+map("n", "<leader>ee", ":windowbalance<CR>", { desc = "balance the windows" })
 r.keymap.group("n", "<leader>e", "layout")
-map("", "<C-M-j>", ":tabnext")
-map("", "<C-M-k>", ":tabprevious")
+map("", "<C-M-j>", "<Cmd>tabnext<CR>")
+map("", "<C-M-k>", "<Cmd>tabprevious<CR>")
 
 -- alt+h/j/k/l move between windows by default, and go to vim/nvim first (in either
 -- mode) (nvim hands back at its edges with an escape sequence: `:help nvim-navigate`).
--- To have plain window moves instead: map("", "<M-h>", ":windowfocus left"), and so on.
+-- To have plain window moves instead: map("", "<M-h>", "<Cmd>windowfocus left<CR>"), and so on.
 
 -- A function: pick a project in the minibuffer and open a session for it.
 map("n", "<leader>P", function()
@@ -108,22 +108,25 @@ map("n", "<leader>P", function()
 end, { desc = "open a project session" })
 
 -- <C-w>n opens a shell in a window on the right; below, as Neovim's does:
--- map("n", "<C-w>n", ":new")
--- map("n", "<C-w><C-n>", ":new")
+-- map("n", { "<C-w>n", "<C-w><C-n>" }, ":new<CR>")
 
 -- r.keymap.del("n", "<leader>wo")  -- remove a binding, a default or one from Rex
 
 -- NORMAL mode's text keys (hjkl, w, gg, v, y, /, ...) are Neovim's. Change them in
 -- "n", "v" or "o"; :normalcommands lists what they can do.
--- map("n", "Y", "yank-to-end")
--- map("n", "<C-k>", "previous-prompt")
--- map("n", "<C-j>", "next-prompt")
--- map("t", "<C-[>", ":mode normal")  -- another key back to NORMAL (kitty protocol)
+-- map("n", "<C-d>", "<C-d>zz")     -- half a page, with the cursor in the middle
+-- map("n", "<C-u>", "<C-u>zz")
+-- map("n", "Y", "y$")
+-- map("n", "<C-k>", "[[")
+-- map("n", "<C-j>", "]]")
+-- A function sees the count typed before the key; with expr it returns the keys to type:
+-- map("n", "j", function() return r.v.count == 0 and "3j" or "j" end, { expr = true })
+-- map("t", "<C-[>", "<C-\\><C-n>")  -- another key back to NORMAL (kitty protocol)
 
 -- A buffer's own keys, as Neovim's ftplugins: when the focused buffer's buffertype changes (help,
 -- tutor, or the program in it: nvim, lazygit, claude, bash), rextty runs
 -- ~/.config/rextty/bufferplugin/<buffertype>.lua, where { buffer = true } binds a key of that buffer:
---   rextty.keymap.set("n", "q", ":close", { buffer = true })  -- in bufferplugin/lazygit.lua
+--   rextty.keymap.set("n", "q", ":close<CR>", { buffer = true })  -- in bufferplugin/lazygit.lua
 
 -- Commands --------------------------------------------------------------------
 -- Your own, like nvim_create_user_command: run them with : or bind them. The function
@@ -159,8 +162,9 @@ end, { desc = "say when the tests fail" })
 -- The API ---------------------------------------------------------------------
 -- r.cmd("split down")                 run any command line (nil, err on failure)
 -- r.cmd.split("down")                 the same, as vim.cmd does
--- r.feedkeys("<leader>ff")                keys as if typed, in the mode rextty is in (:normal KEYS: in NORMAL mode)
--- r.keymap.set/del/list/group             key bindings ({ keys, command or callback or action, mode, source, desc, active })
+-- r.feedkeys("<leader>ff")                keys as if typed, in the mode rextty is in (:normal KEYS: in NORMAL mode); r.feedkeys(keys, "n"): not mapped
+-- r.keymap.set/del/get/list/group         mappings ({ lhs, mode, rhs or callback, desc, expr, remap, nowait, buffer, source, active })
+-- r.v.count, r.v.count1                   the count typed before a mapping's keys (none: 0, 1)
 -- r.command.set/del/list                  your commands ({ name, desc })
 -- r.autocmd.set(event, fn, opts) -> id, r.autocmd.del(id), r.autocmd.list()
 -- r.action.run("dev"), r.action.list()   Rex's actions (:action), from Rex's init.lua

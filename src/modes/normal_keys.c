@@ -5,19 +5,24 @@ static char normal_mode_now(void)
     return normal_state.op ? 'o' : normal_state.vmode ? 'v' : 'n';
 }
 
-// a binding for the keys so far, of this pane ("": every pane's): exactly (*exact) and whether a longer one starts
-// with them
-static void normal_lookup_in(const char *pane, const Bind **exact, bool *longer)
+static const char *normal_mode_word(void)
 {
-    char m = normal_mode_now();
+    char mode = normal_mode_now();
+    return mode == 'o' ? "operator" : mode == 'v' ? "visual" : "normal";
+}
+
+// the default for these keys: exactly (*exact) and whether a longer one starts with them
+static void normal_lookup(const Key *keys, s32 count, bool unmapped, const Bind **exact, bool *longer)
+{
+    normal_binds_default();
+    char mode = normal_mode_now();
     *exact = NULL;
     *longer = false;
-    for (s32 i = normal_bind_count - 1; i >= 0; i--)
-    { // (later ones win: the user's)
+    for (s32 i = 0; i < normal_bind_count; i++)
+    {
         const Bind *b = &normal_binds[i];
-        s32 count = normal_state.sequence_count;
-        if (!strchr(b->modes, m) || b->key_count < count || strcmp(b->pane, pane) ||
-            !keys_equal(b->keys, normal_state.seq, count))
+        if (b->key_count < count || !strchr(b->modes, mode) || !keys_equal(b->keys, keys, count) ||
+            (!unmapped && strchr(b->removed, mode)))
         {
             continue;
         }
@@ -25,42 +30,48 @@ static void normal_lookup_in(const char *pane, const Bind **exact, bool *longer)
         {
             *longer = true;
         }
-        else if (!*exact)
+        else
         {
             *exact = b;
         }
     }
 }
 
-// the focused pane's own keys first (|bufferplugin|), as Neovim's buffer-local ones: where they have the keys so far,
-// the others aren't looked at
-static void normal_lookup(const Bind **exact, bool *longer)
+static bool normal_keys_run(const Key *keys, s32 count)
 {
-    normal_lookup_in(app.focused_buffer, exact, longer);
-    if (!*exact && !*longer)
+    Key canonical[KEYMAP_MAX_KEYS] = {0};
+    for (s32 i = 0; i < count; i++)
     {
-        normal_lookup_in("", exact, longer);
+        canonical[i] = normal_canonical_key(keys[i]);
     }
+    const Bind *exact;
+    bool longer;
+    normal_lookup(canonical, count, false, &exact, &longer);
+    bool is_digit = count == 1 && !keys[0].mods && keys[0].cp >= '1' && keys[0].cp <= '9';
+    return is_digit || (exact && !longer);
 }
 
-// a key of the focused pane's own starts with k (it comes before Rex's keymap)
-static bool normal_pane_key_starts(Key k)
+static const char *normal_default_of(const char *mode, const Key *keys, s32 count)
 {
     normal_binds_default();
-    k = normal_canonical_key(k);
-    char m = normal_mode_now();
-    for (s32 i = 0; i < normal_bind_count && app.focused[0]; i++)
+    for (s32 i = 0; mode && text_list_has("normal visual operator", mode) && i < normal_bind_count; i++)
     {
         const Bind *b = &normal_binds[i];
-        if (strchr(b->modes, m) && !strcmp(b->pane, app.focused_buffer) && key_eq(b->keys[0], k))
+        bool same = b->key_count == count && strchr(b->modes, mode[0]) && !strchr(b->removed, mode[0]);
+        for (s32 k = 0; k < count && same; k++)
         {
-            return true;
+            same = key_eq(b->keys[k], normal_canonical_key(key_spelling_denormalize(keys[k])));
+        }
+        if (same)
+        {
+            return normal_commands[b->cmd].name;
         }
     }
-    return false;
+    return NULL;
 }
 
-static void normal_run_bind(const Bind *b)
+// a command of NORMAL's, by the keys that ran it (waiting for its character, they are shown; none: a <Plug>)
+static void normal_run_keys(s32 cmd, const Key *keys, s32 key_count)
 {
     s32 count = normal_state.count;
     if (normal_state.op && normal_state.op_count)
@@ -73,41 +84,60 @@ static void normal_run_bind(const Bind *b)
     }
     normal_state.sequence_count = 0;
     normal_state.count = 0;
-    if (b->command)
-    { // a command line (a pane's own key)
-        normal_state.op = OP_NONE;
-        mode_trip_done();
-        if (command_run(b->command))
-        {
-            notify_failure(NULL);
-        }
-        app.bar_dirty = true;
-        return;
-    }
-    if (b->cmd < 0)
-    { // a Lua function
-        normal_state.op = OP_NONE;
-        mode_trip_done();
-        config_call_ref(b->lua_ref);
-        app.bar_dirty = true;
-        return;
-    }
-    if (normal_commands[b->cmd].flags & NEEDS_CHAR)
+    if (normal_commands[cmd].flags & NEEDS_CHAR)
     {
-        normal_state.wait_char = b->cmd;
-        memcpy(normal_state.wait_keys, b->keys, sizeof b->keys[0] * (u64)b->key_count);
-        normal_state.wait_key_count = b->key_count;
+        normal_state.wait_char = cmd;
+        memcpy(normal_state.wait_keys, keys, sizeof *keys * (u64)key_count);
+        normal_state.wait_key_count = key_count;
         normal_state.count = count; // (kept for when the character comes)
         app.bar_dirty = true;
         return;
     }
-    normal_run(b->cmd, count, 0);
+    normal_run(cmd, count, 0);
+}
+
+static void normal_run_plug(const char *name)
+{
+    normal_sync();
+    s32 cmd = normal_command_by_name(name);
+    if (cmd < 0 || !normal_begin())
+    {
+        return;
+    }
+    normal_row_text.valid = false;
+    normal_run_keys(cmd, normal_state.wait_keys, 0);
+}
+
+static s32 normal_operator_take(void)
+{
+    s32 op = normal_state.op;
+    normal_state.op = OP_NONE;
+    normal_state.op_count = 0;
+    return op;
+}
+
+static void normal_operator_apply(s32 op)
+{
+    static const s32 commands_of[] = {[OP_NONE] = -1,         [OP_YANK] = A_YANK,           [OP_DELETE] = A_DELETE,
+                                      [OP_CHANGE] = A_CHANGE, [OP_SWAP_CASE] = A_SWAP_CASE, [OP_LOWER] = A_LOWER,
+                                      [OP_UPPER] = A_UPPER};
+    if (op != OP_NONE && normal_selecting() && normal_begin())
+    {
+        normal_row_text.valid = false;
+        normal_run(commands_of[op], 0, 0);
+    }
 }
 
 static bool normal_busy(void)
 {
     return normal_state.on &&
            (normal_state.count || normal_state.op || normal_state.sequence_count || normal_state.wait_char >= 0);
+}
+
+static bool normal_takes_key(Key k)
+{
+    return normal_state.on && (normal_state.sequence_count || normal_state.wait_char >= 0 ||
+                               (normal_state.count && k.cp == '0' && !k.mods));
 }
 
 static bool normal_selecting(void)
@@ -156,48 +186,16 @@ static bool normal_waits_for_mark(bool *setting)
     return cmd == A_MARK || cmd == M_MARK || cmd == M_MARK_LINE;
 }
 
-// what a binding does, as the clue box and :keys say it
-static const char *normal_bind_desc(const Bind *b)
-{
-    return b->desc ? b->desc : b->command ? b->command : b->cmd >= 0 ? normal_commands[b->cmd].desc : "a Lua function";
-}
-
 static void normal_each_binding(char mode, ClueFn fn, void *context)
 {
     normal_binds_default();
-    for (s32 pass = 0; pass < 2; pass++)
-    { // (the focused pane's own first, then the user's, then the defaults: the first wins)
-        for (s32 i = normal_bind_count - 1; i >= 0; i--)
-        {
-            const Bind *b = &normal_binds[i];
-            if (strchr(b->modes, mode) && !strcmp(b->pane, pass ? "" : app.focused_buffer))
-            {
-                fn(context, b->keys, b->key_count, normal_bind_desc(b));
-            }
-        }
-    }
-}
-
-// the focused pane's own keys (|bufferplugin|), for :keys: keys as typed, what they do, their mode letters
-static void normal_each_pane_binding(void (*fn)(void *context, const char *keys, const char *what, const char *modes),
-                                     void *context)
-{
-    for (s32 i = 0; i < normal_bind_count && app.focused[0]; i++)
+    for (s32 i = 0; i < normal_bind_count; i++)
     {
         const Bind *b = &normal_binds[i];
-        if (strcmp(b->pane, app.focused_buffer))
+        if (strchr(b->modes, mode) && !strchr(b->removed, mode))
         {
-            continue;
+            fn(context, b->keys, b->key_count, normal_commands[b->cmd].desc);
         }
-        char keys[160] = "";
-        u64 used = 0;
-        for (s32 k = 0; k < b->key_count; k++)
-        {
-            char name[32];
-            key_name(b->keys[k], name, sizeof name);
-            used += (u64)snprintf(keys + MIN(used, sizeof keys), sizeof keys - MIN(used, sizeof keys), "%s", name);
-        }
-        fn(context, keys, normal_bind_desc(b), b->modes);
     }
 }
 
@@ -279,10 +277,11 @@ static bool normal_key(Key k)
     normal_state.seq[normal_state.sequence_count++] = k;
     const Bind *exact;
     bool longer;
-    normal_lookup(&exact, &longer);
+    bool unmapped = keymap_is_unmapped();
+    normal_lookup(normal_state.seq, normal_state.sequence_count, unmapped, &exact, &longer);
     if (exact && !longer)
     {
-        normal_run_bind(exact);
+        normal_run_keys(exact->cmd, exact->keys, exact->key_count);
         return true;
     }
     if (longer && normal_state.sequence_count < NORMAL_MAX_KEYS)
@@ -294,10 +293,10 @@ static bool normal_key(Key k)
         normal_state.sequence_count--;
         const Bind *prev;
         bool l2;
-        normal_lookup(&prev, &l2);
+        normal_lookup(normal_state.seq, normal_state.sequence_count, unmapped, &prev, &l2);
         if (prev)
         {
-            normal_run_bind(prev);
+            normal_run_keys(prev->cmd, prev->keys, prev->key_count);
             return normal_key(k);
         }
     }

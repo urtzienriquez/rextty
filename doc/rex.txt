@@ -55,16 +55,16 @@ Only on this machine's server: a command can run programs here (`:lua`,
 ==============================================================================
 REX'S KEYMAP                                                      *rex-keymap*
 
-rextty doesn't resolve keys itself: it sends Rex its defaults and your
-bindings, and Rex gives back the keymap in force, built from three layers,
-the later on top:
+rextty sends Rex its defaults, and Rex gives back the keymap in force with its
+init.lua's keys in it. Your mappings, which are keys (|mapping|), stay in
+rextty. Three layers, the later on top:
 
   1. rextty's defaults (|rextty-keys|)
   2. Rex's init.lua (`~/.config/rex/init.lua`)
   3. rextty's init.lua (|rextty.keymap.set()|)
 
-So a key can be bound in either file. `:keys` (<leader>fk) lists the keys in
-force and the file that set each. `rex keymap` prints Rex's side of it.
+So a key can be bound in either file. `:keys` (<leader>fk) lists what every key
+does and where it is from. `rex keymap` prints Rex's side of it.
 
                                                                     *rex-init*
 Rex's init.lua is read by the server. What rextty takes from it: >

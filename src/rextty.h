@@ -95,6 +95,7 @@
 #include "modes/normal_draw.h"
 #include "commands/commands.h"
 #include "commands/options.h"
+#include "commands/mappings.h"
 #include "client/themes.h" // (after commands.h: its commands take Args)
 #include "client/servers.h"
 #include "client/clients.h"

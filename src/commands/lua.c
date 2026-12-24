@@ -402,7 +402,7 @@ static void config_teardown(void)
     }
     // the references die with the state
     async_clear();
-    keymap_forget_lua_refs();
+    mapping_forget_functions();
     app.opt.bar_right_ref = app.opt.tab_title_ref = 0;
     lua_api_free_user_commands();
     lua_close(config_lua);

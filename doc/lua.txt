@@ -40,12 +40,17 @@ rextty.cmd.{name}([args...])
         `rextty.cmd.split("down")`. There are no other wrappers: every
         command is reached this way.
 
-rextty.feedkeys({keys})                                    *rextty.feedkeys()*
+rextty.feedkeys({keys} [, {mode}])                         *rextty.feedkeys()*
         Keys as if typed, in the notation of |key-notation|, in the mode
         rextty is in, as Neovim's `nvim_feedkeys`: in NORMAL mode they are
         rextty's, in TERMINAL mode what no binding takes goes to the
         program. `rextty.feedkeys("<leader>ff")`. For NORMAL mode from
-        anywhere: |:normal|.
+        anywhere: |:normal|. {mode} `"n"`: the keys have their built-in
+        meaning, whatever is mapped; `"m"` (the default): mapped.
+
+rextty.v.count  rextty.v.count1                                     *rextty.v*
+        In a mapping's function: the count typed before its keys, as
+        Neovim's `vim.v`. Without one, `count` is 0 and `count1` is 1.
 
 rextty.opt.{name}                                       (|rextty.opt|)
         Read and set options.
@@ -59,31 +64,51 @@ rextty.version                                              *rextty.version*
 3. Keys                                                           *lua-keymap*
 
 rextty.keymap.set({mode}, {lhs}, {rhs} [, {opts}])       *rextty.keymap.set()*
-        Bind keys. >
-            rextty.keymap.set("n", "<leader>g", ":split down",
-              { desc = "split down" })
+        Map keys (|mapping|), as `vim.keymap.set`. >
+            rextty.keymap.set("n", "<C-d>", "<C-d>zz",
+              { desc = "half page down, centered" })
+            rextty.keymap.set("n", "<leader>g", ":split down<CR>")
 <       {mode}  where it applies (|keymap-modes|), or a list: `{"n", "t"}`
-        {lhs}   the keys, in Neovim's notation (|key-notation|)
-        {rhs}   what they do, one of:
-                - a command line: `":split down"` (the `:` may go)
-                - a NORMAL command: `"next-word"` (|index-normal|)
-                - a Lua function
-                A Rex action is a command line too: `":action dev"`. In
-                modes `v` and `o`, only a NORMAL command or a function.
-        {opts}  `desc`: what the clue box and `:keys` show (else the
-                command line).
-                `buffer = true`: a key of the focused buffer only, as Neovim's
-                `buffer = true` (|bufferplugin|); modes `n`, `v` and `o`.
-
+        {lhs}   the keys, in Neovim's notation (|key-notation|), or a list
+                of them
+        {rhs}   the keys typed in their place, with <Cmd>, <Plug> and <Nop>,
+                or a Lua function
+        {opts}  `desc`     what `:keys` and the clue box say it does
+                `remap`    the keys of {rhs} are mapped too (default false;
+                           `noremap = false` is the same)
+                `expr`     {rhs} is a function that returns the keys to type
+                `nowait`   run at once, though a longer mapping begins so
+                `unique`   an error if {lhs} is mapped already
+                `buffer`   true: a key of the focused buffer only
+                           (|bufferplugin|); modes `n`, `v` and `o`. Also
+                           `buf`
+                `silent`   nothing: mappings never show their keys
+        `j` that goes three lines without a count: >
+            rextty.keymap.set("n", "j", function()
+              return rextty.v.count == 0 and "3j" or "j"
+            end, { expr = true })
+<
 rextty.keymap.del({mode}, {lhs} [, {opts}])              *rextty.keymap.del()*
-        Remove a binding: yours, a default, or Rex's. With `{ buffer = true }`:
-        one of the focused buffer's own.
+        Remove your mapping: the default is back. Where you have none, the
+        default, or Rex's binding, goes. With `{ buffer = true }`: one of the
+        focused buffer's own. {mode} and {lhs} may be lists.
 
+rextty.keymap.get({mode}, {lhs})                         *rextty.keymap.get()*
+        What the keys do now, as an entry of |rextty.keymap.list()|, or nil
+        (Neovim's `maparg`). To add to what a key does: >
+            local before = rextty.keymap.get("n", "<C-l>")
+            rextty.keymap.set("n", "<C-l>", function()
+              rextty.feedkeys(before.rhs, "n")
+              rextty.notify("redrawn")
+            end)
+<
 rextty.keymap.list()                                    *rextty.keymap.list()*
-        Every binding as Rex resolved it, Rex's init.lua's included: a list
-        of `{ keys, mode, source, desc, active }` with what it runs: a
-        `command` line, a `callback`, or one of Rex's `action`s and its
-        `args` (JSON text).
+        Your mappings, then every binding as Rex resolved it, Rex's
+        init.lua's included: a list of
+        `{ lhs, mode, rhs, callback, desc, expr, remap, nowait, buffer,`
+        `source, active }`. `callback`: a function, in place of `rhs`;
+        `active` false: another binding has its place. One of Rex's actions
+        has its `action` and `args` (JSON text) too.
 
 rextty.keymap.group({mode}, {lhs}, {name})             *rextty.keymap.group()*
         Name a group of keys: the clue box shows `+name` for {lhs}.

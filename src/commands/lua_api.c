@@ -16,14 +16,6 @@ static s32 lua_api_cmd(lua_State *l)
     return 1;
 }
 
-static void lua_api_keymap_changed(void)
-{
-    if (!config_in_setup)
-    {
-        keymap_fetch();
-    }
-}
-
 // table[key] if it's a string, else NULL. (The table keeps the string alive; a
 // number converted with lua_tostring would die with its stack slot.)
 static const char *lua_api_string_field(lua_State *l, s32 t, const char *key)
@@ -123,31 +115,6 @@ static s32 lua_api_raise(lua_State *l, const char *function)
     return function ? luaL_error(l, "%s: %s", function, message) : luaL_error(l, "%s", message);
 }
 
-// NORMAL mode's text keys, of every pane or (pane) of one only: modes "n", "v", "o"
-static void lua_api_set_normal(lua_State *l, const char *pane, const char *lhs, const char *desc, const char *modes)
-{
-    s32 ref = lua_api_function_ref(l, 3);
-    if (normal_map_set_pane(pane, modes, lhs, ref ? NULL : luaL_checkstring(l, 3), ref, desc))
-    {
-        config_unref(ref);
-        lua_api_raise(l, "keymap.set");
-    }
-}
-
-// the text side's modes for a keymap mode ("v" -> "v"), or NULL if it isn't one of them
-static const char *lua_api_normal_modes(const char *mode)
-{
-    if (!strcmp(mode, "v") || !strcmp(mode, "x") || !strcmp(mode, "visual"))
-    {
-        return "v";
-    }
-    if (!strcmp(mode, "o"))
-    {
-        return "o";
-    }
-    return NULL;
-}
-
 static bool lua_api_opts_bool(lua_State *l, s32 index, const char *name)
 {
     if (!lua_istable(l, index))
@@ -160,102 +127,74 @@ static bool lua_api_opts_bool(lua_State *l, s32 index, const char *name)
     return value;
 }
 
-// a pane's own keys are NORMAL mode's: its modes for a keymap mode, or a Lua error
-static const char *lua_api_pane_modes(lua_State *l, const char *what, const char *mode)
+// the buffer an option `buffer` (or `buf`, Neovim's newer name) of the table at index names: true or 0, the focused
+// one; NULL without it
+static const char *lua_api_keymap_buffer(lua_State *l, s32 index, const char *mode)
 {
-    const char *modes = !strcmp(mode, "n") || !strcmp(mode, "normal") ? "n" : lua_api_normal_modes(mode);
-    if (!modes)
+    if (!lua_istable(l, index))
     {
-        luaL_error(l, "%s: a buffer's own keys are NORMAL mode's: n, v or o (not \"%s\")", what, mode);
+        return NULL;
     }
-    if (!app.focused[0])
+    lua_getfield(l, index, "buffer");
+    lua_getfield(l, index, "buf");
+    s32 at = lua_isnil(l, -1) ? -2 : -1;
+    bool own = lua_type(l, at) == LUA_TNUMBER ? lua_tointeger(l, at) == 0 : lua_toboolean(l, at);
+    bool known = own || lua_isnil(l, at) || lua_isboolean(l, at);
+    lua_pop(l, 2);
+    if (!known)
     {
-        luaL_error(l, "%s: no window is focused", what);
+        luaL_error(l, "keymap: buffer is true or 0: the focused one");
     }
-    return modes;
+    const char *word = mapping_mode_of(mode);
+    if (own && !(word && text_list_has("normal visual operator", word)))
+    {
+        luaL_error(l, "keymap: a buffer's own keys are NORMAL mode's: n, v or o (not \"%s\")", mode);
+    }
+    if (own && !app.focused_buffer[0])
+    {
+        luaL_error(l, "keymap: no window is focused");
+    }
+    return own ? app.focused_buffer : NULL;
 }
 
 static void lua_api_set_one(lua_State *l, const char *mode)
 {
     const char *lhs = luaL_checkstring(l, 2);
-    const char *desc = lua_istable(l, 4) ? lua_api_string_field(l, 4, "desc") : NULL;
-    if (lua_api_opts_bool(l, 4, "buffer"))
+    MappingOptions how = {.buffer_id = lua_api_keymap_buffer(l, 4, mode)};
+    if (lua_istable(l, 4))
     {
-        const char *modes = lua_api_pane_modes(l, "keymap.set", mode);
-        lua_api_set_normal(l, app.focused_buffer, lhs, desc, modes);
-        return;
+        lua_getfield(l, 4, "noremap");
+        bool noremap = lua_isnil(l, -1) || lua_toboolean(l, -1);
+        lua_pop(l, 1);
+        how.remap = lua_api_opts_bool(l, 4, "remap") || !noremap;
+        how.expr = lua_api_opts_bool(l, 4, "expr");
+        how.nowait = lua_api_opts_bool(l, 4, "nowait");
+        how.unique = lua_api_opts_bool(l, 4, "unique");
+        how.desc = lua_api_string_field(l, 4, "desc");
     }
-    const char *cm = lua_api_normal_modes(mode);
-    bool normal = !strcmp(mode, "n") || !strcmp(mode, "normal");
-    // NORMAL mode's text keys: "v", "o", or "n" with a text command ("next-word")
-    bool is_text_command = lua_type(l, 3) == LUA_TSTRING && normal_is_command(lua_tostring(l, 3));
-    if (cm && lua_type(l, 3) == LUA_TSTRING && !is_text_command)
-    { // (the text side runs its own commands only)
-        luaL_error(l, "keymap.set: in mode %s, the right side is a NORMAL command (:normalcommands) or a function",
-                   mode);
-    }
-    if (!cm && !normal && is_text_command && !command_find(lua_tostring(l, 3)))
+    how.lua_ref = lua_api_function_ref(l, 3);
+    how.rhs = how.lua_ref ? NULL : luaL_checkstring(l, 3);
+    if (how.expr && !how.lua_ref)
     {
-        luaL_error(l, "keymap.set: %s is a NORMAL command: map it in mode n, v or o", lua_tostring(l, 3));
+        luaL_error(l, "keymap.set: expr needs a function that returns the keys");
     }
-    if (cm || (normal && is_text_command))
+    if (mapping_set(mode, lhs, &how))
     {
-        lua_api_set_normal(l, "", lhs, desc, cm ? cm : "n");
-        return;
-    }
-    s32 ref = lua_api_function_ref(l, 3), r;
-    if (ref)
-    {
-        char a[48];
-        snprintf(a, sizeof a, "{\"ref\":%d}", ref);
-        r = keymap_user_set(mode, lhs, "rextty.lua", a, ref, desc);
-    }
-    else
-    {
-        // a command line (commands have no dots: a dotted name is an action, run with :action)
-        const char *rhs = luaL_checkstring(l, 3);
-        const char *line = rhs + strspn(rhs, ": ");
-        u64 name_size = strcspn(line, " ");
-        if (memchr(line, '.', name_size))
-        { // (luaL_error knows no %.*s)
-            char message[512];
-            snprintf(message, sizeof message, "keymap.set: %.*s is no command (an action is bound as \":action %s\")",
-                     (s32)name_size, line, line);
-            luaL_error(l, "%s", message);
-        }
-        Buffer c = {0};
-        buffer_append_text(&c, "{\"command\":");
-        json_quote_str(&c, line);
-        buffer_append_byte(&c, '}');
-        r = keymap_user_set(mode, lhs, "rextty.cmd", (char *)c.p, 0, desc);
-        buffer_free(&c);
-    }
-    if (r)
-    {
-        config_unref(ref);
-        lua_api_raise(l, NULL);
+        config_unref(how.lua_ref);
+        lua_api_raise(l, "keymap.set");
     }
 }
 
 static void lua_api_del_one(lua_State *l, const char *mode)
 {
-    const char *lhs = luaL_checkstring(l, 2), *cm = lua_api_normal_modes(mode);
-    if (lua_api_opts_bool(l, 3, "buffer"))
+    const char *lhs = luaL_checkstring(l, 2), *buffer_id = lua_api_keymap_buffer(l, 3, mode);
+    if (buffer_id && !mapping_del(mode, lhs, buffer_id))
     {
-        if (!normal_map_del_pane(app.focused_buffer, lua_api_pane_modes(l, "keymap.del", mode), lhs))
-        {
-            luaL_error(l, "keymap.del: the buffer has no key %s of its own in mode %s", lhs, mode);
-        }
-        return;
+        luaL_error(l, "keymap.del: the buffer has no key %s of its own in mode %s", lhs, mode);
     }
-    if (cm)
+    if (!buffer_id && mapping_unset(mode, lhs))
     {
-        normal_map_del_pane("", cm, lhs);
-    }
-    else if (((strcmp(mode, "n") && strcmp(mode, "normal")) || !normal_map_del_pane("", "n", lhs)) &&
-             keymap_user_del(mode, lhs))
-    {
-        lua_api_raise(l, NULL);
+        lua_api_raise(l, "keymap.del");
     }
 }
 
@@ -292,88 +231,223 @@ static s32 lua_api_keymap_group(lua_State *l)
     return 0;
 }
 
-// rextty.keymap.set(mode, lhs, rhs, opts): mode "n"/"normal" (NORMAL), "t"/"terminal"
-// (TERMINAL), "" (every mode), "v"/"x"/"visual" (selecting), "o" (after y), a list of
-// those, or a Rex mode; lhs in Neovim notation ("<leader>aa", "gx", "<C-w>v"); rhs a
-// command line (":tabnew" or "tabnew"), a NORMAL-mode text command ("next-word"), or a
-// function
+// fn for each mode of argument 1 and each lhs of argument 2, both a string or a list, as Neovim's
+static void lua_api_each_key(lua_State *l, void (*fn)(lua_State *, const char *mode))
+{
+    if (lua_type(l, 2) != LUA_TTABLE)
+    {
+        luaL_checkstring(l, 2);
+        lua_api_each_mode(l, 1, fn);
+        return;
+    }
+    lua_pushvalue(l, 2);
+    s32 list = lua_gettop(l), count = (s32)lua_objlen(l, list);
+    for (s32 i = 1; i <= count; i++)
+    {
+        lua_rawgeti(l, list, i);
+        lua_replace(l, 2);
+        lua_api_each_mode(l, 1, fn);
+    }
+}
+
+// only these options: another is a slip (`rempa`), or something of Neovim's rextty hasn't
+static void lua_api_check_options(lua_State *l, s32 index, const char *allowed)
+{
+    if (lua_isnoneornil(l, index))
+    {
+        return;
+    }
+    luaL_checktype(l, index, LUA_TTABLE);
+    lua_pushnil(l);
+    while (lua_next(l, index))
+    {
+        const char *name = lua_type(l, -2) == LUA_TSTRING ? lua_tostring(l, -2) : "?";
+        if (!text_list_has(allowed, name))
+        {
+            luaL_error(l, "no option %s (%s)", name, allowed);
+        }
+        lua_pop(l, 1);
+    }
+}
+
+// rextty.keymap.set(mode, lhs, rhs, opts), as vim.keymap.set: mode "n" (NORMAL), "v" or "x" (selecting), "o" (after an
+// operator), "t" (TERMINAL), "" (every mode) or a Rex mode; lhs in Neovim's notation; each can be a list. rhs: the keys
+// typed in its place ("<C-d>zz", ":split<CR>", "<Cmd>split<CR>", "<Plug>(next-word)"), or a function
 static s32 lua_api_keymap_set(lua_State *l)
 {
     clear_error();
-    luaL_checkstring(l, 2);
+    lua_settop(l, 4);
     if (!lua_isfunction(l, 3))
     {
         luaL_checkstring(l, 3);
     }
-    lua_api_each_mode(l, 1, lua_api_set_one);
-    if (!lua_api_opts_bool(l, 4, "buffer"))
-    { // (a pane's own keys are rextty's alone: Rex's keymap stays as it is)
-        lua_api_keymap_changed();
-    }
+    lua_api_check_options(l, 4, "remap noremap expr nowait unique buffer buf desc silent");
+    lua_api_each_key(l, lua_api_set_one);
     return 0;
 }
 
 static s32 lua_api_keymap_del(lua_State *l)
 {
     clear_error();
-    lua_api_each_mode(l, 1, lua_api_del_one);
-    if (!lua_api_opts_bool(l, 3, "buffer"))
-    {
-        lua_api_keymap_changed();
-    }
+    lua_settop(l, 3);
+    lua_api_check_options(l, 3, "buffer buf");
+    lua_api_each_key(l, lua_api_del_one);
     return 0;
 }
 
-// every binding, as Rex resolved it (the Rex init.lua's included)
+static void lua_api_set_string(lua_State *l, const char *name, const char *value)
+{
+    if (value)
+    {
+        lua_pushstring(l, value);
+        lua_setfield(l, -2, name);
+    }
+}
+
+// a mode as keymap.set takes it, and its keys: what every entry of keymap.list has
+static void lua_api_push_keys(lua_State *l, const Key *keys, s32 count, const char *mode, const char *source)
+{
+    char notation[160];
+    keymap_notation(keys, count, notation, sizeof notation);
+    lua_newtable(l);
+    lua_api_set_string(l, "lhs", notation);
+    lua_api_set_string(l, "mode",
+                       !mode                       ? ""
+                       : !strcmp(mode, "normal")   ? "n"
+                       : !strcmp(mode, "visual")   ? "v"
+                       : !strcmp(mode, "operator") ? "o"
+                       : !strcmp(mode, "terminal") ? "t"
+                                                   : mode);
+    lua_api_set_string(l, "source", source);
+}
+
+static void lua_api_push_mapping(lua_State *l, const Mapping *mapping)
+{
+    lua_api_push_keys(l, mapping->keys, mapping->key_count, mapping->mode, KEYMAP_SOURCE_USER);
+    lua_api_set_string(l, "rhs", mapping->rhs);
+    lua_api_set_string(l, "desc", mapping->desc);
+    if (mapping->buffer_id[0])
+    {
+        lua_api_set_string(l, "buffer", mapping->buffer_id);
+    }
+    if (mapping->lua_ref)
+    {
+        lua_rawgeti(l, LUA_REGISTRYINDEX, mapping->lua_ref), lua_setfield(l, -2, "callback");
+    }
+    lua_pushboolean(l, mapping->expr), lua_setfield(l, -2, "expr");
+    lua_pushboolean(l, mapping->remap), lua_setfield(l, -2, "remap");
+    lua_pushboolean(l, mapping->nowait), lua_setfield(l, -2, "nowait");
+    lua_pushboolean(l, true), lua_setfield(l, -2, "active");
+}
+
+// (rhs: what a mapping would say to do the same; one of Rex's actions has its name and arguments too)
+static void lua_api_push_binding(lua_State *l, const KeymapInfo *info)
+{
+    lua_api_push_keys(l, info->key_list, info->key_count, info->mode, info->source);
+    Buffer rhs = {0}, line = {0};
+    if (!strcmp(info->action, "rextty.cmdline"))
+    {
+        buffer_append_text(&rhs, ":");
+    }
+    else if (!strcmp(info->action, "rextty.cmd") && action_command_line(info->action, info->args, &line))
+    {
+        buffer_printf(&rhs, ":%s<CR>", (char *)line.p);
+    }
+    else
+    {
+        buffer_printf(&rhs, ":action %s %s<CR>", info->action, info->args ? info->args : "");
+        lua_api_set_string(l, "action", info->action);
+        lua_api_set_string(l, "args", info->args);
+    }
+    lua_api_set_string(l, "rhs", (char *)rhs.p);
+    buffer_free(&rhs), buffer_free(&line);
+    lua_api_set_string(l, "desc", info->desc);
+    lua_pushboolean(l, info->ok), lua_setfield(l, -2, "active");
+}
+
+// every key: the user's mappings, then the bindings as Rex resolved them (the Rex init.lua's included)
 static s32 lua_api_keymap_list(lua_State *l)
 {
     lua_newtable(l);
-    s32 k = 1;
+    s32 count = 0;
+    for (s32 i = 0; i < mapping_count(); i++)
+    {
+        lua_api_push_mapping(l, mapping_at(i));
+        lua_rawseti(l, -2, ++count);
+    }
     for (s32 i = 0; i < keymap_count(); i++)
     {
         KeymapInfo info;
-        if (!keymap_get(i, &info))
+        if (keymap_get(i, &info))
         {
-            continue;
+            lua_api_push_binding(l, &info);
+            lua_rawseti(l, -2, ++count);
         }
-        lua_createtable(l, 0, 7);
-        lua_pushstring(l, info.keys);
-        lua_setfield(l, -2, "keys");
-        Buffer line = {0};
-        if (!strcmp(info.action, "rextty.cmd") && action_command_line(info.action, info.args, &line))
-        { // (what it runs, as it was bound: a command line)
-            lua_pushstring(l, (char *)line.p), lua_setfield(l, -2, "command");
-        }
-        else if (strcmp(info.action, "rextty.lua"))
-        { // (a function is its callback, below; anything else one of Rex's actions)
-            lua_pushstring(l, info.action), lua_setfield(l, -2, "action");
-            if (info.args)
-            {
-                lua_pushstring(l, info.args), lua_setfield(l, -2, "args");
-            }
-        }
-        buffer_free(&line);
-        if (info.mode)
-        {
-            lua_pushstring(l, info.mode), lua_setfield(l, -2, "mode");
-        }
-        if (info.source)
-        {
-            lua_pushstring(l, info.source), lua_setfield(l, -2, "source");
-        }
-        if (info.desc)
-        {
-            lua_pushstring(l, info.desc), lua_setfield(l, -2, "desc");
-        }
-        if (info.lua_ref)
-        {
-            lua_rawgeti(l, LUA_REGISTRYINDEX, info.lua_ref), lua_setfield(l, -2, "callback");
-        }
-        lua_pushboolean(l, info.ok);
-        lua_setfield(l, -2, "active");
-        lua_rawseti(l, -2, k++);
     }
     return 1;
+}
+
+// rextty.keymap.get(mode, lhs): what the keys do now, as keymap.list says it (Neovim's maparg); nil: nothing
+static s32 lua_api_keymap_get(lua_State *l)
+{
+    clear_error();
+    const char *mode = mapping_mode_of(luaL_checkstring(l, 1));
+    Key keys[KEYMAP_MAX_KEYS];
+    s32 count = keymap_parse_keys(luaL_checkstring(l, 2), keys);
+    if (count < 0)
+    {
+        return lua_api_raise(l, "keymap.get");
+    }
+    bool longer;
+    const Mapping *mapping =
+        app.focused_buffer[0] ? mapping_find(mode, app.focused_buffer, keys, count, &longer) : NULL;
+    mapping = mapping ? mapping : mapping_find(mode, "", keys, count, &longer);
+    mapping = mapping ? mapping : mapping_find(NULL, "", keys, count, &longer);
+    if (mapping)
+    {
+        lua_api_push_mapping(l, mapping);
+        return 1;
+    }
+    bool is_visual = mode && !strcmp(mode, "visual"); // (Rex's bindings of NORMAL mode run while selecting too)
+    for (s32 i = 0; i < keymap_count(); i++)
+    {
+        KeymapInfo info;
+        if (keymap_get(i, &info) && info.ok && info.key_count == count && keys_equal(info.key_list, keys, count) &&
+            (!info.mode || (mode && !strcmp(info.mode, is_visual ? "normal" : mode))))
+        {
+            lua_api_push_binding(l, &info);
+            return 1;
+        }
+    }
+    const char *command = normal_default_of(mode, keys, count);
+    if (!command)
+    {
+        lua_pushnil(l);
+        return 1;
+    }
+    lua_api_push_keys(l, keys, count, mode, KEYMAP_SOURCE_DEFAULTS);
+    lua_pushfstring(l, "<Plug>(%s)", command), lua_setfield(l, -2, "rhs");
+    lua_api_set_string(l, "desc", normal_commands[normal_command_by_name(command)].desc);
+    lua_pushboolean(l, true), lua_setfield(l, -2, "active");
+    return 1;
+}
+
+// rextty.v, as vim.v: count, the count typed before the mapping that runs (0: none), and count1 (1: none)
+static s32 lua_api_v(lua_State *l)
+{
+    const char *name = luaL_checkstring(l, 2);
+    s32 count = mapping_typed_count();
+    if (!strcmp(name, "count"))
+    {
+        lua_pushinteger(l, count);
+        return 1;
+    }
+    if (!strcmp(name, "count1"))
+    {
+        lua_pushinteger(l, MAX(count, 1));
+        return 1;
+    }
+    return luaL_error(l, "no rextty.v.%s (count, count1)", name);
 }
 
 // rextty.action.run(name, args): perform an action (rextty's or the server's)
@@ -938,13 +1012,19 @@ static s32 lua_api_buffer_send(lua_State *l)
     return 0;
 }
 
-// rextty.feedkeys(keys): keys as if typed, in Neovim's notation, in the mode rextty is in (nvim_feedkeys)
+// rextty.feedkeys(keys, mode): keys as if typed, in Neovim's notation, in the mode rextty is in (nvim_feedkeys); mode
+// "n": each has its built-in meaning, whatever is mapped; "m" (or none): mapped
 static s32 lua_api_feedkeys(lua_State *l)
 {
     u64 size;
     const char *keys = luaL_checklstring(l, 1, &size);
+    const char *mode = luaL_optstring(l, 2, "m");
+    if (strcmp(mode, "m") && strcmp(mode, "n"))
+    {
+        return luaL_error(l, "feedkeys: \"n\" (keys as they are) or \"m\" (mapped)");
+    }
     clear_error();
-    if (key_feed(keys, size))
+    if (key_feed(keys, size, *mode == 'n' ? INT32_MAX : 0))
     {
         return lua_api_raise(l, "feedkeys");
     }
@@ -1880,11 +1960,9 @@ static void lua_api_open(void)
                                    {"system", lua_api_system},
                                    {NULL, NULL}};
     lua_api_set_functions(top);
-    static const luaL_Reg keymap[] = {{"set", lua_api_keymap_set},
-                                      {"del", lua_api_keymap_del},
-                                      {"list", lua_api_keymap_list},
-                                      {"group", lua_api_keymap_group},
-                                      {NULL, NULL}};
+    static const luaL_Reg keymap[] = {{"set", lua_api_keymap_set},     {"del", lua_api_keymap_del},
+                                      {"list", lua_api_keymap_list},   {"get", lua_api_keymap_get},
+                                      {"group", lua_api_keymap_group}, {NULL, NULL}};
     lua_api_subtable("keymap", keymap);
     static const luaL_Reg command[] = {
         {"set", lua_api_command_set}, {"del", lua_api_command_del}, {"list", lua_api_command_list}, {NULL, NULL}};
@@ -1936,6 +2014,12 @@ static void lua_api_open(void)
     lua_setfield(config_lua, -2, "__newindex");
     lua_setmetatable(config_lua, -2);
     lua_setfield(config_lua, -2, "opt");
+    lua_newtable(config_lua); // v: read only
+    lua_newtable(config_lua);
+    lua_pushcfunction(config_lua, lua_api_v);
+    lua_setfield(config_lua, -2, "__index");
+    lua_setmetatable(config_lua, -2);
+    lua_setfield(config_lua, -2, "v");
     lua_pushstring(config_lua, config_dir);
     lua_setfield(config_lua, -2, "config_dir");
     lua_pushstring(config_lua, "0.2.0");

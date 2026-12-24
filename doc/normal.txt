@@ -4,7 +4,7 @@ changing the command line
 NORMAL mode reads the focused buffer's text, scrollback included, as Neovim
 reads a buffer. The keys are Neovim's, and a count goes before most of them
 (`5j`, `3w`, `2yy`). Each key runs a NORMAL command by name, shown here after
-it; |rextty.keymap.set()| binds a key to one (`"next-word"`), and
+it; a mapping runs one as `<Plug>(next-word)` (|mapping|), and
 `:normalcommands` lists them all (|index-normal|).
 
 1. Motions                 |normal-motions|
@@ -89,7 +89,7 @@ i[  a[           inside []; with them; also `i]` `a]`      *i[* *a[* *i]* *a]*
 i{  a{           inside {}; with them; also `i}` `iB`      *i{* *a{* *i}* *a}* *iB* *aB*
 i<  a<           inside <>; with them; also `i>` `a>`      *i<* *a<* *i>* *a>*
 
-The names for |rextty.keymap.set()| are `inner-word`, `a-word`, `inner-WORD`,
+The names for a mapping (|<Plug>|) are `inner-word`, `a-word`, `inner-WORD`,
 `a-WORD`, `inner-paragraph`, `a-paragraph`, `inner-output`, `an-output` and
 `inner-X`, `a-X` with X one of " ' ` ( [ { <.
 

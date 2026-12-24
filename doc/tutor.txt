@@ -168,8 +168,8 @@ with `:lua`. |lua.txt|
 {x:option} 1. Show the bar: `:lua rextty.opt.bar = "top"`. Options are in
      |options.txt|.
 
-{x:map} 2. Map a key: `:lua rextty.keymap.set("n", "<leader>z", ":windowzoom")`,
-     then try <leader>z.
+{x:map} 2. Map a key: `:nnoremap <leader>z :windowzoom<CR>`, then try <leader>z.
+     In init.lua: `rextty.keymap.set("n", "<leader>z", ":windowzoom<CR>")`.
 
 {x:reload} 3. `:reload` (<leader>r) reads init.lua again, from the defaults: what you
      did with `:lua` goes, and your file's settings stay.

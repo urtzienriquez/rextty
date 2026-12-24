@@ -53,7 +53,7 @@ static const TutorExercise tutor_exercises[] = {
     {"helpback",   8, "help-back",                                false, "back"},
     {"K",          8, "n:help",                                   false, "K"},
     {"option",     9, "lua",                                      false, "an option set"},
-    {"map",        9, "lua",                                      false, "a key mapped"},
+    {"map",        9, "nnoremap nmap noremap map lua",            false, "a key mapped"},
     {"reload",     9, "reload",                                   false, "init.lua read again"},
 };
 // clang-format on

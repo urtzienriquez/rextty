@@ -202,6 +202,7 @@ static s32 app_tick(void)
     {
         wake = MIN(wake, app.reconnect_at);
     }
+    key_tick(now, &wake);
     clue_tick(now, &wake);
     normal_tick(now, &wake);
     activity_tick(now, &wake);

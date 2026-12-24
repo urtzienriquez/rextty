@@ -6,7 +6,7 @@
 // (5j, 3w), f/t, %, [[ and ]] between shell prompts, / and ? to search (incremental, every match highlighted),
 // v/V/ctrl-v, text objects (iw, a", i(, ip, ...), y with a motion or an object. i (a, I, A) goes to TERMINAL mode.
 // On the command typed at the shell's prompt, d, c, x and the rest change it (normal_edit.c).
-// Every key can be remapped: rextty.keymap.set("n", lhs, command) (or "v", "o").
+// Every key can be mapped to others: rextty.keymap.set("n", lhs, rhs) (or "v", "o").
 //
 // Positions are cells of the terminal's whole screen: y counts rows from the
 // top of the scrollback. libghostty-vt does the searching, selecting and
@@ -293,11 +293,8 @@ typedef struct
     char modes[4];
     Key keys[NORMAL_MAX_KEYS];
     s32 key_count;
-    s32 cmd; // or -1 with lua_ref or command
-    s32 lua_ref;
-    char *command; // a command line (a pane's own keys only: the others reach Rex's keymap)
-    char *desc;
-    char pane[96]; // a pane's own key (its block id: |bufferplugin|), else empty
+    s32 cmd;
+    char removed[4]; // the modes it was taken away from (rextty.keymap.del): only keys fed unmapped find it there
 } Bind;
 
 static const struct
@@ -452,7 +449,7 @@ static const struct
     {"n", "A", A_APPEND_END},
 };
 
-// the bindings, defaults and the config's, in their own arena
+// the defaults, as keys (what the user maps is in mappings.c), in their own arena
 static Arena *normal_binds_arena;
 static Bind *normal_binds;
 static s32 normal_bind_count, normal_bind_capacity;
@@ -518,25 +515,6 @@ static s32 normal_parse_lhs(const char *s, Key *out, s32 max)
     return n;
 }
 
-static Bind *normal_bind_add(const char *modes, const Key *keys, s32 n, s32 cmd, s32 lua_ref, const char *desc)
-{
-    Bind *b = arena_array_push(normal_binds_arena, normal_binds, normal_bind_count, normal_bind_capacity);
-    memset(b, 0, sizeof *b);
-    snprintf(b->modes, sizeof b->modes, "%s", modes);
-    memcpy(b->keys, keys, sizeof *keys * (u64)n);
-    b->key_count = n;
-    b->cmd = cmd;
-    b->lua_ref = lua_ref;
-    b->desc = arena_copy_text(normal_binds_arena, desc);
-    return b;
-}
-
-// a binding of these keys, and of this pane ("": every pane's)
-static bool normal_bind_is(const Bind *b, const Key *k, s32 n, const char *pane)
-{
-    return b->key_count == n && !strcmp(b->pane, pane) && keys_equal(b->keys, k, n);
-}
-
 static void normal_binds_default(void)
 {
     if (normal_binds_arena)
@@ -546,11 +524,12 @@ static void normal_binds_default(void)
     normal_binds_arena = arena_create(16 * 1024);
     for (u64 i = 0; i < array_count(normal_defaults); i++)
     {
-        Key k[NORMAL_MAX_KEYS];
-        s32 n = normal_parse_lhs(normal_defaults[i].lhs, k, NORMAL_MAX_KEYS);
-        if (n > 0)
+        Bind bind = {.cmd = (s32)normal_defaults[i].cmd};
+        copy_text(bind.modes, sizeof bind.modes, normal_defaults[i].modes);
+        bind.key_count = normal_parse_lhs(normal_defaults[i].lhs, bind.keys, NORMAL_MAX_KEYS);
+        if (bind.key_count > 0)
         {
-            normal_bind_add(normal_defaults[i].modes, k, n, (s32)normal_defaults[i].cmd, 0, NULL);
+            *arena_array_push(normal_binds_arena, normal_binds, normal_bind_count, normal_bind_capacity) = bind;
         }
     }
 }
@@ -572,111 +551,27 @@ static bool normal_is_command(const char *name)
     return normal_command_by_name(name) >= 0;
 }
 
-// these keys of this pane ("": every pane's) away from these modes (every binding of exactly these keys with no
-// mode left goes; Lua is alive); true if any had them
-static bool normal_bind_drop_modes(const Key *k, s32 n, const char *modes, const char *pane)
+static bool normal_default_remove(char mode, const char *lhs)
 {
-    s32 j = 0;
+    normal_binds_default();
+    Key keys[NORMAL_MAX_KEYS];
+    s32 count = normal_parse_lhs(lhs, keys, NORMAL_MAX_KEYS);
     bool any = false;
     for (s32 i = 0; i < normal_bind_count; i++)
     {
-        if (normal_bind_is(&normal_binds[i], k, n, pane))
+        Bind *bind = &normal_binds[i];
+        if (bind->key_count == count && keys_equal(bind->keys, keys, count) && strchr(bind->modes, mode) &&
+            !strchr(bind->removed, mode))
         {
-            char left[4] = "";
-            s32 nl = 0;
-            for (const char *c = normal_binds[i].modes; *c; c++)
-            {
-                if (!strchr(modes, *c))
-                {
-                    left[nl++] = *c;
-                }
-                else
-                {
-                    any = true;
-                }
-            }
-            left[nl] = 0;
-            if (nl)
-            {
-                snprintf(normal_binds[i].modes, sizeof normal_binds[i].modes, "%s", left);
-                normal_binds[j++] = normal_binds[i];
-                continue;
-            }
-            if (normal_binds[i].lua_ref)
-            {
-                config_unref(normal_binds[i].lua_ref);
-            }
-        }
-        else
-        {
-            normal_binds[j++] = normal_binds[i];
+            bind->removed[strlen(bind->removed)] = mode;
+            any = true;
         }
     }
-    normal_bind_count = j;
     return any;
 }
 
-// A pane's own key (rextty.keymap.set's opts.pane, |bufferplugin|): in that pane, it comes before every other key of
-// NORMAL mode, Rex's keymap's included. pane "": a key of every pane. rhs: a NORMAL command, else a command line; or
-// lua_ref.
-static s32 normal_map_set_pane(const char *pane, const char *modes, const char *lhs, const char *rhs, s32 lua_ref,
-                               const char *desc)
-{
-    normal_binds_default();
-    Key k[NORMAL_MAX_KEYS];
-    s32 n = normal_parse_lhs(lhs, k, NORMAL_MAX_KEYS);
-    if (n <= 0)
-    {
-        fail("can't read the keys %s", lhs);
-        return -1;
-    }
-    s32 cmd = lua_ref ? -1 : normal_command_by_name(rhs ? rhs : "");
-    const char *line = rhs && cmd < 0 && !lua_ref ? rhs + strspn(rhs, ": ") : NULL;
-    if (!lua_ref && cmd < 0 && !*line)
-    {
-        fail("the right side is a command line, a NORMAL command or a function");
-        return -1;
-    }
-    if (line && strcmp(modes, "n"))
-    {
-        fail("in mode %s, the right side is a NORMAL command (:normalcommands) or a function", modes);
-        return -1;
-    }
-    normal_bind_drop_modes(k, n, modes, pane);
-    Bind *b = normal_bind_add(modes, k, n, cmd, lua_ref, desc);
-    copy_text(b->pane, sizeof b->pane, pane);
-    b->command = line ? arena_copy_text(normal_binds_arena, line) : NULL;
-    return 0;
-}
-
-static bool normal_map_del_pane(const char *pane, const char *modes, const char *lhs)
-{
-    normal_binds_default();
-    Key k[NORMAL_MAX_KEYS];
-    s32 n = normal_parse_lhs(lhs, k, NORMAL_MAX_KEYS);
-    return n > 0 && normal_bind_drop_modes(k, n, modes, pane);
-}
-
-// every key of the pane goes (its buffertype changed, or it closed)
-static void normal_map_clear_pane(const char *pane)
-{
-    s32 j = 0;
-    for (s32 i = 0; i < normal_bind_count; i++)
-    {
-        if (strcmp(normal_binds[i].pane, pane))
-        {
-            normal_binds[j++] = normal_binds[i];
-        }
-        else if (normal_binds[i].lua_ref)
-        {
-            config_unref(normal_binds[i].lua_ref);
-        }
-    }
-    normal_bind_count = j;
-}
-
 static void normal_binds_free(void)
-{ // (Lua functions go with the Lua state; the defaults come back when needed)
+{ // (they come back when needed)
     arena_release(normal_binds_arena);
     normal_binds_arena = NULL;
     normal_binds = NULL;

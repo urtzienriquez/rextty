@@ -31,23 +31,24 @@ typedef struct
     bool confirm_kill; // ask before kill-session / kill-server
     // rextty's own colours: made from the theme (theme_ui_colors), changed by rextty.color.set
     u32 c_bar_bg, c_bar_fg, c_tab_bg, c_tab_fg, c_session, c_border, c_border_active, c_message, c_warn, c_error;
-    u32 c_ok;                             // what went well: a terminal done, in the bar
-    u32 c_select, c_match;                // the minibuffer's chosen line, and the letters that matched
-    u32 c_search, c_search_current;       // copy mode: what a search found, and the one you're on
-    bool scroll_enters_normal;            // scrolling back with the wheel goes to NORMAL mode (and back at the bottom)
-    bool yank_enters_terminal;            // y goes back to TERMINAL mode
-    s32 yank_highlight_ms;                // how long a yank's text is lit (0: not)
-    s32 start_mode;                       // MODE_NORMAL (the default) or MODE_TERMINAL
-    s32 clue_delay_ms;                    // ms before the clue box shows the next keys (<0: never)
-    u32 c_mode_text;                      // the mode's name in the bar (bold, whatever the mode)
-    u32 c_mode_terminal, c_mode_visual;   // the bar's tint in TERMINAL and VISUAL
-    bool shell_integration;               // new bash shells mark their prompts (rextty's own script)
-    char shell[256];                      // the shell for new panes ("": the account's login shell)
-    s32 window_borders;                   // BORDERS_HEAVY "┃" or BORDERS_THIN "│" between panes
-    s32 minibuffer_lines;                 // the minibuffer's most lines of choices
-    f64 window_dim_unfocused;             // how much the panes without the focus fade (0: not at all)
-    s32 bar_right_ref;                    // Lua function: text at the bar's right end (0: none)
-    s32 tab_title_ref;                    // Lua function(win) -> title (0: built in)
+    u32 c_ok;                           // what went well: a terminal done, in the bar
+    u32 c_select, c_match;              // the minibuffer's chosen line, and the letters that matched
+    u32 c_search, c_search_current;     // copy mode: what a search found, and the one you're on
+    bool scroll_enters_normal;          // scrolling back with the wheel goes to NORMAL mode (and back at the bottom)
+    bool yank_enters_terminal;          // y goes back to TERMINAL mode
+    s32 yank_highlight_ms;              // how long a yank's text is lit (0: not)
+    s32 start_mode;                     // MODE_NORMAL (the default) or MODE_TERMINAL
+    s32 clue_delay_ms;                  // ms before the clue box shows the next keys (<0: never)
+    s32 timeout_ms;                     // ms before keys that also begin a longer mapping run by themselves (<0: never)
+    u32 c_mode_text;                    // the mode's name in the bar (bold, whatever the mode)
+    u32 c_mode_terminal, c_mode_visual; // the bar's tint in TERMINAL and VISUAL
+    bool shell_integration;             // new bash shells mark their prompts (rextty's own script)
+    char shell[256];                    // the shell for new panes ("": the account's login shell)
+    s32 window_borders;                 // BORDERS_HEAVY "┃" or BORDERS_THIN "│" between panes
+    s32 minibuffer_lines;               // the minibuffer's most lines of choices
+    f64 window_dim_unfocused;           // how much the panes without the focus fade (0: not at all)
+    s32 bar_right_ref;                  // Lua function: text at the bar's right end (0: none)
+    s32 tab_title_ref;                  // Lua function(win) -> title (0: built in)
     char theme_dark[64], theme_light[64]; // the theme's name for a dark desktop and a light one ("": none)
     char font_family[128];                // the window's font, its size (points) and HarfBuzz's features ("-calt,ss01")
     f64 font_size;

@@ -12,12 +12,8 @@ static s32 normal_point_compare(Point a, Point b);
 static Key normal_canonical_key(Key k);
 static void normal_binds_default(void);
 static bool normal_is_command(const char *name);
-// a pane's own keys (|bufferplugin|), or every pane's (pane ""); del: true if it was bound there; clear: every one of a
-// pane
-static s32 normal_map_set_pane(const char *pane, const char *modes, const char *lhs, const char *rhs, s32 lua_ref,
-                               const char *desc);
-static bool normal_map_del_pane(const char *pane, const char *modes, const char *lhs);
-static void normal_map_clear_pane(const char *pane);
+// take a default key away from a mode (n, v or o); false: there is none
+static bool normal_default_remove(char mode, const char *lhs);
 static void normal_binds_free(void);
 
 #endif

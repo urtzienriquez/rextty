@@ -57,6 +57,7 @@ typedef struct
     Key key;
     u8 raw[32];
     u64 raw_length;
+    bool unmapped; // (fed with its built-in meaning)
 } HeldKey;
 
 static struct
@@ -998,6 +999,7 @@ static bool normal_edit_holds_key(Key key, const u8 *raw, u64 raw_length)
     {
         HeldKey *held = &normal_edit.held[normal_edit.held_count++];
         held->key = key, held->raw_length = raw_length;
+        held->unmapped = keymap_is_unmapped();
         memcpy(held->raw, raw, raw_length);
     }
     return true;
@@ -1074,7 +1076,9 @@ static f64 normal_edit_tick(void)
     normal_edit.held_count = 0;
     for (s32 i = 0; i < held_count; i++)
     {
+        bool before = keymap_set_unmapped(held[i].unmapped);
         app_key(held[i].key, held[i].raw, held[i].raw_length); // (a change among them holds the rest again)
+        keymap_set_unmapped(before);
     }
     key_flush_forward();
     return normal_edit.waiting ? normal_edit.waiting_until : 0;

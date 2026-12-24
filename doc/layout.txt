@@ -53,7 +53,7 @@ held too (<C-w><C-v>):
                                                               *<C-w>v* *<C-w>s*
 <C-w>n              a new window on the right with a new shell       *<C-w>n*
                     (|:vnew|). For one below, as Neovim's, in init.lua:
-                    `rextty.keymap.set("n", "<C-w>n", ":new")` (and the
+                    `rextty.keymap.set("n", "<C-w>n", ":new<CR>")` (and the
                     same for `<C-w><C-n>`)
 <C-w>f              a split with the file under the cursor in your editor
                     (|<C-w>f|, |gf|)

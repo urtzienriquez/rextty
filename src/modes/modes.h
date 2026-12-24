@@ -35,6 +35,8 @@ static void mode_trip_check(void);
 static const char *mode_name(void);
 // a key in NORMAL mode
 static void mode_key(Key k);
+// the keys of a sequence that nothing came of
+static void mode_replay(KeymapReplay replay);
 // the mode's parts; false if there's nothing to say (TERMINAL with no bar)
 static bool mode_status_parts(ModeStatus *status);
 // the corner's (no bar): the parts in one line, and a zoomed pane

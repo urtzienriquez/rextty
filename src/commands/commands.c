@@ -931,7 +931,8 @@ static s32 command_reload(Args *a)
     normal_exit();  // (NORMAL mode comes back on the focused pane by itself)
     picker_close(); // (a Lua select or input open: its callback lets go of its refs in the state they're in)
     config_teardown();
-    keymap_user_clear();
+    mapping_clear();
+    keymap_removals_clear();
     normal_binds_free();
     bufferplugin_forget(); // (the panes' own keys went with the rest: their bufferplugins run again)
     clue_groups_clear();

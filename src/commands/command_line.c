@@ -28,7 +28,8 @@ static s32 command_mode(Args *a)
     return 0;
 }
 
-// :normal KEYS: the keys as typed in NORMAL mode, then back to the mode it was in, as Neovim's :normal; what they
+// :normal KEYS: the keys as typed in NORMAL mode, then back to the mode it was in, as Neovim's :normal (with !, what is
+// mapped doesn't count: each key has its built-in meaning); what they
 // leave unfinished (a count, half a sequence) is ended as by <Esc>. With no keys: the keys typed next, for one
 // command (Vim's insert-mode ctrl+o); again during it, back to TERMINAL at once; in NORMAL mode, nothing.
 static s32 command_normal(Args *a)
@@ -50,10 +51,10 @@ static s32 command_normal(Args *a)
     {
         mode_set(MODE_NORMAL); // (already there: not again, which would be an Esc)
     }
-    s32 result = key_feed(a->rest, strlen(a->rest));
+    s32 result = key_feed(a->rest, strlen(a->rest), a->bang ? INT32_MAX : 0);
     if (keymap_waiting() || normal_busy())
     {
-        key_feed("<Esc>", 5);
+        key_feed("<Esc>", 5, INT32_MAX);
     }
     if (was != MODE_NORMAL && app.mode == MODE_NORMAL)
     {
@@ -123,104 +124,6 @@ static s32 command_echo(Args *a)
     return 0;
 }
 
-typedef struct
-{
-    char keys[200], what[240], mode[24], source[160];
-} CommandKeysRow;
-
-typedef struct
-{
-    CommandKeysRow *rows; // (NULL: only counted)
-    s32 count;
-    char buffertype[64];
-} CommandKeysPane;
-
-// a key of the focused pane's own (|bufferplugin|): a row of :keys
-static void command_keys_pane_row(void *context, const char *keys, const char *what, const char *modes)
-{
-    CommandKeysPane *pane = context;
-    if (pane->rows)
-    {
-        CommandKeysRow *r = &pane->rows[pane->count];
-        snprintf(r->keys, sizeof r->keys, "%s", keys);
-        snprintf(r->what, sizeof r->what, "%s", what);
-        snprintf(r->mode, sizeof r->mode, "%s",
-                 !strcmp(modes, "n")   ? "normal"
-                 : !strcmp(modes, "v") ? "visual"
-                                       : modes);
-        snprintf(r->source, sizeof r->source, "this buffer's (bufferplugin %s)", pane->buffertype);
-    }
-    pane->count++;
-}
-
-static s32 command_keys(Args *a)
-{
-    // first every row's fields (the pane's own keys first: they win), then the columns as wide as what's in them
-    CommandKeysPane pane = {0};
-    buffertype_of(pane_focused(), pane.buffertype, sizeof pane.buffertype);
-    normal_each_pane_binding(command_keys_pane_row, &pane);
-    s32 n = keymap_count();
-    ArenaTemp scratch = scratch_begin(NULL);
-    CommandKeysRow *row = arena_push_array(scratch.arena, CommandKeysRow, (u64)(n + pane.count));
-    pane.rows = row, pane.count = 0;
-    normal_each_pane_binding(command_keys_pane_row, &pane);
-    s32 rows = pane.count;
-    s32 wk = 4, ww = 4, wm = 0;
-    for (s32 i = 0; i < rows; i++)
-    {
-        wk = MAX(wk, screen_text_columns(row[i].keys)), ww = MAX(ww, screen_text_columns(row[i].what)),
-        wm = MAX(wm, screen_text_columns(row[i].mode));
-    }
-    for (s32 i = 0; i < n; i++)
-    {
-        KeymapInfo k;
-        if (!keymap_get(i, &k))
-        {
-            continue;
-        }
-        CommandKeysRow *r = &row[rows++];
-        char *what = r->what;
-        if (k.desc)
-        {
-            snprintf(what, sizeof r->what, "%s", k.desc);
-        }
-        else
-        {
-            action_title(k.action, k.args, what, sizeof r->what);
-        }
-        snprintf(r->keys, sizeof r->keys, "%s", k.keys);
-        // (in the mode column, so the keys all start in one place)
-        snprintf(r->mode, sizeof r->mode, "%s", !k.ok ? "unused" : k.mode ? k.mode : "");
-        snprintf(r->source, sizeof r->source, "%s", k.source ? k.source : "");
-        wk = MAX(wk, screen_text_columns(r->keys)), ww = MAX(ww, screen_text_columns(r->what)),
-        wm = MAX(wm, screen_text_columns(r->mode));
-    }
-    wk = MIN(wk, 24), ww = MIN(ww, MAX(30, app.scr.cols * 45 / 100)), wm = MIN(wm, 10); // (as the window has room for)
-    Buffer b = {0};
-    for (s32 i = 0; i < rows; i++)
-    {
-        draw_text_cell(&b, row[i].keys, wk);
-        buffer_append_text(&b, "  ");
-        draw_text_cell(&b, row[i].what, ww);
-        buffer_append_text(&b, "  ");
-        if (wm)
-        {
-            draw_text_cell(&b, row[i].mode, wm), buffer_append_text(&b, "  ");
-        }
-        buffer_append_text(&b, row[i].source);
-        while (b.len && b.p[b.len - 1] == ' ')
-        {
-            b.len--; // (no trailing blanks)
-        }
-        buffer_append_byte(&b, '\n');
-    }
-    scratch_end(scratch);
-    PickerOptions o = {.prompt = "keys ", .hint = "where each key comes from", .keep_order = true};
-    s32 r = ui_pick_text(b.p ? (char *)b.p : "", b.len, &o, NULL, NULL, 0);
-    buffer_free(&b);
-    return r;
-}
-
 static s32 command_action(Args *a)
 {
     if (!a->rest)
@@ -275,10 +178,29 @@ static const Command commands[] = {
     {"jumpclear",       command_jumpclear,       NULL,                                 "empty the jump list"},
     {"mode",            command_mode,            "normal terminal",                    "normal|terminal NORMAL: rextty's keys and the buffer's text; TERMINAL: keys go to the program"},
     {"set",             command_set,             "@option",                            "[NAME? NAME=VALUE NAME noNAME] show or set options, as Neovim's (none: list them)"},
-    {"normal",          command_normal,          NULL,                                 "[KEYS] run keys as typed in NORMAL mode (<leader>ff, 3k), then back; none: one command typed next"},
+    {"normal",          command_normal,          NULL,                                 "[KEYS] run keys as typed in NORMAL mode (<leader>ff, 3k), then back (! as if none were mapped); none: one command typed next"},
     {"search",          command_search,          "backward forward next previous",     "[backward|next|previous] search the buffer's text (NORMAL mode); next, previous: the last search's next match, or the one before"},
+    // keys, as Neovim's :map and its family (the letter: the mode; with nore, the keys aren't mapped again)
+    {"map",             command_map,             NULL,                                 "[LHS RHS] map keys to keys in NORMAL mode, selecting and after an operator (none: list them)"},
+    {"nmap",            command_map,             NULL,                                 "[LHS RHS] the same, in NORMAL mode"},
+    {"vmap",            command_map,             NULL,                                 "[LHS RHS] the same, while selecting"},
+    {"xmap",            command_map,             NULL,                                 "[LHS RHS] the same, while selecting"},
+    {"omap",            command_map,             NULL,                                 "[LHS RHS] the same, after an operator"},
+    {"tmap",            command_map,             NULL,                                 "[LHS RHS] the same, in TERMINAL mode"},
+    {"noremap",         command_map,             NULL,                                 "[LHS RHS] as :map, and RHS has its keys' built-in meaning"},
+    {"nnoremap",        command_map,             NULL,                                 "[LHS RHS] as :nmap, and RHS has its keys' built-in meaning"},
+    {"vnoremap",        command_map,             NULL,                                 "[LHS RHS] as :vmap, and RHS has its keys' built-in meaning"},
+    {"xnoremap",        command_map,             NULL,                                 "[LHS RHS] as :xmap, and RHS has its keys' built-in meaning"},
+    {"onoremap",        command_map,             NULL,                                 "[LHS RHS] as :omap, and RHS has its keys' built-in meaning"},
+    {"tnoremap",        command_map,             NULL,                                 "[LHS RHS] as :tmap, and RHS has its keys' built-in meaning"},
+    {"unmap",           command_unmap,           NULL,                                 "LHS remove a mapping of :map's modes"},
+    {"nunmap",          command_unmap,           NULL,                                 "LHS remove a mapping of NORMAL mode, or a default key"},
+    {"vunmap",          command_unmap,           NULL,                                 "LHS the same, while selecting"},
+    {"xunmap",          command_unmap,           NULL,                                 "LHS the same, while selecting"},
+    {"ounmap",          command_unmap,           NULL,                                 "LHS the same, after an operator"},
+    {"tunmap",          command_unmap,           NULL,                                 "LHS the same, in TERMINAL mode"},
     // lists to choose from
-    {"keys",            command_keys,            NULL,                                 "the key bindings, and where each comes from"},
+    {"keys",            command_keys,            NULL,                                 "what every key does, and where it comes from"},
     {"commands",        command_commands,        NULL,                                 "the commands, with their keys (enter: type one)"},
     {"sessions",        command_sessions,        NULL,                                 "the sessions, to switch to one (ctrl-x closes it, ctrl-r renames it)"},
     {"clients",         command_clients,         NULL,                                 "the Rex server's clients (other rextty, rex, apps, phones), to go to one's session"},
@@ -393,7 +315,10 @@ static const struct
     {"bn", "bnext"},      {"bp", "bprevious"},     {"bd", "bdelete"},      {"sb", "sbuffer"},   {"sp", "split"},
     {"vs", "vsplit"},     {"vne", "vnew"},         {"clo", "close"},       {"on", "only"},      {"res", "resize"},
     {"e", "edit"},        {"sf", "sfind"},         {"mes", "messages"},    {"te", "terminal"},  {"q", "quit"},
-    {"vert", "vertical"},
+    {"vert", "vertical"}, {"nm", "nmap"},          {"vm", "vmap"},         {"xm", "xmap"},      {"om", "omap"},
+    {"tma", "tmap"},      {"no", "noremap"},       {"nn", "nnoremap"},     {"vn", "vnoremap"},  {"xn", "xnoremap"},
+    {"ono", "onoremap"},  {"tno", "tnoremap"},     {"unm", "unmap"},       {"nun", "nunmap"},   {"vu", "vunmap"},
+    {"xu", "xunmap"},     {"ou", "ounmap"},        {"tunma", "tunmap"},
 };
 
 // a name and the n letters typed: does it begin so?
@@ -478,6 +403,7 @@ typedef struct
     PaneInfo *panes; // (the same: every pane of every session)
     s32 pane_count;
     bool panes_loaded;
+    s32 op; // the operator it was opened after (y:): what the command selects is what that acts on
 } CommandLine;
 
 // the actions' names, with their titles (:action's completion): the client's, then the server's
@@ -667,15 +593,20 @@ static u64 command_complete(void *context, const char *line, u64 cur)
 
 static void command_on_done(void *context, s32 idx, const char *text, const char *key)
 {
-    if (text && *text && command_run(text))
+    const CommandLine *line = context;
+    if (text && *text)
     {
-        notify_failure(NULL);
+        if (command_run(text))
+        {
+            notify_failure(NULL);
+        }
+        normal_operator_apply(line->op);
     }
 }
 
 static void command_line(const char *initial)
 {
-    CommandLine c = {.arena = arena_create(4096)};
+    CommandLine c = {.arena = arena_create(4096), .op = normal_operator_take()};
     PickerOptions o = {.prompt = ":",
                        .input = true,
                        .initial = initial,
@@ -692,39 +623,53 @@ typedef struct
     char *line, *keys;
 } CommandKey;
 
-// the keys bound to command lines in NORMAL or TERMINAL mode (or both), the first key of each line
+static void command_key_add(Arena *arena, CommandKey **keys, s32 *count, s32 *capacity, const char *line,
+                            const char *notation)
+{
+    for (s32 i = 0; i < *count; i++)
+    {
+        if (!strcmp((*keys)[i].line, line))
+        {
+            return;
+        }
+    }
+    *arena_array_push(arena, *keys, *count, *capacity) =
+        (CommandKey){arena_copy_text(arena, line), arena_copy_text(arena, notation)};
+}
+
+// the keys bound to command lines in NORMAL or TERMINAL mode (or both), the first key of each line: the user's first
 static s32 command_bound_keys(Arena *arena, CommandKey **out)
 {
     CommandKey *keys = NULL;
     s32 count = 0, capacity = 0;
+    for (s32 i = 0; i < mapping_count(); i++)
+    {
+        const Mapping *mapping = mapping_at(i);
+        Buffer line = {.arena = arena};
+        if (!mapping->buffer_id[0] && mapping_command_line(mapping, &line))
+        {
+            char notation[160];
+            keymap_notation(mapping->keys, mapping->key_count, notation, sizeof notation);
+            command_key_add(arena, &keys, &count, &capacity, (char *)line.p, notation);
+        }
+    }
     for (s32 i = 0; i < keymap_count(); i++)
     {
         KeymapInfo k;
-        if (!keymap_get(i, &k) || !k.ok || (k.mode && strcmp(k.mode, "normal") && strcmp(k.mode, "terminal")))
-        {
-            continue;
-        }
         Buffer line = {.arena = arena};
-        if (!action_command_line(k.action, k.args, &line))
+        if (keymap_get(i, &k) && k.ok && (!k.mode || !strcmp(k.mode, "normal") || !strcmp(k.mode, "terminal")) &&
+            action_command_line(k.action, k.args, &line))
         {
-            continue;
-        }
-        bool seen = false;
-        for (s32 j = 0; j < count && !seen; j++)
-        {
-            seen = !strcmp(keys[j].line, (char *)line.p);
-        }
-        if (!seen)
-        {
-            *arena_array_push(arena, keys, count, capacity) =
-                (CommandKey){(char *)line.p, arena_copy_text(arena, k.keys)};
+            char notation[160];
+            keymap_notation(k.key_list, k.key_count, notation, sizeof notation);
+            command_key_add(arena, &keys, &count, &capacity, (char *)line.p, notation);
         }
     }
     *out = keys;
     return count;
 }
 
-// the keys that run a command: "ctrl+w t", or with the words they give it, "ctrl+w v (right), ctrl+w s (down)"
+// the keys that run a command: "<C-w>c", or with the words they give it, "<C-w>h (left), <C-w>j (down)"
 static void command_keys_of(const char *name, const CommandKey *keys, s32 count, Buffer *out)
 {
     u64 length = strlen(name);

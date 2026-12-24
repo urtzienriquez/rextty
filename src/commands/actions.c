@@ -2,7 +2,7 @@
 // performs Rex's client actions (with the names Rex for Mac uses, so one Rex init.lua works in every client),
 // each by running one of its commands, and asks the server for the rest: actions from Rex's init.lua
 // (rex.action) and the terminals' own (com.superlogical.terminal.reset). rextty's own keys reach it as
-// rextty.cmd (a command line), rextty.cmdline and rextty.lua, which no other client may ask for. A user meets
+// rextty.cmd (a command line) and rextty.cmdline, which no other client may ask for. A user meets
 // commands and Lua; actions only through :action, for what is Rex's. Other clients can ask rextty to perform
 // Rex's actions too (rex do -C rextty).
 
@@ -103,18 +103,17 @@ static const ClientAction actions[] = {
     {"client.url.open",                     "Open URL or File",                        "App",     "open {url}",                        false},
     {"client.help",                         "Help",                                    "App",     "help",                              false},
     {"client.notice.dismiss",               "Dismiss Notice",                          "App",     "echo",                              false},
-    // what rextty's own bindings run: a command line, the command line opened, a Lua function
+    // what rextty's own bindings run: a command line, the command line opened
     {"rextty.cmdline",                      "Command Line",                            "App",     NULL,                                false},
     {"rextty.cmd",                          "Run a Command",                           "App",     NULL,                                false},
-    {"rextty.lua",                          "Run a Lua Function",                      "App",     NULL,                                false},
 };
 // clang-format on
 
-// not offered in the lists: what needs a binding's arguments (a command line or a Lua function
+// not offered in the lists: what needs a binding's arguments (a command line
 // to run), and Rex's own (a key Rex's init.lua handles)
 static bool action_hidden(const char *name)
 {
-    static const char *const hidden[] = {"rextty.cmd", "rextty.cmdline", "rextty.lua", "client.key.forward"};
+    static const char *const hidden[] = {"rextty.cmd", "rextty.cmdline", "client.key.forward"};
     for (u64 i = 0; i < array_count(hidden); i++)
     {
         if (!strcmp(hidden[i], name))
@@ -372,10 +371,6 @@ static s32 action_execute(const char *name, const Json *args, const char *origin
         {
             return command_run(json_get_str(args, "command", ""));
         }
-        if (!strcmp(name, "rextty.lua"))
-        {
-            return config_call_ref((s32)json_get_int(args, "ref", 0, 0, INT32_MAX));
-        }
         if (!strcmp(name, "client.mode.enter"))
         {
             const char *mode = json_get_str(args, "name", NULL);
@@ -592,7 +587,7 @@ static void action_on_perform(const Json *payload)
         r = -1;
     }
     else if (action_hidden(name))
-    { // (a command line or a Lua function to run: rextty's own, never another client's, whatever remote_control says)
+    { // (a command line to run: rextty's own, never another client's, whatever remote_control says)
         fail("%s is rextty's own: other clients can't run it", name);
         r = -1;
     }
@@ -659,7 +654,6 @@ static bool action_title(const char *name, const char *args, char *buf, u64 n)
         const char *name, *title;
     } plumbing[] = {
         {"rextty.cmdline", ":"},
-        {"rextty.lua", "(a Lua function)"},
         {"client.key.forward", "(a function in Rex's init.lua)"},
     };
     for (u64 i = 0; i < array_count(plumbing); i++)
