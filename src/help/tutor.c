@@ -259,6 +259,13 @@ static s32 tutor_next_lesson(void)
     return (s32)array_count(tutor_lessons);
 }
 
+static s32 tutor_switch(const char *session_id)
+{
+    s32 result = session_switch(session_id);
+    help_reader_hold();
+    return result;
+}
+
 // :tutor [LESSON]: the tutor's session (made if it isn't there), at a lesson (a number, a name, or "next")
 static s32 command_tutor(Args *a)
 {
@@ -288,7 +295,7 @@ static s32 command_tutor(Args *a)
         if (strcmp(id, app.session_id) != 0)
         {
             reader->block_id[0] = 0; // (found again in its view)
-            return session_switch(id);
+            return tutor_switch(id);
         }
         Pane *pane = help_reader_pane(reader, TUTOR_LABEL, path);
         if (!pane && reader->opening)
@@ -330,7 +337,7 @@ static s32 command_tutor(Args *a)
               ids && ids->child && ids->child->type == J_STR ? ids->child->s : "");
     copy_text(reader->made_block_id, sizeof reader->made_block_id, reader->block_id);
     json_free(r);
-    return id[0] ? session_switch(id) : -1;
+    return id[0] ? tutor_switch(id) : -1;
 }
 
 // :tutor's completion: the lessons

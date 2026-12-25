@@ -23,8 +23,9 @@ typedef struct
     char pending[120];       // a tag to show at the top (empty: none)
     HelpPlace pending_place; // else this place, if place_pending
     bool place_pending;
-    HelpPlace shown; // where it is read: the last jump, or where NORMAL mode left it
-    bool opening;    // a pane was asked of Rex for it and isn't there yet
+    HelpPlace shown;       // where it is read: the last jump, or where NORMAL mode left it
+    bool opening;          // a pane was asked of Rex for it and isn't there yet
+    char old_block_id[96]; // the pane it takes the place of, being closed (empty: none)
 } HelpReader;
 
 // :help TOPIC (none: the table of contents); K's word as it stands in text. -1: fail()
@@ -38,6 +39,8 @@ static s32 help_lookup(const char *topic);
 static inline const char *help_tag_name(s32 tag);
 static bool help_pane_is(const Pane *pane);
 static bool help_block_is_unsaved(const char *label);
+// a reader being shown hasn't all of its text yet: a frame would show its end, or the pane it takes the place of
+static bool help_is_loading(void);
 // output reached a pane; the focus moved
 static void help_on_output(Pane *pane);
 static void help_on_focus(void);
@@ -51,6 +54,7 @@ static void help_reader_command(Buffer *b, u64 generation, const char *path, con
 static Pane *help_reader_pane(HelpReader *reader, const char *label, const char *path);
 static void help_reader_send(HelpReader *reader, Pane *pane, const char *path);
 static u64 help_reader_next(HelpReader *reader);
+static void help_reader_hold(void);
 static void help_reader_try_jump(HelpReader *reader);
 static HelpPlace help_reader_place(const HelpReader *reader, Pane *pane);
 static s32 help_view_row(Pane *pane);

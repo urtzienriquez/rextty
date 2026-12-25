@@ -27,7 +27,8 @@ typedef struct
     Tab *tabs; // (in the view's arena)
     s32 tab_count;
     char active_tab[96];
-    f64 hold_until;    // the session shown before stays on screen till then, or till the new one has its focused pane
+    f64 hold_until;    // what is shown stays on screen till then, or till the session switched to has its focused pane
+                       // and the help (or the tutor) being opened its text
     bool switch_shown; // (a view or a snapshot came since: the next frame shows it)
     f64 switch_at;     // when a focus or tab change was asked of Rex (0: none waits): view_switch_note logs its stages
     // The focus moves here at once and Rex is told (view_focus): the requests not answered yet, the revision of the

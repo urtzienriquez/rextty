@@ -21,6 +21,7 @@ enum
     HELP_MAX_JUMPS = 64, // the places ctrl+o and ctrl+i go through
     HELP_MAX_TAG = 120,
 };
+#define HELP_HOLD_MS 500 // the longest that what is on screen stays while a reader gets its text (app.hold_until)
 
 static struct
 {
@@ -540,41 +541,42 @@ static Pane *help_reader_window(const HelpReader *reader)
     return help_reader_is(reader, focused) ? focused : pane_by_id(reader->block_id);
 }
 
+// what is on screen stays until help_is_loading() is over
+static void help_reader_hold(void)
+{
+    app.hold_until = time_now_ms() + HELP_HOLD_MS;
+}
+
 // The reader shows a file again, from its top, marked with a new generation.
 static void help_reader_send(HelpReader *reader, Pane *pane, const char *path)
 {
     char line[1200];
     s32 size = snprintf(line, sizeof line, "%" PRIu64 " %s\n", help_reader_next(reader), path);
     pane_input_send_to(pane, line, (u64)MIN(size, (s32)sizeof line - 1));
+    help_reader_hold();
 }
-
-typedef struct
-{
-    HelpReader *reader;
-    char old_block_id[96];
-} HelpReplace;
 
 static void help_on_replaced(void *context, const Json *payload, const Json *error)
 {
-    HelpReplace *replace = context;
-    replace->reader->opening = false;
+    HelpReader *reader = *(HelpReader **)context;
+    reader->opening = false;
     const Json *ids = json_get(payload, "block_ids");
     if (error || !ids || !ids->child || ids->child->type != J_STR)
     {
         notify(true, "help: %s", json_get_str(error, "message", "Rex made no pane"));
         return;
     }
-    copy_text(replace->reader->block_id, sizeof replace->reader->block_id, ids->child->s);
-    copy_text(replace->reader->made_block_id, sizeof replace->reader->made_block_id, ids->child->s);
-    if (replace->old_block_id[0])
+    copy_text(reader->block_id, sizeof reader->block_id, ids->child->s);
+    copy_text(reader->made_block_id, sizeof reader->made_block_id, ids->child->s);
+    if (reader->old_block_id[0])
     { // (now that the new one holds its place: a float with one pane would go with it)
-        session_call_ids("block.close", "block_id", replace->old_block_id, NULL, NULL);
+        session_call_ids("block.close", "block_id", reader->old_block_id, NULL, NULL);
     }
 }
 
 static void help_on_replace_dropped(void *context)
 {
-    ((HelpReplace *)context)->reader->opening = false;
+    (*(HelpReader **)context)->opening = false;
 }
 
 // A new pane for the reader, made by a Rex method with where it goes; old_block_id: the pane whose place it takes ("":
@@ -582,8 +584,7 @@ static void help_on_replace_dropped(void *context)
 static void help_reader_make(HelpReader *reader, const char *label, const char *path, const char *method,
                              const char *where, const char *old_block_id)
 {
-    HelpReplace replace = {.reader = reader};
-    copy_text(replace.old_block_id, sizeof replace.old_block_id, old_block_id);
+    copy_text(reader->old_block_id, sizeof reader->old_block_id, old_block_id);
     reader->block_id[0] = 0;
     reader->shown = (HelpPlace){0};
     reader->opening = true;
@@ -597,8 +598,9 @@ static void help_reader_make(HelpReader *reader, const char *label, const char *
     buffer_printf(&b, ",%s,\"focus\":true,\"layout\":{\"block\":", where);
     help_reader_command(&b, help_reader_next(reader), path, label);
     buffer_append_text(&b, "}}");
-    rex_call_with(&app.rex, method, (char *)b.p, help_on_replaced, help_on_replace_dropped, &replace, sizeof replace);
+    rex_call_with(&app.rex, method, (char *)b.p, help_on_replaced, help_on_replace_dropped, &reader, sizeof reader);
     buffer_free(&b);
+    help_reader_hold();
 }
 
 // The reader's pane: the one it has, else one in this session's view with its label. One this run made (before a
@@ -819,6 +821,22 @@ static s32 help_word(const char *word)
 
 // ---------------------------------------------------------------------------
 // what happens to the pane
+
+static bool help_is_loading(void)
+{
+    const HelpReader *readers[] = {&help_state.reader, tutor_reader()};
+    for (s32 i = 0; i < (s32)array_count(readers); i++)
+    {
+        const HelpReader *reader = readers[i];
+        const Pane *pane = pane_by_id(reader->block_id); // (NULL: Rex made it, and the view that has it is on its way)
+        bool waits = reader->block_id[0] && (reader->pending[0] || reader->place_pending) && (!pane || pane->w > 0);
+        if (reader->opening || waits || pane_by_id(reader->old_block_id))
+        {
+            return true;
+        }
+    }
+    return false;
+}
 
 // output reached a pane (terminal/pane.c): a reader's text may now hold what it is to show
 static void help_on_output(Pane *pane)

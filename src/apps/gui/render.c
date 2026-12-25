@@ -382,9 +382,11 @@ static gboolean gui_on_render(GtkGLArea *area, GdkGLContext *ctx, gpointer user_
     {
         return TRUE;
     }
+    static Frame f; // (the last one drawn)
     if (font_is_full())
     { // (between frames: the rows built hold their glyphs' places in the atlas)
         gui_load_font();
+        f = (Frame){0};
     }
     const Metrics *m = font_metrics();
     f64 t0 = time_now_ms();
@@ -393,6 +395,12 @@ static gboolean gui_on_render(GtkGLArea *area, GdkGLContext *ctx, gpointer user_
     if (gui.started)
     {
         app_compose(&held);
+    }
+    if (app.hold_until && f.width == gui.width && f.height == gui.height && f.cell_w == m->cell_w &&
+        f.cell_h == m->cell_h && f.cols == app.scr.cols && f.rows == app.scr.rows)
+    { // (the picture stays for now: nor the cursor, scroll bars or images of what comes)
+        gl_draw(&f);
+        return TRUE;
     }
     f64 composed_at = time_now_ms();
     app.scr.repaint = false;
@@ -468,7 +476,7 @@ static gboolean gui_on_render(GtkGLArea *area, GdkGLContext *ctx, gpointer user_
     gui_images_build(m->cell_w, m->cell_h);
     gui_scrollbars_build();
     gui_progress_build();
-    Frame f = {
+    f = (Frame){
         .width = gui.width,
         .height = gui.height,
         .cols = cols,

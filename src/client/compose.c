@@ -110,9 +110,9 @@ static void pane_cursor_paint(Pane *pane)
 static bool app_compose(bool *held_out)
 {
     if (app.hold_until)
-    { // (a session just switched to: the old one's picture until there is something to show)
+    { // (a session just switched to, the help being opened: the old picture until there is something to show)
         const Pane *focused = pane_focused();
-        if (focused && !focused->term && time_now_ms() < app.hold_until)
+        if (((focused && !focused->term) || help_is_loading()) && time_now_ms() < app.hold_until)
         {
             *held_out = false;
             return false;
