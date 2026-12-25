@@ -651,7 +651,9 @@ static void view_apply(Json *view)
     {
         copy_text(app.previous_tab, sizeof app.previous_tab, prev_win);
     }
-    picker_refresh("tabs"); // (an open :tabs follows the tabs)
+    picker_refresh("tabs"); // (an open list follows what it shows)
+    picker_refresh("buffers");
+    picker_refresh("floats");
     if (!app.tab_count)
     {
         if (hidden_recent())

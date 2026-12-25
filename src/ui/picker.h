@@ -28,6 +28,18 @@ typedef struct
     const char *key, *does; // "<C-x>", "close it" (they outlive the minibuffer: literals)
 } PickerKey;
 
+// rows of a list that a key acts on: the marked ones, else the one chosen
+typedef struct
+{
+    const char *key, *query;
+    const char *const *ids; // PickerOptions.ids
+    const s32 *indexes;     // in the list as it was given
+    s32 count, current;     // current: which of them is the one chosen (0 if it isn't among them)
+} PickerRows;
+typedef void (*PickerAct)(void *context, const PickerRows *rows);
+// true: the question to ask first, without its "(y/n)"
+typedef bool (*PickerAsk)(void *context, const PickerRows *rows, char *question, u64 size);
+
 typedef struct
 {
     const char *prompt; // "session " (a list: the thing it lists), "rename tab: " (a line to type)
@@ -41,7 +53,15 @@ typedef struct
     const char *titles;
     // keys that end it, given to `done` as written here; "<CR>" only says what enter does (given as NULL)
     PickerKey keys[PICKER_MAX_KEYS];
-    bool keep_order; // filter only: don't sort by how well they match
+    // which of them ("<C-x> <CR>") act on several rows (with any, tab marks rows), leave the list open (it is made
+    // again by `refresh` after), or open another minibuffer after which the list comes back. The first two go to `act`
+    // instead of `done`, after `asks` if it has a question; when the list ends with one, `done` isn't called.
+    const char *many, *stays, *returns;
+    PickerAct act;
+    PickerAsk asks;
+    const char *const *ids; // a list: what finds each row again when it is made again (NULL: its text)
+    const bool *marked;     // the rows marked at the start (NULL: none)
+    bool keep_order;        // filter only: don't sort by how well they match
     // a line of text instead of a choice (done gets idx -1 and the text)
     bool input;
     bool confirm;                                     // a y/n question: the first key answers ("y" or cancelled)
@@ -54,16 +74,29 @@ typedef struct
     const char *refresh; // a list: the command that makes it, run again when Rex says it changed (picker_refresh)
     Arena *arena; // the minibuffer's from now on: released when it ends, after done (the context may point into it)
 } PickerOptions;
+// "work, mail, notes and 2 more"
+static void picker_names(char *out, u64 size, const char *const *names, s32 count);
+// does something to each row, an error of one not stopping the rest, and says it in one message: "closed 3 sessions",
+// "1 of 3 sessions not closed: ..." (each: 0, or -1 with an error)
+static void picker_each(const PickerRows *rows, s32 (*each)(const char *id), const char *did, const char *noun);
 // a cell of a list's row (PickerOptions.titles): text from elsewhere is safe there
 static void picker_cell(Buffer *row, const char *text);
 typedef struct
 {
     bool on, dirty;
     char prompt[96], note[200];
-    PickerKey keys[PICKER_MAX_KEYS]; // PickerOptions.keys
-    bool help;                       // <F1>: its keys are shown
-    char refresh[32];                // PickerOptions.refresh
-    bool refresh_due;                // what it lists changed: made again in the next tick
+    PickerKey keys[PICKER_MAX_KEYS];    // PickerOptions.keys
+    bool help;                          // <F1>: its keys are shown
+    const char *many, *stays, *returns; // PickerOptions'
+    PickerAct act;
+    PickerAsk asks;
+    char question[320]; // asked over the list ("": none), about the rows with PICKER_ASKED
+    const char *question_key;
+    bool comes_back;  // the list picker_left comes back after this one
+    char **ids;       // a list's (with the choices), and
+    u8 *flags;        // PICKER_MARKED, PICKER_ASKED
+    char refresh[32]; // PickerOptions.refresh
+    bool refresh_due; // what it lists changed: made again in the next tick
     bool keep_order, input, confirm;
     CompleteFn complete;
     void (*changed)(void *context, const char *text);

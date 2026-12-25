@@ -207,6 +207,7 @@ static s32 choice_open(PickerOptions picker_options, ChoiceDone done, const char
     }
     choice.done = done;
     picker_options.header = choice.header;
+    picker_options.ids = (const char *const *)choice.ids;
     if (picker_open((const char **)choice.lines, choice.count, &picker_options, choice_on_pick, NULL, 0))
     {
         choice_free();
@@ -443,6 +444,19 @@ static void tabs_on_pick(s32 index)
     tab_focus_id(choice.ids[index]);
 }
 
+// (each looks its tab up again: an autocmd can have changed them)
+static s32 tabs_close_one(const char *id)
+{
+    return tab_close(id, false);
+}
+
+static void tabs_close(void *context, const PickerRows *rows)
+{
+    view_change_begin();
+    picker_each(rows, tabs_close_one, "closed", "tab");
+    view_change_end();
+}
+
 // the session's tabs, to go to one, as Neovim's :tabs lists them; the one shown before is chosen
 static s32 command_tabs(Args *a)
 {
@@ -460,9 +474,14 @@ static s32 command_tabs(Args *a)
         }
     }
     choice_put_first(app.previous_tab);
-    return choice_open(
-        (PickerOptions){.prompt = "tab ", .titles = TAB_ROW_TITLES, .keys = {{"<CR>", "go to it"}}, .refresh = "tabs"},
-        tabs_on_pick, NULL);
+    return choice_open((PickerOptions){.prompt = "tab ",
+                                       .titles = TAB_ROW_TITLES,
+                                       .keys = {{"<CR>", "go to it"}, {"<C-x>", "close it"}},
+                                       .many = "<C-x>",
+                                       .stays = "<C-x>",
+                                       .act = tabs_close,
+                                       .refresh = "tabs"},
+                       tabs_on_pick, NULL);
 }
 
 // the tab, or the pane in a tab of its own, to another session; this one stays on screen
@@ -834,44 +853,45 @@ static s32 command_floatminimize(Args *a)
     return 0;
 }
 
-// :floats's list: the layers' ids, in the minibuffer's arena (released after done)
-typedef struct
+// (looked up again: the view may have changed while the list was open)
+static const Json *float_layer_of(const char *layer_id)
 {
-    char **layer_ids;
-    s32 count;
-} FloatList;
+    for (const Json *l = json_first(view_tab_json(app.active_tab), "layers"); l; l = l->next)
+    {
+        if (!strcmp(json_get_str(l, "layer_id", ""), layer_id))
+        {
+            return l;
+        }
+    }
+    fail("that floating window is gone");
+    return NULL;
+}
 
-static void float_on_pick(void *context, s32 index, const char *query, const char *key)
+static s32 float_minimize_one(const char *layer_id)
 {
-    FloatList *list = context;
-    if (index < 0 || index >= list->count)
+    const Json *layer = float_layer_of(layer_id);
+    return !layer ? -1 : !strcmp(json_get_str(layer, "state", "normal"), "minimized") ? 0 : float_minimize(layer);
+}
+
+static void floats_act(void *context, const PickerRows *rows)
+{
+    if (!strcmp(rows->key, "<C-x>"))
     {
+        picker_each(rows, float_minimize_one, "minimized", "floating window");
         return;
     }
-    clear_error();
-    const Json *layer = NULL; // (looked up again: the view may have changed while the list was open)
-    for (const Json *l = json_first(view_tab_json(app.active_tab), "layers"); l && !layer; l = l->next)
-    {
-        layer = !strcmp(json_get_str(l, "layer_id", ""), list->layer_ids[index]) ? l : NULL;
-    }
-    if (!layer)
-    {
-        notify(true, "floats: that floating window is gone");
-        return;
-    }
-    if (key && !strcmp(key, "<C-x>"))
-    {
-        if (!strcmp(json_get_str(layer, "state", "normal"), "minimized"))
+    for (s32 i = 0; i <= rows->count; i++)
+    { // (the one the cursor was on last: focused, over the others)
+        bool last = i == rows->count;
+        if ((last || i != rows->current) && float_layer_of(rows->ids[last ? rows->current : i]))
         {
-            notify(false, "already minimized");
+            float_set_state(rows->ids[last ? rows->current : i], false, last);
         }
-        else if (float_minimize(layer))
-        {
-            notify_failure(NULL);
-        }
-        return;
     }
-    float_set_state(list->layer_ids[index], false, true);
+    if (error_message()[0])
+    {
+        notify_failure("floats");
+    }
 }
 
 // the active tab's floating panes, front first: enter brings one back and focuses it, ctrl-x minimizes it
@@ -901,8 +921,7 @@ static s32 command_floats(Args *a)
         buffer_append_byte(&row, 0);
         rows[first] = (char *)row.p;
     }
-    FloatList list = {layer_ids + first, size - first};
-    if (!list.count)
+    if (first == size)
     {
         arena_release(arena);
         notify(false, "no floating windows in this tab (:floatnew opens one)");
@@ -911,9 +930,14 @@ static s32 command_floats(Args *a)
     PickerOptions picker_options = {.prompt = "float ",
                                     .titles = "name\tstate",
                                     .keys = {{"<CR>", "bring it back"}, {"<C-x>", "minimize it"}},
+                                    .many = "<CR> <C-x>",
+                                    .stays = "<C-x>",
+                                    .act = floats_act,
+                                    .ids = (const char *const *)layer_ids + first,
+                                    .refresh = "floats",
                                     .keep_order = true,
                                     .arena = arena};
-    return picker_open(rows + first, list.count, &picker_options, float_on_pick, &list, sizeof list);
+    return picker_open(rows + first, size - first, &picker_options, NULL, NULL, 0);
 }
 
 // a pane named, or given back the name Rex makes for it (an empty name)
@@ -970,33 +994,93 @@ static void panes_on_pick(void *context, s32 index, const char *query, const cha
     {
         return;
     }
-    clear_error();
     const PaneInfo *info = &list->panes[index];
     if (!key && !list->all)
     {
         view_show(info->block_id);
         return;
     }
-    if (!key || !strcmp(key, "<C-g>"))
+    navigation_defer_switch(info->session_id, info->block_id);
+}
+
+// a row's id is "SESSION BUFFER": the session's; block_id: the buffer's
+static const char *panes_row_ids(Arena *arena, const char *id, const char **block_id)
+{
+    char *session_id = arena_copy_text(arena, id), *space = strchr(session_id, ' ');
+    *space = 0;
+    *block_id = space + 1;
+    return session_id;
+}
+
+static s32 panes_end(const char *id)
+{
+    ArenaTemp scratch = scratch_begin(NULL);
+    const char *block_id, *session_id = panes_row_ids(scratch.arena, id, &block_id);
+    s32 result = hidden_end(session_id, block_id, false);
+    scratch_end(scratch);
+    return result;
+}
+
+static void panes_act(void *context, const PickerRows *rows)
+{
+    if (!strcmp(rows->key, "<C-x>"))
     {
-        navigation_defer_switch(info->session_id, info->block_id);
+        view_change_begin();
+        picker_each(rows, panes_end, "ended", "buffer");
+        view_change_end();
         return;
     }
-    if (!strcmp(key, "<C-x>"))
-    {
-        if (hidden_delete(info->session_id, info->block_id, true))
+    ArenaTemp scratch = scratch_begin(NULL);
+    view_change_begin();
+    for (s32 i = rows->count - 1; i >= 0; i--)
+    { // (each goes right after the focused window or tab: the last first, so that they end in the list's order)
+        const char *block_id;
+        panes_row_ids(scratch.arena, rows->ids[i], &block_id);
+        if (!strcmp(rows->key, "<C-t>"))
         {
-            notify_failure("buffers");
+            view_show_in_tab(block_id);
         }
-        return;
+        else
+        {
+            view_show_beside(block_id, !strcmp(rows->key, "<C-s>") ? "vertical" : "horizontal", "after");
+        }
     }
-    if (!strcmp(key, "<C-t>"))
+    view_change_end();
+    scratch_end(scratch);
+}
+
+static bool panes_ask(void *context, const PickerRows *rows, char *question, u64 size)
+{
+    if (strcmp(rows->key, "<C-x>") != 0)
     {
-        view_show_in_tab(info->block_id);
-        return;
+        return false;
     }
-    bool down = !strcmp(key, "<C-s>");
-    view_show_beside(info->block_id, down ? "vertical" : "horizontal", "after");
+    ArenaTemp scratch = scratch_begin(NULL);
+    const char **titles = arena_push_array(scratch.arena, const char *, rows->count);
+    s32 asked = 0;
+    for (s32 i = 0; i < rows->count; i++)
+    {
+        const char *block_id, *session_id = panes_row_ids(scratch.arena, rows->ids[i], &block_id);
+        char title[160];
+        titles[i] = arena_copy_text(scratch.arena, title_of_block(block_id, title, sizeof title));
+        asked += hidden_end_asks(session_id, block_id);
+    }
+    char names[240];
+    picker_names(names, sizeof names, titles, rows->count);
+    scratch_end(scratch);
+    if (rows->count == 1)
+    {
+        snprintf(question, size, "end %s, for good?", names);
+    }
+    else if (asked == rows->count)
+    {
+        snprintf(question, size, "end %d buffers (%s), for good?", rows->count, names);
+    }
+    else
+    { // (:undo brings the others back)
+        snprintf(question, size, "end %d buffers (%s), %d of them for good?", rows->count, names, asked);
+    }
+    return asked > 0;
 }
 
 // the one used last first (the focused one), then those not used since rextty attached, by number
@@ -1028,10 +1112,14 @@ static s32 buffers_open(bool all)
         return -1;
     }
     qsort(items, (u64)count, sizeof *items, panes_compare);
-    const char **lines = arena_push_array(arena, const char *, count), *previous = target_previous_buffer();
+    const char **lines = arena_push_array(arena, const char *, count);
+    const char **ids = arena_push_array(arena, const char *, count), *previous = target_previous_buffer();
     for (s32 i = 0; i < count; i++)
     {
         const PaneInfo *info = &items[i];
+        Buffer id = {.arena = arena};
+        buffer_printf(&id, "%s %s", info->session_id, info->block_id);
+        ids[i] = (char *)id.p;
         const Pane *pane = pane_by_id(info->block_id);
         const Activity *activity = activity_get(info->block_id);
         const char *known = title_get(info->block_id), *title = title_own(info->block_id);
@@ -1076,10 +1164,16 @@ static s32 buffers_open(bool all)
                                              {all ? NULL : "<C-s>", "split down"},
                                              {all ? NULL : "<C-t>", "in a new tab"},
                                              {all ? NULL : "<C-g>", "go to its window"}},
+                                    .many = all ? "<C-x>" : "<C-x> <C-v> <C-s> <C-t>",
+                                    .stays = "<C-x>",
+                                    .act = panes_act,
+                                    .asks = panes_ask,
+                                    .refresh = all ? "allbuffers" : "buffers",
                                     .titles = titles,
                                     .arena = arena};
     s32 first = !strcmp(items[0].block_id, app.focused_buffer) ? 1 : 0;
     picker_options.header = first ? lines[0] : NULL;
+    picker_options.ids = ids + first;
     PaneList list = {items + first, count - first, all};
     return picker_open(lines + first, count - first, &picker_options, panes_on_pick, &list, sizeof list);
 }

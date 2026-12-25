@@ -127,10 +127,90 @@ static void picker_keys_do(void)
     CHECK("a line is edited", !strcmp(picked, "-1 yone  -"));
 }
 
+static char acted[128];
+static void on_act(void *context, const PickerRows *rows)
+{
+    u64 used = 0;
+    acted[0] = 0;
+    text_append(acted, sizeof acted, &used, "", rows->key);
+    for (s32 i = 0; i < rows->count; i++)
+    {
+        text_append(acted, sizeof acted, &used, i == rows->current ? " *" : " ", rows->ids[i]);
+    }
+}
+static bool on_ask(void *context, const PickerRows *rows, char *question, u64 size)
+{
+    snprintf(question, size, "end %d?", rows->count);
+    return !strcmp(rows->key, "<C-x>");
+}
+static s32 fails_on_b(const char *id)
+{
+    if (!strcmp(id, "b"))
+    {
+        fail("b says no");
+        return -1;
+    }
+    return 0;
+}
+
+static void picker_marks(void)
+{
+    const char *items[] = {"apple", "banana", "avocado", "cherry"}, *ids[] = {"a", "b", "c", "d"};
+    PickerOptions o = {.keys = {{"<CR>", "take"}, {"<C-x>", "end"}, {"<C-v>", "beside"}},
+                       .many = "<CR> <C-x>",
+                       .stays = "<C-x>",
+                       .act = on_act,
+                       .asks = on_ask,
+                       .ids = ids,
+                       .keep_order = true};
+    picker_open(items, 4, &o, on_pick, NULL, 0);
+    press("<Tab>an<Tab><C-u><C-x>"); // (apple, then banana by its name)
+    CHECK("several are asked about", !strcmp(app.pick.question, "end 2?") && !acted[0]);
+    press("n");
+    CHECK("no: nothing, and the marks stay", !app.pick.question[0] && !acted[0] && app.pick.on &&
+                                                 picker_flagged(PICKER_MARKED) == 2 && !app.pick.query.len);
+    press("cherry<C-x>y");
+    CHECK("yes: the marked ones, though what is typed hides them", !strcmp(acted, "<C-x> *a b"));
+    CHECK("and the list stays, unmarked", app.pick.on && !picker_flagged(PICKER_MARKED) && app.pick.query.len == 6);
+    press("<C-x>");
+    picker_text("y", 1);
+    CHECK("pasted text answers nothing", app.pick.question[0] && app.pick.query.len == 6);
+    press("y");
+    CHECK("none marked: the chosen one", !strcmp(acted, "<C-x> *d"));
+    press("<C-u>zzz<C-x>");
+    CHECK("none matching: nothing", app.pick.on && !app.pick.question[0]);
+    press("<C-u><M-a>");
+    CHECK("alt+a marks all", picker_flagged(PICKER_MARKED) == 4);
+    press("<M-a>");
+    CHECK("again: none", !picker_flagged(PICKER_MARKED));
+    press("<M-g><Tab><C-n><Tab><S-Tab>");
+    CHECK("shift+tab marks and goes up", picker_flagged(PICKER_MARKED) == 3 && picker_chosen() == 2);
+    picked[0] = 0;
+    press("<CR>");
+    CHECK("enter ends the list with them", !app.pick.on && !strcmp(acted, "<CR> a *c d") && !picked[0]);
+    picker_open(items, 4, &o, on_pick, NULL, 0);
+    press("<Tab><C-v>");
+    CHECK("a key for one row leaves the marks", !strcmp(picked, "1  <C-v>"));
+
+    const char *four[] = {"a", "b", "c", "d", "e"};
+    char names[64];
+    picker_names(names, sizeof names, four, 2);
+    CHECK("two names", !strcmp(names, "a and b"));
+    picker_names(names, sizeof names, four, 5);
+    CHECK("many names", !strcmp(names, "a, b, c and 2 more"));
+    PickerRows rows = {.ids = four, .count = 3};
+    picker_each(&rows, fails_on_b, "closed", "tab");
+    CHECK("one that fails doesn't stop the rest", !strcmp(app.message, "1 of 3 tabs not closed: b says no"));
+    rows.ids = four + 2;
+    picker_each(&rows, fails_on_b, "closed", "tab");
+    CHECK("all of them", !strcmp(app.message, "closed 3 tabs"));
+}
+
 int main(void)
 {
     columns_line_up();
     picker_keys_do();
+    picker_marks();
     // the full name
     resolves("tabnew", "tabnew");
     resolves("tabs", "tabs");

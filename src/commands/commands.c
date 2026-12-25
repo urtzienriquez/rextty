@@ -43,7 +43,8 @@ static s32 command_detach(Args *a)
     return 0;
 }
 
-static void session_close_now(const char *id, bool force)
+// closes a session (:undo brings it back); -1 with an error
+static s32 session_close(const char *id, bool force)
 {
     char label[160] = "", found[96];
     if (!strcmp(id, app.session_id))
@@ -57,8 +58,8 @@ static void session_close_now(const char *id, bool force)
     }
     if (closing_session(id, label, force))
     {
-        notify_failure("sessionclose");
-        return;
+        prefix_error("%s: ", label);
+        return -1;
     }
     bool current = !strcmp(id, app.session_id); // (now: an autocmd can have shown another)
     Buffer b = {0};
@@ -75,8 +76,8 @@ static void session_close_now(const char *id, bool force)
     buffer_free(&b);
     if (!r)
     {
-        notify_failure("sessionclose");
-        return;
+        prefix_error("%s: ", label);
+        return -1;
     }
     json_free(r);
     hidden_note_close(id, label);
@@ -84,7 +85,17 @@ static void session_close_now(const char *id, bool force)
     {
         session_gone();
     }
-    else
+    return 0;
+}
+
+static void session_close_now(const char *id, bool force)
+{
+    bool current = !strcmp(id, app.session_id);
+    if (session_close(id, force))
+    {
+        notify_failure("sessionclose");
+    }
+    else if (!current)
     {
         notify(false, "closed the session");
     }
@@ -493,22 +504,15 @@ static void command_close_tab(const char *id)
 
 // :tabclose [N|+N|-N|$|#] (or :Ntabclose): this tab, or that one. Closing the one shown goes to the tab on its
 // right (the last's: on its left), as Neovim's (its 'tabclose' empty)
-static s32 command_tabclose(Args *a)
+static s32 tab_close(const char *tab_id, bool force)
 {
-    char count[16];
-    const char *word = command_arg_or_count(a, 1, count, sizeof count);
-    s32 current = tab_current_index(), i = word ? tab_index_named(word) : current;
-    if (i < 0)
-    {
-        return word ? -1 : 0;
-    }
     char id[96];
-    copy_text(id, sizeof id, app.tabs[i].id);
-    if (closing_tabs(id, NULL, a->bang))
+    copy_text(id, sizeof id, tab_id);
+    if (closing_tabs(id, NULL, force))
     {
         return -1;
     }
-    current = tab_current_index(), i = tab_index_of(id); // (the autocmds can have changed the tabs)
+    s32 current = tab_current_index(), i = tab_index_of(id); // (the autocmds can have changed the tabs)
     if (i < 0)
     {
         return 0;
@@ -517,8 +521,16 @@ static s32 command_tabclose(Args *a)
     {
         tab_focus_id(app.tabs[i + 1 < app.tab_count ? i + 1 : i - 1].id);
     }
-    hidden_close_tab(id, a->bang); // (the tabs can have moved)
+    hidden_close_tab(id, force); // (the tabs can have moved)
     return 0;
+}
+
+static s32 command_tabclose(Args *a)
+{
+    char count[16];
+    const char *word = command_arg_or_count(a, 1, count, sizeof count);
+    s32 i = word ? tab_index_named(word) : tab_current_index();
+    return i >= 0 ? tab_close(app.tabs[i].id, a->bang) : word ? -1 : 0;
 }
 
 // :tabonly [N|+N|-N|$|#] (or :Ntabonly): close every tab but this one, or that one

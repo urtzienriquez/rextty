@@ -203,6 +203,28 @@ static void picker_history_push(s32 h, const char *line)
     picker_histories[h].line[picker_histories[h].n++] = arena_copy_text(picker_histories[h].arena, line);
 }
 
+// a list as it is being used, to go on in it when it is made again
+typedef struct
+{
+    char command[32]; // PickerOptions.refresh
+    char *query, *chosen;
+    u64 query_size;
+    s32 line; // the chosen one's, if it is gone
+    bool help;
+    char **ids; // the rows with flags
+    u8 *flags;
+    s32 flagged_count;
+    char question[sizeof app.pick.question];
+    const char *question_key;
+} PickerPlace;
+
+// the list left for another minibuffer (PickerOptions.returns)
+static struct
+{
+    Arena *arena; // until the next one is left, or the program ends
+    PickerPlace place;
+} picker_left;
+
 static void picker_free_history(void)
 {
     for (s32 h = 0; h < picker_history_count; h++)
@@ -212,10 +234,18 @@ static void picker_free_history(void)
         picker_histories[h].n = 0;
     }
     picker_history_count = 0;
+    arena_release(picker_left.arena);
+    picker_left.arena = NULL;
 }
 
 // ---------------------------------------------------------------------------
 // the choices
+
+enum
+{ // a row's (Picker.flags)
+    PICKER_MARKED = 1,
+    PICKER_ASKED = 2, // the question open is about it
+};
 
 static s32 picker_by_score(const void *a, const void *b)
 {
@@ -239,6 +269,8 @@ static void picker_clear_items(void)
     app.pick.header = NULL;
     app.pick.items = app.pick.descs = NULL;
     app.pick.match = app.pick.scores = NULL;
+    app.pick.ids = NULL;
+    app.pick.flags = NULL;
     app.pick.item_count = app.pick.item_capacity = app.pick.match_count = 0;
 }
 
@@ -512,6 +544,11 @@ static void picker_start(const char *const *items, s32 n, const PickerOptions *o
     {
         app.pick.keys[i] = o->keys[i];
     }
+    app.pick.many = o ? o->many : NULL;
+    app.pick.stays = o ? o->stays : NULL;
+    app.pick.returns = o ? o->returns : NULL;
+    app.pick.act = o ? o->act : NULL;
+    app.pick.asks = o ? o->asks : NULL;
     app.pick.input = o && (o->input || o->confirm);
     app.pick.confirm = o && o->confirm;
     app.pick.complete = o ? o->complete : NULL;
@@ -540,6 +577,13 @@ static void picker_start(const char *const *items, s32 n, const PickerOptions *o
     for (s32 i = 0; i < n; i++)
     {
         picker_item_add(rows[i], NULL);
+    }
+    app.pick.ids = arena_push_array(app.pick.items_arena, char *, n + 1);
+    app.pick.flags = arena_push_array(app.pick.items_arena, u8, n + 1);
+    for (s32 i = 0; i < n; i++)
+    {
+        app.pick.ids[i] = o && o->ids ? arena_copy_text(app.pick.items_arena, o->ids[i]) : app.pick.items[i];
+        app.pick.flags[i] = o && o->marked && o->marked[i] ? PICKER_MARKED : 0;
     }
     app.pick.header = rows[n] ? picker_one_line(rows[n]) : NULL;
     app.pick.titles = titles ? picker_one_line(titles) : NULL;
@@ -611,8 +655,76 @@ static void picker_refresh(const char *command)
     app.pick.refresh_due = app.pick.refresh_due || (app.pick.on && !strcmp(app.pick.refresh, command));
 }
 
-// (once a tick, however many events said so: a list can ask the server, and wait for it. What was typed stays, and
-// the item chosen, wherever it is now)
+static PickerPlace picker_place(Arena *arena)
+{
+    s32 item = picker_chosen();
+    PickerPlace place = {.query = arena_push_text(arena, picker_query_text(), app.pick.query.len),
+                         .query_size = app.pick.query.len,
+                         .chosen = item >= 0 ? arena_copy_text(arena, app.pick.ids[item]) : NULL,
+                         .line = app.pick.sel,
+                         .help = app.pick.help,
+                         .ids = arena_push_array(arena, char *, app.pick.item_count + 1),
+                         .flags = arena_push_array(arena, u8, app.pick.item_count + 1),
+                         .question_key = app.pick.question_key};
+    copy_text(place.command, sizeof place.command, app.pick.refresh);
+    copy_text(place.question, sizeof place.question, app.pick.question);
+    for (s32 i = 0; i < app.pick.item_count; i++)
+    {
+        if (app.pick.flags[i])
+        {
+            place.flags[place.flagged_count] = app.pick.flags[i];
+            place.ids[place.flagged_count++] = arena_copy_text(arena, app.pick.ids[i]);
+        }
+    }
+    return place;
+}
+
+// the list made again, with what was typed, the row chosen and the marks, wherever they are now
+static void picker_place_show(const PickerPlace *place)
+{
+    clear_error();
+    if (command_run(place->command))
+    {
+        LOG("%s: %s", place->command, error_message());
+        clear_error();
+        return;
+    }
+    if (!app.pick.on || strcmp(app.pick.refresh, place->command) != 0)
+    {
+        return;
+    }
+    picker_text(place->query, place->query_size);
+    app.pick.sel = MAX(0, MIN(place->line, app.pick.match_count - 1));
+    for (s32 i = 0; place->chosen && i < app.pick.match_count; i++)
+    {
+        if (!strcmp(app.pick.ids[app.pick.match[i]], place->chosen))
+        {
+            app.pick.sel = i;
+            break;
+        }
+    }
+    bool asked = false; // (about rows that are still there)
+    for (s32 i = 0; i < app.pick.item_count && place->flagged_count; i++)
+    {
+        for (s32 j = 0; j < place->flagged_count; j++)
+        {
+            if (!strcmp(app.pick.ids[i], place->ids[j]))
+            {
+                app.pick.flags[i] = place->flags[j];
+                asked = asked || (place->flags[j] & PICKER_ASKED);
+                break;
+            }
+        }
+    }
+    if (asked)
+    {
+        copy_text(app.pick.question, sizeof app.pick.question, place->question);
+        app.pick.question_key = place->question_key;
+    }
+    app.pick.help = place->help;
+}
+
+// (once a tick, however many events said so: a list can ask the server, and wait for it)
 static void picker_refresh_tick(void)
 {
     if (!app.pick.on || !app.pick.refresh_due)
@@ -620,36 +732,24 @@ static void picker_refresh_tick(void)
         return;
     }
     ArenaTemp scratch = scratch_begin(NULL);
-    char *command = arena_copy_text(scratch.arena, app.pick.refresh);
-    s32 item = picker_chosen();
-    char *item_text = item >= 0 ? arena_copy_text(scratch.arena, app.pick.items[item]) : NULL;
-    char *query = arena_push(scratch.arena, app.pick.query.len + 1);
-    memcpy(query, app.pick.query.p, app.pick.query.len);
-    u64 query_size = app.pick.query.len;
-    s32 chosen = app.pick.sel;
-    bool help = app.pick.help;
+    PickerPlace place = picker_place(scratch.arena);
     picker_close(); // (first: its callback frees what the list it made points to)
-    clear_error();
-    if (command_run(command))
-    {
-        LOG("%s: %s", command, error_message());
-        clear_error();
-    }
-    else if (app.pick.on && !strcmp(app.pick.refresh, command))
-    {
-        picker_text(query, query_size);
-        app.pick.sel = MAX(0, MIN(chosen, app.pick.match_count - 1));
-        for (s32 i = 0; item_text && i < app.pick.match_count; i++)
-        {
-            if (!strcmp(app.pick.items[app.pick.match[i]], item_text))
-            {
-                app.pick.sel = i;
-                break;
-            }
-        }
-        app.pick.help = help;
-    }
+    picker_place_show(&place);
     scratch_end(scratch);
+}
+
+// a key of PickerOptions.returns: `done` opens another minibuffer, and the list comes back when that one ends
+static void picker_leave(const char *key)
+{
+    if (picker_chosen() < 0)
+    {
+        return;
+    }
+    arena_release(picker_left.arena);
+    picker_left.arena = arena_create(4096);
+    picker_left.place = picker_place(picker_left.arena);
+    picker_finish(picker_chosen(), picker_query_text(), key);
+    app.pick.comes_back = app.pick.on;
 }
 
 // ---------------------------------------------------------------------------
@@ -702,7 +802,7 @@ static void picker_delete_range(u64 a, u64 b)
 
 static void picker_text(const char *s, u64 n)
 {
-    if (!app.pick.on || app.pick.confirm)
+    if (!app.pick.on || app.pick.confirm || app.pick.question[0])
     {
         return;
     }
@@ -742,6 +842,9 @@ typedef enum
     PICKER_PREVIOUS,
     PICKER_PAGE_DOWN,
     PICKER_PAGE_UP,
+    PICKER_MARK_NEXT,
+    PICKER_MARK_PREVIOUS,
+    PICKER_MARK_ALL,
     PICKER_FIRST,
     PICKER_LAST,
     PICKER_COMPLETE_NEXT,
@@ -768,6 +871,8 @@ enum
     PICKER_IN_ALL = PICKER_IN_LIST | PICKER_IN_LINE,
     PICKER_IN_COMPLETED = 4, // a line with completion
     PICKER_IN_HISTORY = 8,   // a line with a history
+    PICKER_IN_MARKED = 16,   // a list whose rows can be marked (PickerOptions.many)
+    PICKER_IN_UNMARKED = 32, // any other list
 };
 
 // clang-format off
@@ -780,8 +885,13 @@ static const struct
     {PICKER_IN_LIST,      PICKER_ENTER,             "<CR>",                       "choose it"},
     {PICKER_IN_LINE,      PICKER_ENTER,             "<CR>",                       "take the line"},
     {PICKER_IN_ALL,       PICKER_CANCEL,            "<Esc> <C-c> <C-g> <C-[>",    "close"},
-    {PICKER_IN_LIST,      PICKER_NEXT,              "<C-n> <C-j> <Down> <Tab>",   "next"},
-    {PICKER_IN_LIST,      PICKER_PREVIOUS,          "<C-p> <C-k> <Up> <S-Tab>",   "previous"},
+    {PICKER_IN_MARKED,    PICKER_MARK_NEXT,         "<Tab>",                      "mark it, next"},
+    {PICKER_IN_MARKED,    PICKER_MARK_PREVIOUS,     "<S-Tab>",                    "mark it, previous"},
+    {PICKER_IN_MARKED,    PICKER_MARK_ALL,          "<M-a>",                      "mark all, or none"},
+    {PICKER_IN_MARKED,    PICKER_NEXT,              "<C-n> <C-j> <Down>",         "next"},
+    {PICKER_IN_MARKED,    PICKER_PREVIOUS,          "<C-p> <C-k> <Up>",           "previous"},
+    {PICKER_IN_UNMARKED,  PICKER_NEXT,              "<C-n> <C-j> <Down> <Tab>",   "next"},
+    {PICKER_IN_UNMARKED,  PICKER_PREVIOUS,          "<C-p> <C-k> <Up> <S-Tab>",   "previous"},
     {PICKER_IN_LIST,      PICKER_FIRST,             "<M-g>",                      "top"},
     {PICKER_IN_LIST,      PICKER_LAST,              "<M-G>",                      "bottom"},
     {PICKER_IN_LIST,      PICKER_PAGE_DOWN,         "<C-d> <PageDown>",           "page down"},
@@ -806,7 +916,7 @@ static const struct
 
 static bool picker_key_works(s32 i)
 {
-    s32 here = !app.pick.input ? PICKER_IN_LIST
+    s32 here = !app.pick.input ? PICKER_IN_LIST | (app.pick.many ? PICKER_IN_MARKED : PICKER_IN_UNMARKED)
                                : PICKER_IN_LINE | (app.pick.complete ? PICKER_IN_COMPLETED : 0) |
                                      (app.pick.history >= 0 ? PICKER_IN_HISTORY : 0);
     return picker_keys[i].where & here;
@@ -862,6 +972,32 @@ static void picker_move(s32 d)
         return;
     }
     app.pick.sel = MIN(MAX(app.pick.sel + d, 0), app.pick.match_count - 1);
+    app.pick.dirty = true;
+}
+
+// a list: the chosen line marked, or not, and on to the next
+static void picker_mark(s32 d)
+{
+    s32 item = picker_chosen();
+    if (item >= 0)
+    {
+        app.pick.flags[item] ^= PICKER_MARKED;
+        picker_move(d);
+    }
+}
+
+// every line that matches marked; if they are, none
+static void picker_mark_all(void)
+{
+    bool all = true;
+    for (s32 i = 0; i < app.pick.match_count; i++)
+    {
+        all = all && (app.pick.flags[app.pick.match[i]] & PICKER_MARKED);
+    }
+    for (s32 i = 0; i < app.pick.match_count; i++)
+    {
+        app.pick.flags[app.pick.match[i]] = all ? 0 : PICKER_MARKED;
+    }
     app.pick.dirty = true;
 }
 
@@ -1028,6 +1164,15 @@ static void picker_run(PickerCommand command)
         case PICKER_PAGE_UP:
             picker_move(-page);
             break;
+        case PICKER_MARK_NEXT:
+            picker_mark(1);
+            break;
+        case PICKER_MARK_PREVIOUS:
+            picker_mark(-1);
+            break;
+        case PICKER_MARK_ALL:
+            picker_mark_all();
+            break;
         case PICKER_FIRST:
             picker_move(-app.pick.match_count);
             break;
@@ -1083,8 +1228,174 @@ static void picker_run(PickerCommand command)
     }
 }
 
-static void picker_key(Key k)
+// how many rows have a flag
+static s32 picker_flagged(u8 flag)
 {
+    s32 count = 0;
+    for (s32 i = 0; app.pick.flags && i < app.pick.item_count; i++)
+    {
+        count += (app.pick.flags[i] & flag) != 0;
+    }
+    return count;
+}
+
+static void picker_flags_clear(u8 flag)
+{
+    for (s32 i = 0; app.pick.flags && i < app.pick.item_count; i++)
+    {
+        app.pick.flags[i] &= (u8)~flag;
+    }
+}
+
+// is a key one of these ("<C-x> <CR>")?
+static bool picker_key_is_of(const char *keys, const char *key)
+{
+    return keys && strstr(keys, key) != NULL;
+}
+
+static bool picker_acts(const char *key)
+{
+    return app.pick.act && (picker_key_is_of(app.pick.many, key) || picker_key_is_of(app.pick.stays, key));
+}
+
+// The rows a key acts on, in the list's order: those asked about, else the marked ones (those hidden by what is typed
+// too), else the one chosen.
+static PickerRows picker_rows(Arena *arena, const char *key, bool asked)
+{
+    PickerRows rows = {.key = key, .query = arena_copy_text(arena, picker_query_text())};
+    const char **ids = arena_push_array(arena, const char *, app.pick.item_count + 1);
+    s32 *indexes = arena_push_array(arena, s32, app.pick.item_count + 1), chosen = picker_chosen();
+    u8 flag = asked                                                                   ? PICKER_ASKED
+              : picker_key_is_of(app.pick.many, key) && picker_flagged(PICKER_MARKED) ? PICKER_MARKED
+                                                                                      : 0;
+    for (s32 i = 0; i < app.pick.item_count; i++)
+    {
+        if (flag ? app.pick.flags[i] & flag : i == chosen)
+        {
+            rows.current = i == chosen ? rows.count : rows.current;
+            ids[rows.count] = arena_copy_text(arena, app.pick.ids[i]);
+            indexes[rows.count++] = i;
+        }
+    }
+    rows.ids = ids, rows.indexes = indexes;
+    return rows;
+}
+
+// a key that is PickerOptions.act's
+static void picker_act(const char *key, bool asked)
+{
+    bool stays = picker_key_is_of(app.pick.stays, key);
+    ArenaTemp scratch = scratch_begin(NULL);
+    PickerRows rows = picker_rows(scratch.arena, key, asked);
+    picker_flags_clear(PICKER_ASKED);
+    if (!rows.count)
+    {
+        if (!stays)
+        {
+            picker_finish(-1, rows.query, !strcmp(key, "<CR>") ? NULL : key);
+        }
+        scratch_end(scratch);
+        return;
+    }
+    if (!asked && app.pick.asks && app.pick.asks(app.pick.context, &rows, app.pick.question, sizeof app.pick.question))
+    {
+        for (s32 i = 0; i < rows.count; i++)
+        {
+            app.pick.flags[rows.indexes[i]] |= PICKER_ASKED;
+        }
+        app.pick.question_key = key;
+        app.pick.dirty = true;
+        scratch_end(scratch);
+        return;
+    }
+    PickerAct act = app.pick.act;
+    Arena *owned = NULL;
+    _Alignas(16) u8 context[PICKER_CONTEXT_SIZE]; // (a copy: act may close the minibuffer, or open another)
+    memcpy(context, app.pick.context, app.pick.context_size);
+    if (stays)
+    {
+        picker_flags_clear(PICKER_MARKED);
+        app.pick.refresh_due = app.pick.refresh[0] != 0;
+        app.pick.dirty = true;
+    }
+    else
+    {
+        owned = app.pick.owned;
+        app.pick.owned = NULL, app.pick.done = NULL;
+        picker_close();
+    }
+    clear_error();
+    act(context, &rows);
+    arena_release(owned);
+    scratch_end(scratch);
+}
+
+static void picker_names(char *out, u64 size, const char *const *names, s32 count)
+{
+    u64 used = 0;
+    s32 named = count > 4 ? 3 : count;
+    out[0] = 0;
+    for (s32 i = 0; i < named; i++)
+    {
+        char name[64];
+        copy_text(name, sizeof name, names[i]);
+        text_append(out, size, &used, !i ? "" : i == count - 1 ? " and " : ", ", name);
+    }
+    if (named < count)
+    {
+        char more[32];
+        snprintf(more, sizeof more, "%d more", count - named);
+        text_append(out, size, &used, " and ", more);
+    }
+}
+
+static void picker_each(const PickerRows *rows, s32 (*each)(const char *id), const char *did, const char *noun)
+{
+    char error[512] = "";
+    s32 failed = 0;
+    for (s32 i = 0; i < rows->count; i++)
+    {
+        clear_error();
+        if (each(rows->ids[i]) && !failed++)
+        {
+            take_error(error, sizeof error);
+        }
+    }
+    clear_error();
+    if (failed && rows->count == 1)
+    {
+        notify(true, "%s", error);
+    }
+    else if (failed)
+    {
+        notify(true, "%d of %d %ss not %s: %s", failed, rows->count, noun, did, error);
+    }
+    else if (rows->count == 1)
+    {
+        notify(false, "%s the %s", did, noun);
+    }
+    else
+    {
+        notify(false, "%s %d %ss", did, rows->count, noun);
+    }
+}
+
+static void picker_key_in(Key k)
+{
+    if (app.pick.question[0])
+    {
+        app.pick.question[0] = 0;
+        app.pick.dirty = true;
+        if (k.cp == 'y' && !(k.mods & ~MOD_SHIFT))
+        {
+            picker_act(app.pick.question_key, true);
+        }
+        else
+        {
+            picker_flags_clear(PICKER_ASKED);
+        }
+        return;
+    }
     if (app.pick.confirm)
     {
         picker_finish(-1, k.cp == 'y' && !(k.mods & ~MOD_SHIFT) ? "y" : NULL, NULL);
@@ -1098,7 +1409,16 @@ static void picker_key(Key k)
         own = picker_own_key(plain);
         command = own ? PICKER_NOTHING : picker_command_of(plain);
     }
-    if (own && strcmp(own, "<CR>") != 0)
+    const char *acting = own ? own : command == PICKER_ENTER ? "<CR>" : NULL;
+    if (acting && picker_acts(acting))
+    {
+        picker_act(acting, false);
+    }
+    else if (own && picker_key_is_of(app.pick.returns, own))
+    {
+        picker_leave(own);
+    }
+    else if (own && strcmp(own, "<CR>") != 0)
     {
         picker_finish(picker_chosen(), picker_query_text(), own);
     }
@@ -1111,6 +1431,16 @@ static void picker_key(Key k)
         picker_type(k);
     }
     picker_tell_moved();
+}
+
+static void picker_key(Key k)
+{
+    bool comes_back = app.pick.comes_back;
+    picker_key_in(k);
+    if (comes_back && !app.pick.on)
+    {
+        picker_place_show(&picker_left.place);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1179,13 +1509,13 @@ static void picker_help_draw(void)
     {
         return;
     }
-    char keys[PICKER_MAX_KEYS + array_count(picker_keys)][64];
-    const char *does[array_count(keys)];
+    char keys[PICKER_MAX_KEYS + array_count(picker_keys)][64], does[array_count(keys)][80];
     s32 count = 0, key_width = 0, does_width = 0;
     for (; count < PICKER_MAX_KEYS && app.pick.keys[count].key; count++)
     {
         copy_text(keys[count], sizeof keys[0], app.pick.keys[count].key);
-        does[count] = app.pick.keys[count].does;
+        snprintf(does[count], sizeof does[0], "%s%s", app.pick.keys[count].does,
+                 picker_key_is_of(app.pick.many, keys[count]) ? " (or the marked)" : "");
     }
     for (s32 i = 0; i < (s32)array_count(picker_keys); i++)
     {
@@ -1203,7 +1533,7 @@ static void picker_help_draw(void)
             }
             at += size, at += *at == ' ';
         }
-        does[count] = picker_keys[i].does;
+        copy_text(does[count], sizeof does[0], picker_keys[i].does);
         count += used > 0;
     }
     for (s32 i = 0; i < count; i++)
@@ -1244,6 +1574,7 @@ static void picker_draw(void)
     Screen *s = &app.scr;
     const Options *o = &app.opt;
     s32 h = picker_height(), y0 = s->rows - h;
+    s32 text_x = app.pick.many ? 3 : 2;                                // (after the chosen line's ❯, and the marks)
     bool room = h > (app.pick.header ? 3 : 2) || !app.pick.item_count; // (a very low screen: the choices first)
     s32 titles = app.pick.titles && room ? 1 : 0;
     s32 header = titles + (app.pick.header && h > 1 ? 1 : 0), list = h - 1 - header;
@@ -1256,15 +1587,20 @@ static void picker_draw(void)
         app.pick.top = app.pick.sel - list + 1;
     }
     screen_fill(s, 0, y0, s->cols, h, COLOR_DEFAULT, o->c_bar_bg);
-    // the prompt line: the prompt, what's typed, and how many match
+    // the prompt line: the prompt, what's typed, and how many match; or a question about the list, its end always there
+    bool asks = app.pick.question[0] != 0;
     s32 x = 1;
-    x += screen_text(s, x, y0, s->cols - x, app.pick.prompt, o->c_match, o->c_bar_bg, GHOSTTY_STYLE_FLAG_BOLD);
+    x += screen_text(s, x, y0, MAX(s->cols - x - (asks ? 8 : 0), 0), asks ? app.pick.question : app.pick.prompt,
+                     o->c_match, o->c_bar_bg, GHOSTTY_STYLE_FLAG_BOLD);
     s32 qx = x;
-    x += screen_text(s, x, y0, s->cols - x, picker_query_text(), COLOR_DEFAULT, o->c_bar_bg, 0);
+    x += screen_text(s, x, y0, s->cols - x, asks ? " (y/n) " : picker_query_text(), asks ? o->c_match : COLOR_DEFAULT,
+                     o->c_bar_bg, asks ? GHOSTTY_STYLE_FLAG_BOLD : 0);
+    qx = asks ? x : qx;
     s32 right = s->cols + 1; // (no count: the hint ends where the count would)
-    if (!app.pick.input || app.pick.match_count)
+    if (!asks && (!app.pick.input || app.pick.match_count))
     {
-        char count[48];
+        char count[64];
+        s32 marked = picker_flagged(PICKER_MARKED);
         if (app.pick.input && app.pick.sel >= 0)
         {
             snprintf(count, sizeof count, "%d/%d ", app.pick.sel + 1, app.pick.match_count);
@@ -1275,7 +1611,12 @@ static void picker_draw(void)
         }
         else
         {
-            snprintf(count, sizeof count, "%d/%d ", app.pick.match_count, app.pick.item_count);
+            u64 used = 0;
+            char number[24] = "";
+            snprintf(number, sizeof number, "%d marked  ", marked);
+            text_append(count, sizeof count, &used, "", marked ? number : "");
+            snprintf(number, sizeof number, "%d/%d ", app.pick.match_count, app.pick.item_count);
+            text_append(count, sizeof count, &used, "", number);
         }
         s32 cw = screen_text_columns(count);
         right = s->cols - cw;
@@ -1283,14 +1624,14 @@ static void picker_draw(void)
     }
     char hint[240];
     snprintf(hint, sizeof hint, "%s%s<F1> keys", app.pick.note, app.pick.note[0] ? "  " : "");
-    s32 hw = app.pick.confirm ? 0 : screen_text_columns(hint);
+    s32 hw = app.pick.confirm || asks ? 0 : screen_text_columns(hint);
     if (hw && right - hw - 2 > x + 2)
     {
         screen_text(s, right - hw - 2, y0, hw, hint, o->c_bar_fg, o->c_bar_bg, 0);
     }
     // the cursor
     s32 cc = qx;
-    for (u64 i = 0; i < app.pick.cur && app.pick.query.p;)
+    for (u64 i = 0; !asks && i < app.pick.cur && app.pick.query.p;)
     {
         s32 n = utf8_len(app.pick.query.p[i]);
         if (i + (u64)n > app.pick.query.len)
@@ -1304,11 +1645,11 @@ static void picker_draw(void)
     app.cursor_block = false;
     if (titles)
     {
-        screen_text(s, 2, y0 + 1, s->cols - 3, app.pick.titles, o->c_match, o->c_bar_bg, 0);
+        screen_text(s, text_x, y0 + 1, s->cols - text_x - 1, app.pick.titles, o->c_match, o->c_bar_bg, 0);
     }
     if (header > titles)
     {
-        screen_text(s, 2, y0 + 1 + titles, s->cols - 3, app.pick.header, o->c_bar_fg, o->c_bar_bg, 0);
+        screen_text(s, text_x, y0 + 1 + titles, s->cols - text_x - 1, app.pick.header, o->c_bar_fg, o->c_bar_bg, 0);
     }
     // the choices, best first
     const char *q = app.pick.input ? (app.pick.cycling ? "" : picker_current_word()) : picker_query_text();
@@ -1342,7 +1683,11 @@ static void picker_draw(void)
         {
             screen_text(s, 0, y, 1, "❯", o->c_match, bg, GHOSTTY_STYLE_FLAG_BOLD);
         }
-        picker_put_line(s, 2, y, s->cols - 3, item, sel ? COLOR_DEFAULT : o->c_tab_fg, bg,
+        if (app.pick.flags && idx < app.pick.item_count && (app.pick.flags[idx] & PICKER_MARKED))
+        {
+            screen_text(s, 1, y, 1, "●", o->c_match, bg, 0);
+        }
+        picker_put_line(s, text_x, y, s->cols - text_x - 1, item, sel ? COLOR_DEFAULT : o->c_tab_fg, bg,
                         sel ? GHOSTTY_STYLE_FLAG_BOLD : 0, hl ? pos : NULL, o->c_match);
         const char *d = app.pick.descs[idx];
         if (d && 2 + dcol < s->cols - 1)
@@ -1352,8 +1697,8 @@ static void picker_draw(void)
     }
     if (!app.pick.match_count && list > 0 && !app.pick.input)
     {
-        screen_text(s, 2, y0 + 1 + header, s->cols - 3, app.pick.item_count ? "no match" : "nothing to choose",
-                    o->c_bar_fg, o->c_bar_bg, 0);
+        screen_text(s, text_x, y0 + 1 + header, s->cols - text_x - 1,
+                    app.pick.item_count ? "no match" : "nothing to choose", o->c_bar_fg, o->c_bar_bg, 0);
     }
     app.pick.dirty = false;
 }

@@ -171,7 +171,7 @@ static const Command commands[] = {
     {"undo",            command_undo,            NULL,                                 "bring back what you closed or hid last, its programs still running"},
     {"historyback",     command_historyback,     NULL,                                 "go back to the window you were in (in any session)"},
     {"historyforward",  command_historyforward,  NULL,                                 "return to where historyback left"},
-    {"marks",           command_marks,           NULL,                                 "this buffer's marks and the global ones (m), to go to one"},
+    {"marks",           command_marks,           NULL,                                 "this buffer's marks and the global ones (m), to go to one (ctrl-x deletes it)"},
     {"markdelete",      command_markdelete,      NULL,                                 "{marks} delete marks: letters and ranges (a b, a-d, A)"},
     {"jumps",           command_jumps,           NULL,                                 "the jump list (<C-o> and <C-i>), to go to a place on it"},
     {"jumpclear",       command_jumpclear,       NULL,                                 "empty the jump list"},

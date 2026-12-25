@@ -400,7 +400,9 @@ rextty.ui.select({items}, {opts}, {on_choice})             *rextty.ui.select()*
         Choose one of {items} in the minibuffer, as `vim.ui.select`.
         `opts.prompt` is the prompt; `opts.format_item(item)` the text shown
         for each. `on_choice(item, index, query)` gets nil when cancelled,
-        and the text typed. >
+        and the text typed. With `opts.multiple` several can be marked
+        (|minibuffer-marks|), and `on_choice` gets a list of the items and one
+        of their indexes. >
             rextty.ui.select({ "a", "b" }, { prompt = "pick " }, function(item)
               if item then rextty.notify(item) end
             end)

@@ -19,14 +19,18 @@ static void message_note(void)
     copy_text(note->text, sizeof note->text, app.message);
 }
 
-static void messages_on_pick(void *context, s32 index, const char *query, const char *key)
+// copies messages, a line each, in the order they came (the list's is newest first)
+static void messages_copy(void *context, const PickerRows *rows)
 {
     u32 newest = *(u32 *)context;
-    if (index >= 0)
+    Buffer text = {0};
+    for (s32 i = rows->count - 1; i >= 0; i--)
     {
-        const char *text = message_notes[(newest - (u32)index) % array_count(message_notes)].text;
-        frontend_set_clipboard(text, strlen(text));
+        buffer_append_text(&text, message_notes[(newest - (u32)rows->indexes[i]) % array_count(message_notes)].text);
+        buffer_append_text(&text, i ? "\n" : "");
     }
+    frontend_set_clipboard((const char *)text.p, text.len);
+    buffer_free(&text);
 }
 
 static s32 command_messages(Args *a)
@@ -58,9 +62,13 @@ static s32 command_messages(Args *a)
         picker_cell(&b, note->text);
         buffer_append_byte(&b, '\n');
     }
-    PickerOptions o = {
-        .prompt = "message ", .titles = "time\tlevel\tmessage", .keys = {{"<CR>", "copy it"}}, .keep_order = true};
-    s32 result = ui_pick_text(b.p ? (char *)b.p : "", b.len, &o, messages_on_pick, &newest, sizeof newest);
+    PickerOptions o = {.prompt = "message ",
+                       .titles = "time\tlevel\tmessage",
+                       .keys = {{"<CR>", "copy it"}},
+                       .many = "<CR>",
+                       .act = messages_copy,
+                       .keep_order = true};
+    s32 result = ui_pick_text(b.p ? (char *)b.p : "", b.len, &o, NULL, &newest, sizeof newest);
     buffer_free(&b);
     return result;
 }
@@ -162,16 +170,7 @@ static void ui_on_session_picked(void *context, s32 idx, const char *query, cons
     }
     const char *id = idx >= 0 && idx < l->n ? l->v[idx].id : NULL;
     const char *label = idx >= 0 && idx < l->n ? l->v[idx].label : "";
-    if (key && !strcmp(key, "<C-x>") && id)
-    {
-        char cmd[160];
-        snprintf(cmd, sizeof cmd, "sessionclose %s", id);
-        if (command_run(cmd))
-        {
-            notify_failure(NULL);
-        }
-    }
-    else if (key && !strcmp(key, "<C-r>") && id)
+    if (key && !strcmp(key, "<C-r>") && id)
     {
         char q[200];
         snprintf(q, sizeof q, "rename %s: ", label);
@@ -195,6 +194,37 @@ static void ui_on_session_picked(void *context, s32 idx, const char *query, cons
         }
         buffer_free(&cmd);
     }
+}
+
+static bool ui_ask_close_sessions(void *context, const PickerRows *rows, char *question, u64 size)
+{
+    if (!app.opt.confirm_kill)
+    {
+        return false;
+    }
+    const SessionList *l = context;
+    ArenaTemp scratch = scratch_begin(NULL);
+    const char **labels = arena_push_array(scratch.arena, const char *, rows->count);
+    for (s32 i = 0; i < rows->count; i++)
+    {
+        labels[i] = l->v[rows->indexes[i]].label;
+    }
+    char names[240];
+    picker_names(names, sizeof names, labels, rows->count);
+    scratch_end(scratch);
+    rows->count == 1 ? snprintf(question, size, "close session %s and its programs?", names)
+                     : snprintf(question, size, "close %d sessions (%s) and their programs?", rows->count, names);
+    return true;
+}
+
+static s32 ui_close_session(const char *id)
+{
+    return session_close(id, false);
+}
+
+static void ui_close_sessions(void *context, const PickerRows *rows)
+{
+    picker_each(rows, ui_close_session, "closed", "session");
 }
 
 static void ui_pick_session(void)
@@ -223,6 +253,7 @@ static void ui_pick_session(void)
         }
     }
     const char **items = arena_push_array(scratch.arena, const char *, l.n + 1); // (the last: the one shown)
+    const char **ids = arena_push_array(scratch.arena, const char *, l.n + 1);
     for (s32 i = 0; i <= l.n; i++)
     {
         bool current = i == l.n;
@@ -235,11 +266,18 @@ static void ui_pick_session(void)
         picker_cell(&row, agents);
         buffer_append_byte(&row, 0);
         items[i] = (char *)row.p;
+        ids[i] = id;
     }
     PickerOptions o = {.prompt = "session ",
                        .header = items[l.n],
                        .titles = "\tname\tagents",
                        .keys = {{"<CR>", "switch to it, or make it"}, {"<C-x>", "close it"}, {"<C-r>", "rename it"}},
+                       .many = "<C-x>",
+                       .stays = "<C-x>",
+                       .returns = "<C-r>",
+                       .act = ui_close_sessions,
+                       .asks = ui_ask_close_sessions,
+                       .ids = ids,
                        .keep_order = false,
                        .refresh = "sessions",
                        .arena = arena};

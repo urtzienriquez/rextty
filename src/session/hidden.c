@@ -783,24 +783,34 @@ static void hidden_on_confirm_delete(void *context, s32 index, const char *text,
     }
 }
 
-static s32 hidden_delete(const char *session_id, const char *block_id, bool ask)
+// ending it can't be undone and what runs in it would be lost
+static bool hidden_end_asks(const char *session_id, const char *block_id)
 {
-    bool here = !strcmp(session_id, app.session_id);
     const Pane *p = pane_by_id(block_id);
     // (at a prompt: Rex says too that the shell is in front, as any output can mark a prompt)
-    if ((here && !hidden_has(block_id)) || !ask || !app.opt.confirm_kill ||
-        (p && (p->exited || (p->at_prompt && normal_walk_is_shell(p)))))
+    return app.opt.confirm_kill && (strcmp(session_id, app.session_id) != 0 || hidden_has(block_id)) &&
+           !(p && (p->exited || (p->at_prompt && normal_walk_is_shell(p))));
+}
+
+static s32 hidden_end(const char *session_id, const char *block_id, bool force)
+{
+    if (closing_buffer(session_id, block_id, force))
     {
-        if (closing_buffer(session_id, block_id, !ask))
-        {
-            return -1;
-        }
-        if (here && view_has_block(app.view, block_id))
-        {
-            hidden_end_visible(block_id, !ask); // (:undo brings it back; its other windows close: views_repair)
-            return 0;
-        }
-        return hidden_delete_now(session_id, block_id);
+        return -1;
+    }
+    if (!strcmp(session_id, app.session_id) && view_has_block(app.view, block_id))
+    {
+        hidden_end_visible(block_id, force); // (:undo brings it back; its other windows close: views_repair)
+        return 0;
+    }
+    return hidden_delete_now(session_id, block_id);
+}
+
+static s32 hidden_delete(const char *session_id, const char *block_id, bool ask)
+{
+    if (!ask || !hidden_end_asks(session_id, block_id))
+    {
+        return hidden_end(session_id, block_id, !ask);
     }
     HiddenDelete pane = {0};
     copy_text(pane.session_id, sizeof pane.session_id, session_id);

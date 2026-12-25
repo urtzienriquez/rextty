@@ -705,20 +705,17 @@ static struct
 {
     char call_id[96];
     Arena *arena; // a pick's items, while it is open
-    char **ids, **lines;
-    bool *marked; // (multiple: the items chosen so far)
+    char **ids;
     s32 count;
-    bool multiple;    // several items may be chosen (tab marks them)
+    bool multiple;    // several items may be chosen
     bool allow_other; // the text typed may be the answer (one item only)
-    char label[200];
 } action_ask;
 
 static void action_ask_free_items(void)
 {
     arena_release(action_ask.arena);
     action_ask.arena = NULL;
-    action_ask.ids = action_ask.lines = NULL;
-    action_ask.marked = NULL;
+    action_ask.ids = NULL;
     action_ask.count = 0;
 }
 
@@ -746,81 +743,37 @@ static void action_on_ask_input(void *context, s32 index, const char *text, cons
     buffer_free(&r);
 }
 
-static void action_on_ask_pick(void *context, s32 idx, const char *query, const char *key);
-
-// the pick's list in the minibuffer (again after tab marks an item: chosen is the item to stand on, query what was
-// typed); 0, or -1
-static s32 action_ask_open_pick(s32 chosen, const char *query)
+static void action_ask_reply_ids(const s32 *indexes, s32 count)
 {
-    ArenaTemp scratch = scratch_begin(action_ask.arena);
-    const char **lines = arena_push_array(scratch.arena, const char *, MAX(action_ask.count, 1));
-    for (s32 i = 0; i < action_ask.count; i++)
+    Buffer r = {0};
+    buffer_append_text(&r, "{\"ids\":[");
+    for (s32 i = 0; i < count; i++)
     {
-        lines[i] = action_ask.lines[i];
-        if (action_ask.multiple)
-        {
-            char line[620];
-            snprintf(line, sizeof line, "%s %s", action_ask.marked[i] ? "●" : " ", action_ask.lines[i]);
-            lines[i] = arena_copy_text(scratch.arena, line);
-        }
+        buffer_append_text(&r, i ? "," : "");
+        json_quote_str(&r, action_ask.ids[indexes[i]]);
     }
-    PickerOptions picker_options = {.prompt = action_ask.label,
-                                    .keys = {{"<CR>", action_ask.multiple      ? "the marked ones (none: this one)"
-                                                      : action_ask.allow_other ? "choose it (no match: the text)"
-                                                                               : "choose it"},
-                                             {action_ask.multiple ? "<Tab>" : NULL, "mark it"}},
-                                    .keep_order = true, // (in the script's order)
-                                    .initial = query,
-                                    .selected = chosen};
-    s32 result = picker_open(lines, action_ask.count, &picker_options, action_on_ask_pick, NULL, 0);
-    scratch_end(scratch);
-    return result;
+    buffer_append_text(&r, "]}");
+    action_ask_reply((char *)r.p, NULL, NULL);
+    buffer_free(&r);
+    action_ask_free_items();
+}
+
+// (multiple: enter)
+static void action_on_ask_rows(void *context, const PickerRows *rows)
+{
+    action_ask_reply_ids(rows->indexes, rows->count);
 }
 
 static void action_on_ask_pick(void *context, s32 idx, const char *query, const char *key)
 {
-    bool chosen = idx >= 0 && idx < action_ask.count;
-    if (query && key && !strcmp(key, "<Tab>") && action_ask.multiple)
-    { // (mark it, or not, and on to the next)
-        if (chosen)
-        {
-            action_ask.marked[idx] = !action_ask.marked[idx];
-        }
-        if (action_ask_open_pick(chosen ? MIN(idx + 1, action_ask.count - 1) : 0, query) == 0)
-        {
-            return;
-        }
-        query = NULL; // (couldn't show it again: cancelled)
+    bool chosen = query && idx >= 0 && idx < action_ask.count;
+    if (chosen || (query && action_ask.multiple)) // (multiple: nothing matched, so none)
+    {
+        action_ask_reply_ids(&idx, chosen ? 1 : 0);
+        return;
     }
     Buffer r = {0};
-    if (!query)
-    {
-        buffer_append_text(&r, "{\"cancelled\":true}");
-    }
-    else if (action_ask.multiple)
-    {
-        buffer_append_text(&r, "{\"ids\":[");
-        bool any = false;
-        for (s32 i = 0; i < action_ask.count; i++)
-        {
-            if (action_ask.marked[i])
-            {
-                buffer_append_text(&r, any ? "," : ""), json_quote_str(&r, action_ask.ids[i]), any = true;
-            }
-        }
-        if (!any && chosen)
-        {
-            json_quote_str(&r, action_ask.ids[idx]);
-        }
-        buffer_append_text(&r, "]}");
-    }
-    else if (chosen)
-    {
-        buffer_append_text(&r, "{\"ids\":[");
-        json_quote_str(&r, action_ask.ids[idx]);
-        buffer_append_text(&r, "]}");
-    }
-    else if (action_ask.allow_other && *query)
+    if (query && action_ask.allow_other && *query)
     {
         buffer_append_text(&r, "{\"text\":");
         json_quote_str(&r, query);
@@ -860,8 +813,9 @@ static void action_on_prompt(const Json *pl)
         const Json *items = json_get(pr, "items");
         action_ask.arena = arena_create(16 * 1024);
         action_ask.ids = arena_push_array(action_ask.arena, char *, json_len(items));
-        action_ask.lines = arena_push_array(action_ask.arena, char *, json_len(items));
-        action_ask.marked = arena_push_array(action_ask.arena, bool, MAX(json_len(items), 1));
+        ArenaTemp scratch = scratch_begin(action_ask.arena);
+        const char **lines = arena_push_array(scratch.arena, const char *, json_len(items) + 1);
+        bool *marked = arena_push_array(scratch.arena, bool, json_len(items) + 1);
         action_ask.multiple = json_get_bool(pr, "multiple", false);
         action_ask.allow_other =
             !action_ask.multiple && json_get_bool(pr, "allow_other", false); // (as Rex's: not both)
@@ -874,13 +828,22 @@ static void action_on_prompt(const Json *pl)
             char line[600];
             snprintf(line, sizeof line, "%-*s %s%s%s", 30 + (s32)strlen(t) - screen_text_columns(t), t, sub,
                      *detail ? "  " : "", detail);
-            action_ask.marked[action_ask.count] = action_ask.multiple && it->type != J_STR &&
-                                                  json_get_bool(it, "selected", false); // (chosen at the start)
-            action_ask.ids[action_ask.count] = arena_copy_text(action_ask.arena, id);
-            action_ask.lines[action_ask.count++] = arena_copy_text(action_ask.arena, line);
+            marked[action_ask.count] = action_ask.multiple && it->type != J_STR &&
+                                       json_get_bool(it, "selected", false); // (chosen at the start)
+            lines[action_ask.count] = arena_copy_text(scratch.arena, line);
+            action_ask.ids[action_ask.count++] = arena_copy_text(action_ask.arena, id);
         }
-        snprintf(action_ask.label, sizeof action_ask.label, "%s ", title);
-        if ((!action_ask.count && !action_ask.allow_other) || action_ask_open_pick(0, NULL))
+        snprintf(label, sizeof label, "%s ", title);
+        PickerOptions o = {.prompt = label,
+                           .keys = {{"<CR>", action_ask.allow_other ? "choose it (no match: the text)" : "choose it"}},
+                           .many = action_ask.multiple ? "<CR>" : NULL,
+                           .act = action_on_ask_rows,
+                           .marked = marked,
+                           .keep_order = true}; // (in the script's order)
+        bool refused = (!action_ask.count && !action_ask.allow_other) ||
+                       picker_open(lines, action_ask.count, &o, action_on_ask_pick, NULL, 0);
+        scratch_end(scratch);
+        if (refused)
         {
             action_ask_free_items();
             action_ask_reply(NULL, "internal", "rextty couldn't show the list");

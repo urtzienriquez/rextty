@@ -8,7 +8,8 @@ rextty quits (`:detach`, `ZD`) and while no client shows it. `rextty {name}`
 attaches to one, made if missing; `rextty` to the server's current one.
 
 `:sessions` (<leader>ff) lists them: <CR> switches (or makes one with the
-name typed), <C-x> closes one, <C-r> renames it. The one shown before is chosen,
+name typed), <C-x> closes one, or those marked with <Tab> (|minibuffer-marks|),
+<C-r> renames it. The one shown before is chosen,
 so <leader>ff<CR> goes back and forth between two (`:session #` too).
 `:session {name}`, `:sessionnext`, `:sessionprevious` (<leader>s] s[) switch;
 `:sessionnew` (<leader>sn) makes one; `:sessionclose` (`ZZ` for this one) ends one and its
@@ -33,7 +34,8 @@ back, as does `rextty sessionrestore {name}` from a shell;
 `rextty sessionrestore` lists them. A save whose session is open is marked
 `open` in the list, and restoring it switches to that session;
 `:sessionrestore! {name}` makes a second copy. `:sessiondelete {name}`, or
-<C-x> in the list, deletes a save. Saving with a name that exists replaces it
+<C-x> in the list, deletes a save. In the list <Tab> marks several, to restore
+or delete them together (|minibuffer-marks|). Saving with a name that exists replaces it
 (another session's: after asking), unless a buffer didn't answer in time or a
 Neovim waits at a prompt (`-- More --`): then the save there was is kept.
 

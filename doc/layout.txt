@@ -168,7 +168,8 @@ that no window shows is hidden: its program keeps running. <C-w>q, <C-w>o,
   `:undo`           puts back what was hidden last, a tab with its layout
 
 In `:ls`, <CR> shows the buffer here, <C-v> and <C-s> in a split, <C-t> in a new
-tab, <C-g> goes to its window, and <C-x> ends it.
+tab, <C-g> goes to its window, and <C-x> ends it. <Tab> marks several for these
+keys, but <CR> and <C-g> (|minibuffer-marks|).
 
 When an agent in one needs you, its mark shows on the bar after the session's
 name (|activity-marks|; ]a or a click goes to it). They stay when you detach,

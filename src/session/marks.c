@@ -934,6 +934,13 @@ static void mark_on_pick(s32 index)
     }
 }
 
+static s32 mark_delete_named(const char *names);
+
+static void marks_delete(void *context, const PickerRows *rows)
+{
+    picker_each(rows, mark_delete_named, "deleted", "mark");
+}
+
 // :marks, Neovim's: this pane's marks and the global ones, to go to one
 static s32 command_marks(Args *a)
 {
@@ -948,9 +955,14 @@ static s32 command_marks(Args *a)
         mark_add_row(id, id, &items[i]);
     }
     scratch_end(scratch);
-    return choice_open(
-        (PickerOptions){.prompt = "mark ", .titles = "mark\t" MARK_ROW_TITLES, .keys = {{"<CR>", "go to it"}}},
-        mark_on_pick, "no marks");
+    return choice_open((PickerOptions){.prompt = "mark ",
+                                       .titles = "mark\t" MARK_ROW_TITLES,
+                                       .keys = {{"<CR>", "go to it"}, {"<C-x>", "delete it"}},
+                                       .many = "<C-x>",
+                                       .stays = "<C-x>",
+                                       .act = marks_delete,
+                                       .refresh = "marks"},
+                       mark_on_pick, "no marks");
 }
 
 // the marks a :markdelete names (letters and ranges: a b, a-d, A), deleted; -1 and fail

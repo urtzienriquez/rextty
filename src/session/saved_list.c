@@ -343,29 +343,93 @@ static s32 saved_restore_and_switch(const char *name, bool copy)
     return 0;
 }
 
-static void saved_on_pick(void *context, s32 idx, const char *query, const char *key)
+// Several saves brought back, and the one the cursor was on shown. One that is open stays as it is; the programs of a
+// closed session that Rex still holds are ended where they can be, as for one save (saved_ask says how many can't).
+static void saved_restore_several(const PickerRows *rows)
 {
-    SavedInfo *saves = *(SavedInfo **)context; // (in the minibuffer's arena)
-    if (idx < 0)
+    char shown[96] = "", first_error[512] = "";
+    s32 restored = 0, open = 0, failed = 0;
+    for (s32 i = 0; i < rows->count; i++)
     {
-        return;
-    }
-    char name[256];
-    copy_text(name, sizeof name, saves[idx].name);
-    if (key && !strcmp(key, "<C-x>"))
-    {
-        char q[300];
-        snprintf(q, sizeof q, "sessiondelete %s", name);
-        if (command_run(q))
+        char label[160], session_id[96];
+        const char *name = rows->ids[i];
+        HeldSession held;
+        clear_error();
+        if (saved_open_session(name, session_id, sizeof session_id))
         {
-            notify_failure(NULL);
+            open++;
         }
+        else
+        {
+            clear_error();
+            if ((hidden_held_session(name, &held) && held.is_newest && saved_end_held(held.session_id) < 0) ||
+                saved_restore(name, label, sizeof label, session_id, sizeof session_id))
+            {
+                prefix_error("%s: ", name);
+                failed++ ? clear_error() : (void)take_error(first_error, sizeof first_error);
+                continue;
+            }
+            restored++;
+        }
+        if (i == rows->current || !shown[0])
+        {
+            copy_text(shown, sizeof shown, session_id);
+        }
+    }
+    clear_error();
+    if (shown[0] && strcmp(shown, app.session_id) != 0 && session_switch(shown))
+    {
+        notify_failure("sessionrestore");
         return;
     }
-    if (saved_restore_and_switch(name, false))
+    char already[48] = "";
+    if (open)
+    {
+        snprintf(already, sizeof already, " (%d %s open already)", open, open == 1 ? "was" : "were");
+    }
+    notify(failed > 0, "restored %d session%s%s%s%s", restored, restored == 1 ? "" : "s", already,
+           failed ? ", not all: " : "", first_error);
+}
+
+static s32 saved_delete_now(const char *name);
+
+static void saved_act(void *context, const PickerRows *rows)
+{
+    if (!strcmp(rows->key, "<C-x>"))
+    {
+        picker_each(rows, saved_delete_now, "deleted", "saved session");
+    }
+    else if (rows->count > 1)
+    {
+        saved_restore_several(rows);
+    }
+    else if (saved_restore_and_switch(rows->ids[0], false))
     {
         notify_failure("sessionrestore");
     }
+}
+
+static bool saved_ask(void *context, const PickerRows *rows, char *question, u64 size)
+{
+    if (!strcmp(rows->key, "<C-x>"))
+    {
+        char names[240];
+        picker_names(names, sizeof names, rows->ids, rows->count);
+        rows->count == 1 ? snprintf(question, size, "delete the saved session %s?", names)
+                         : snprintf(question, size, "delete %d saved sessions (%s)?", rows->count, names);
+        return true;
+    }
+    s32 beside = 0;
+    for (s32 i = 0; i < rows->count; i++)
+    {
+        HeldSession held;
+        char session_id[96];
+        beside += !saved_open_session(rows->ids[i], session_id, sizeof session_id) &&
+                  hidden_held_session(rows->ids[i], &held) && !held.is_newest;
+    }
+    clear_error();
+    snprintf(question, size, "the old programs of %d of them still run: restore beside them?", beside);
+    return rows->count > 1 && beside; // (saved_restore_and_switch asks for one)
 }
 
 static s32 saved_save(const char *name)
@@ -435,33 +499,55 @@ static s32 command_sessionrestore(Args *a)
         buffer_append_byte(&row, 0);
         items[i] = (char *)row.p;
     }
+    const char **names = arena_push_array(scratch.arena, const char *, save_count);
+    for (s32 i = 0; i < save_count; i++)
+    {
+        names[i] = saves[i].name;
+    }
     PickerOptions o = {.prompt = "saved session ",
                        .titles = "name\tstate\tsaved\tsize\tprograms",
                        .keys = {{"<CR>", "restore it"}, {"<C-x>", "delete it"}},
+                       .many = "<CR> <C-x>",
+                       .stays = "<C-x>",
+                       .act = saved_act,
+                       .asks = saved_ask,
+                       .ids = names,
+                       .refresh = "sessionrestore",
                        .keep_order = true,
                        .arena = arena};
-    picker_open(items, save_count, &o, saved_on_pick, &saves, sizeof saves);
+    picker_open(items, save_count, &o, NULL, NULL, 0);
     scratch_end(scratch);
     return 0;
 }
 
-static void saved_delete_now(const char *name)
+static s32 saved_delete_now(const char *name)
 {
     char dir[900], path[1100];
     if (!saved_name_is_good(name) || !data_dir("sessions", dir, sizeof dir))
     {
-        return;
+        fail("%s can't be deleted", name);
+        return -1;
     }
     snprintf(path, sizeof path, "%s/%s", dir, name);
     file_remove_dir(path);
+    return 0;
+}
+
+static s32 saved_delete(const char *name)
+{
+    if (saved_delete_now(name))
+    {
+        return -1;
+    }
     notify(false, "deleted the saved session %s", name);
+    return 0;
 }
 
 static void saved_on_confirm_delete(void *context, s32 index, const char *text, const char *key)
 {
-    if (text && (text[0] == 'y' || text[0] == 'Y'))
+    if (text && (text[0] == 'y' || text[0] == 'Y') && saved_delete(context))
     {
-        saved_delete_now(context);
+        notify_failure("sessiondelete");
     }
 }
 
@@ -481,8 +567,7 @@ static s32 command_sessiondelete(Args *a)
     json_free(s);
     if (a->bang)
     {
-        saved_delete_now(a->rest);
-        return 0;
+        return saved_delete(a->rest);
     }
     char q[256];
     snprintf(q, sizeof q, "delete the saved session %s? (y/n) ", a->rest);

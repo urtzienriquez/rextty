@@ -233,7 +233,8 @@ tells you the others.
   a tab here, its "block" a buffer, and "pane" is said only of Rex's actions. The GTK window is "the app window" in the
   help.)
 - **Look**: a list is columns with lowercase titles (`PickerOptions.titles`, rows of `picker_cell`), its prompt the thing
-  it lists (`tab `, no colon), what its keys do in `keys` (F1), where you are marked `%`; a line to type has a colon
+  it lists (`tab `, no colon), what its keys do in `keys` (F1), where you are marked `%`;
+  a key that closes or deletes acts on the marked rows and leaves the list open (`many`, `stays`, `act`), asking over it (`asks`); a line to type has a colon
   (`rename tab: `). Arguments are `{name}`, optional ones `[name]`, as in the help. Words in capitals are only the mode's,
   on the bar (`NORMAL`): messages, descriptions and the help say "normal mode".
 - **Verbs**: `new close only next previous rename move split focus navigate resize swap zoom

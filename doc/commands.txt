@@ -59,7 +59,8 @@ have runs nothing and says which they are (`:tab`). Your own commands
                         `print()` shows a message.
 :ec[ho] [text]          Show a message; none: clear the one shown.          *:ec* *:echo*
 :mes[sages]             The messages so far with their times, the last    *:mes* *:messages*
-                        first; <Enter> copies one. `:messages clear` forgets
+                        first; <Enter> copies one, or those marked with <Tab>
+                        (|minibuffer-marks|). `:messages clear` forgets
                         them.
 :open {url}             Open a link or a file in the desktop's app for it:         *:open*
                         http, https, mailto, file, or a file's path. A program
@@ -204,7 +205,8 @@ shown before.
 
 :tabs                   The tabs, to go to one: `%` the one shown, `#` the one     *:tabs*
                         before it, which <CR> goes to (|alternate|). Each with
-                        the name you gave it and what its windows show.
+                        the name you gave it and what its windows show. <C-x>
+                        closes one.
 :tabnew [name]          Open a tab after this one, with a shell in the focused    *:tabnew*
                         buffer's directory. `:0tabnew` first, `:$tabnew` last,
                         `:Ntabnew` after tab N. <leader>tn.

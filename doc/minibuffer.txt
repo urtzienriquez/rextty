@@ -19,7 +19,7 @@ chosen line in `select`'s (|rextty.color.set()|). A list in columns has their
 names above it; a column with nothing in it isn't there.
 
   <CR>                     pick the chosen line
-  <Esc> <C-g> <C-c> <C-[>  cancel
+  <Esc> <C-g> <C-c> <C-[>  close the list
   <Down> <Tab> <C-n> <C-j> the next line
   <Up> <S-Tab> <C-p> <C-k> the line before
   <M-g>  <M-G>             the first line, the last
@@ -33,6 +33,30 @@ chosen. So <CR> alone goes back to it, and again comes back here: <leader>fb<CR>
 for the last buffer, <leader>ff<CR> for the last session. (With none before,
 and in `:servers`, the first of the others is chosen.) Without the list: `:b #`, `:session #`,
 `:tabnext #` (`g<Tab>`).
+
+                                                             *minibuffer-marks*
+Some keys act on several lines at once: mark them first. A mark (`●`) stays
+while you type something else, to find the next one.
+
+  <Tab>                    mark the line, or unmark it, and go down
+  <S-Tab>                  the same, and go up
+  <M-a>                    mark every line that matches; again: none
+
+With none marked, the key acts on the chosen line.
+
+  |:sessions|          <C-x> closes them
+  |:sessionrestore|    <CR> restores them, and shows the chosen one; <C-x> deletes
+  |:ls|                <C-x> ends them, <C-v> <C-s> <C-t> show each
+  |:allbuffers|        <C-x> ends them
+  |:tabs|              <C-x> closes them
+  |:floats|            <CR> brings them back, <C-x> minimizes them
+  |:marks|             <C-x> deletes them
+  |:messages|          <CR> copies them
+
+<C-x> leaves the list open, and asks over it when what it does can't be undone
+or ends a session: `y` does it, any other key doesn't. A key that goes
+somewhere, as <CR> in `:sessions`, takes the chosen line and leaves the marks
+out.
 
 Some lists have keys of their own (|:ls|, |:sessions|, |:floats|): <F1> shows
 them first. It works on every line you type too, and typing goes on below it.

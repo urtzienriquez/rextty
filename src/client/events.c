@@ -171,6 +171,8 @@ static void event_on_rex(const Json *ev)
     { // (a hidden pane's end changes no view)
         const char *block_id = json_get_str(ep, "block_id", "");
         activity_forget_pane(block_id);
+        picker_refresh("buffers");
+        picker_refresh("allbuffers");
         if (!strcmp(json_get_str(pl, "session_id", ""), app.session_id))
         {
             hidden_on_closed(block_id);

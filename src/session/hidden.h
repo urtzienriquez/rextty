@@ -59,6 +59,9 @@ static void hidden_close_others(void);
 static void hidden_close_layer(const Json *layer);
 // end a pane, visible or hidden (ask: a hidden one with a program running asks first); -1 with an error
 static s32 hidden_delete(const char *session_id, const char *block_id, bool ask);
+// a buffer ends (force: as closing_buffer's); whether that needs a question first (:undo can't bring it back)
+static s32 hidden_end(const char *session_id, const char *block_id, bool force);
+static bool hidden_end_asks(const char *session_id, const char *block_id);
 // Rex holds a close it can undo: :undo takes it and the panes hidden in their order
 // (session_id, label: the session closed; "": a window, tab or buffer)
 static void hidden_note_close(const char *session_id, const char *label);

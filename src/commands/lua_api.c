@@ -1818,6 +1818,32 @@ static void lua_api_on_select_done(void *context, s32 idx, const char *query, co
     }
 }
 
+// (opts.multiple: lists of the items and of their indexes)
+static void lua_api_on_select_rows(void *context, const PickerRows *rows)
+{
+    LuaPick *r = context;
+    if (!config_lua || r->generation != config_generation)
+    {
+        return;
+    }
+    lua_rawgeti(config_lua, LUA_REGISTRYINDEX, r->fn_ref);
+    lua_createtable(config_lua, rows->count, 0);
+    lua_createtable(config_lua, rows->count, 0);
+    lua_rawgeti(config_lua, LUA_REGISTRYINDEX, r->items_ref);
+    for (s32 i = 0; i < rows->count; i++)
+    {
+        lua_rawgeti(config_lua, -1, rows->indexes[i] + 1);
+        lua_rawseti(config_lua, -4, i + 1);
+        lua_pushinteger(config_lua, rows->indexes[i] + 1);
+        lua_rawseti(config_lua, -3, i + 1);
+    }
+    lua_pop(config_lua, 1);
+    lua_pushstring(config_lua, rows->query);
+    config_pcall(3, 0);
+    config_unref(r->items_ref);
+    config_unref(r->fn_ref);
+}
+
 // rextty.ui.select(items, opts, on_choice): on_choice(item, index, query)
 static s32 lua_api_ui_select(lua_State *l)
 {
@@ -1825,9 +1851,11 @@ static s32 lua_api_ui_select(lua_State *l)
     luaL_checktype(l, 3, LUA_TFUNCTION);
     const char *prompt = NULL;
     s32 fmt = 0;
+    bool multiple = false;
     if (lua_istable(l, 2))
     {
         prompt = lua_api_string_field(l, 2, "prompt");
+        multiple = lua_api_opts_bool(l, 2, "multiple");
         lua_getfield(l, 2, "format_item");
         if (lua_isfunction(l, -1))
         {
@@ -1867,7 +1895,10 @@ static s32 lua_api_ui_select(lua_State *l)
     lua_pushvalue(l, 1);
     r.items_ref = luaL_ref(l, LUA_REGISTRYINDEX);
     r.fn_ref = lua_api_function_ref(l, 3);
-    PickerOptions picker_options = {.prompt = prompt && *prompt ? prompt : "> "};
+    PickerOptions picker_options = {.prompt = prompt && *prompt ? prompt : "> ",
+                                    .keys = {{"<CR>", "choose it"}},
+                                    .many = multiple ? "<CR>" : NULL,
+                                    .act = lua_api_on_select_rows};
     s32 ok = picker_open(labels, n, &picker_options, lua_api_on_select_done, &r, sizeof r);
     lua_settop(l, base - 1);
     if (ok)

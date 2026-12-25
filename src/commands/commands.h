@@ -60,6 +60,8 @@ static s32 command_close(Args *a);
 static void command_close_block(const char *id);
 // the session with its programs, held for :undo (force: an autocmd can't stop it)
 static void session_close_now(const char *id, bool force);
+static s32 session_close(const char *id, bool force);
+static s32 tab_close(const char *tab_id, bool force);
 static void command_close_tab(const char *id);
 // a word for where a split goes, as Rex's direction and side; -1: none (no error recorded)
 static s32 command_split_side(const char *word, const char **direction, const char **side);
