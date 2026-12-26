@@ -159,7 +159,7 @@ static const Command commands[] = {
     // rextty itself
     {"detach",          command_detach,          NULL,                                 "leave the session running and quit"},
     {"serverstop",      command_serverstop,      NULL,                                 "close every session and stop the Rex server (! skips the question)"},
-    {"redraw",          command_redraw,          NULL,                                 "draw the screen again, and clear this buffer's done or failed mark"},
+    {"redraw",          command_redraw,          NULL,                                 "draw the screen again; clear the highlights and the done or failed mark"},
     {"reload",          command_reload,          NULL,                                 "run init.lua again (Rex's too)"},
     {"lua",             command_lua,             NULL,                                 "{code} run Lua"},
     {"echo",            command_echo,            NULL,                                 "[text] show a message (none: clear the one shown)"},

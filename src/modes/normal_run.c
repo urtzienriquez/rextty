@@ -517,10 +517,6 @@ static void normal_run_command(s32 cmd, s32 count, u32 ch)
                 normal_visual_marks();
                 normal_state.vmode = V_NONE, normal_update_selection();
             }
-            else if (normal_has_matches())
-            {
-                normal_matches_clear(), normal_pane->dirty = normal_pane->redraw = true;
-            }
             else if (normal_state.by_wheel)
             {
                 mode_set(MODE_TERMINAL);

@@ -245,7 +245,7 @@ static const struct
     [A_YANK] = {"yank", ACTION, 0, "yank the selection (or the motion or text object after)"},
     [A_YANK_LINE] = {"yank-line", ACTION, 0, "yank the line (or the selection's lines)"},
     [A_YANK_TO_END] = {"yank-to-end", ACTION, 0, "yank to the end of the line"},
-    [A_ESCAPE] = {"escape", ACTION, 0, "leave the selection (or the search's highlights)"},
+    [A_ESCAPE] = {"escape", ACTION, 0, "leave the selection"},
     [A_TERMINAL] = {"terminal", ACTION, 0, "terminal mode: type into the program"},
     [A_OPEN_LINK] = {"open-link", ACTION, 0,
                      "open the link or the file under the cursor in the desktop's app for it (:open)"},

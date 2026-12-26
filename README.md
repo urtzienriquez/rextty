@@ -259,8 +259,9 @@ and what they do, like mini.clue. `+name` marks a group of more keys.
 | `gv` | select what was selected last again |
 | `d c`, `dd cc`, `x X s S C D r ~`, `g~ gu gU`, `p P`, `u ctrl+r`, `.` | change the command typed at the shell's prompt, as text in Neovim (`ciw`, `dt)`, `xp`); `cc` on a command run before puts it at the prompt again; deletes don't touch the clipboard |
 | `i a`, `I A` | terminal mode: on the command, before or after the cursor; at its start or end (from anywhere) |
-| `esc` | leave the selection, then the search's highlights |
-| `:`, `ctrl+l` | the command line; redraw, and clear the window's `✓` or `✗` |
+| `esc` | leave the selection |
+| `ctrl+l` | redraw, and clear the search's highlights (`n` shows them again, also after a restart), the mouse's selection and the window's `✓` or `✗` |
+| `:` | the command line |
 | `K`, `gx` | the help for the word under the cursor; open the link under it, or the file (a PDF, a `.docx`) in the desktop's app for it |
 | `gf`, `ctrl+w f` | open the file under the cursor (`src/main.c:42:7`) in your editor, here or in a split; `:q` brings back what was here |
 | `gt gT`, `ctrl+pagedown ctrl+pageup` | next and previous tab (round from the last to the first); `3gt` tab 3, `2gT` two back |

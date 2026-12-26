@@ -128,6 +128,9 @@ typedef struct
 } Picker;
 
 static void picker_free_history(void);
+// a line added to a history by its name, and the newest of one (NULL: none; until the next is added)
+static void picker_history_note(const char *name, const char *line);
+static const char *picker_history_last(const char *name);
 // (from a CompleteFn)
 static void picker_complete_add(const char *word, const char *desc);
 // the minibuffer (items are copied)

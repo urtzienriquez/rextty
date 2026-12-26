@@ -225,6 +225,17 @@ static struct
     PickerPlace place;
 } picker_left;
 
+static void picker_history_note(const char *name, const char *line)
+{
+    picker_history_add(picker_history_find(name, true), line);
+}
+
+static const char *picker_history_last(const char *name)
+{
+    s32 h = picker_history_find(name, true);
+    return h >= 0 && picker_histories[h].n ? picker_histories[h].line[picker_histories[h].n - 1] : NULL;
+}
+
 static void picker_free_history(void)
 {
     for (s32 h = 0; h < picker_history_count; h++)

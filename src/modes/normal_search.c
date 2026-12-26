@@ -27,6 +27,10 @@ static struct
     Buffer needle;   // (libghostty keeps the one before when only the case differs)
 } normal_searching;
 
+// The last search is the newest line of the history that / has: it outlasts its highlights, NORMAL mode and rextty, as
+// Neovim's. Whether it was made by * or #, for which the case doesn't matter:
+static bool normal_search_any_case;
+
 static void normal_search_close(void)
 {
     normal_searching.on = false;
@@ -450,6 +454,7 @@ static void normal_on_search_done(void *context, s32 idx, const char *text, cons
 {
     (void)context, (void)idx, (void)key;
     normal_state.search_typing = false;
+    normal_search_any_case = text && *text ? false : normal_search_any_case;
     if (!normal_begin())
     {
         return;
@@ -502,12 +507,47 @@ static void normal_search_word(bool backward)
         return;
     }
     normal_state.search_back = backward;
-    normal_search_begin(word, false); // (* and #: Neovim's ignore 'smartcase' too)
+    normal_search_any_case = true; // (* and #: Neovim's ignore 'smartcase' too)
+    picker_history_note("search", word);
+    normal_search_begin(word, false);
     if (normal_searching.on)
     {
         normal_search_continue(INFINITY);
     }
     normal_go_match(normal_state.cur, backward);
+}
+
+static bool normal_search_again(void)
+{
+    const char *last = picker_history_last("search");
+    if (!last)
+    {
+        notify(true, "no search yet: / or ?");
+        return false;
+    }
+    normal_search_close(); // (the text is read anew: more may have come since)
+    normal_search_begin(last, !normal_search_any_case && normal_has_capital(last));
+    if (normal_searching.on)
+    {
+        normal_search_continue(INFINITY);
+    }
+    if (!normal_has_matches())
+    {
+        notify(true, "not found: %s", last);
+        return false;
+    }
+    return true;
+}
+
+static void normal_search_hide(void)
+{
+    if (!normal_begin())
+    {
+        return;
+    }
+    normal_matches_clear();
+    normal_pane->dirty = normal_pane->redraw = true;
+    app.bar_dirty = true; // (the match's number)
 }
 
 // Where needle first appears in a terminal's text, scrollback included, with its case: a search of its own (NORMAL

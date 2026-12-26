@@ -148,6 +148,40 @@ s32 main(void)
     expect("a number too", matches("Error1"), 1);
     expect("none", matches("eRROR"), 0);
     expect("no letters", matches("12"), 2);
+
+    // n's last search: the newest in the history file, so also after a restart
+    char state[] = "/tmp/rextty-state-XXXXXX", folder[200];
+    if (!mkdtemp(state))
+    {
+        die("no folder");
+    }
+    setenv("XDG_STATE_HOME", state, 1);
+    normal_matches_clear();
+    expect("no search yet", normal_search_again(), false);
+    picker_history_note("search", "error");
+    picker_history_note("search", "Error");
+    expect("the last search again", normal_search_again() && normal_state.match_count == 4, true);
+    normal_search_close();
+    picker_free_history(), picker_history_loaded = false;
+    expect("after a restart", normal_search_again() && normal_state.match_count == 4, true);
+    const char *more = "\r\nError";
+    ghostty_terminal_vt_write(pane.term, (const u8 *)more, strlen(more));
+    normal_matches_clear();
+    expect("with the output since", normal_search_again() && normal_state.match_count == 5, true);
+    normal_state.cur = (Point){0, 0}, normal_row_text.valid = false;
+    normal_search_word(false);
+    normal_matches_clear();
+    expect("a word's: any case", normal_search_again() && normal_state.match_count == 7, true);
+    picker_history_note("search", "nowhere");
+    normal_matches_clear();
+    expect("not found", normal_search_again(), false);
+    static const char *const files[] = {"history", "history.lock", ""};
+    for (u64 i = 0; i < array_count(files); i++)
+    {
+        snprintf(folder, sizeof folder, "%s/rextty/%s", state, files[i]);
+        remove(folder);
+    }
+    remove(state);
     normal_search_close();
     ghostty_terminal_free(pane.term);
     return failures != 0;

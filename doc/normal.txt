@@ -137,9 +137,11 @@ ASCII letters matters only when a capital is typed: `/error` finds `Error` too,
 `/Error` only that. `*` and `#` never look at it.
 The match comes to the middle of the window, as with Neovim's `nzz`: while you
 type, and with every key above.
-The matches stay highlighted until <Esc>. `:search [backward]` opens the same
-prompt. Colours: `search`, `search_current`. With more than 100,000 matches, the
-bar counts the newest only, with a `+`; the keys go to all of them.
+The matches stay highlighted until <C-l>, as in Neovim. `n` and `N` go on with
+the last search after that, and show them again: also after terminal mode, in
+another window, and the next time you start rextty. `:search [backward]` opens
+the prompt. Colours: `search`, `search_current`. With more than 100,000 matches,
+the bar counts the newest only, with a `+`; the keys go to all of them.
 
 ==============================================================================
 5. Selecting and yanking                                        *yanking*
@@ -157,8 +159,8 @@ y                yank the selection, or `y` and a motion    `yank`           *y*
 <CR>             (selecting) yank the selection             `yank`        *v_<CR>*
 yy  Y            yank the line, [N]yy N lines; selecting:   `yank-line`  *yy* *Y*
                  its lines
-<Esc>            leave the selection, then the search's     `escape`     *<Esc>*
-<C-c>  <C-[>     highlights                                         *<C-c>* *<C-[>*
+<Esc>            leave the selection, or the operator       `escape`     *<Esc>*
+<C-c>  <C-[>     begun (|<C-l>| clears a search's highlights)       *<C-c>* *<C-[>*
 
                                                                  *clipboard*
 A yank goes to the clipboard. The app window puts it in the primary selection
@@ -313,8 +315,9 @@ shell is in now.
 These are in Rex's keymap, not normal mode's text keys (|rextty-keys|):
 
 :                the command line (|cmdline.txt|)                           *:*
-<C-l>            redraw, and clear this window's done or failed mark    *<C-l>*
-                 (|:redraw|)
+<C-l>            redraw, and clear the search's highlights, what the     *<C-l>*
+                 mouse selected in the app window, and this window's
+                 done or failed mark (|:redraw|)
 +  -  =          zoom in, out, back: the app window's font (|:fontincrease|);    *+*
                  in a terminal the font is the terminal's: use its keys   *-* *=*
 gt  gT           the next tab, the one before (|layout.txt|)

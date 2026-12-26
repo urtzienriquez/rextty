@@ -478,9 +478,8 @@ static bool normal_motion(s32 cmd, Point p, s32 count, u32 ch, Point *out)
         }
         case M_SEARCH_NEXT:
         case M_SEARCH_PREV: {
-            if (!normal_has_matches())
+            if (!normal_has_matches() && !normal_search_again())
             {
-                notify(true, normal_state.search ? "no matches" : "no search yet: / or ?");
                 return false;
             }
             bool backward = (cmd == M_SEARCH_PREV) != normal_state.search_back;

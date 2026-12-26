@@ -969,10 +969,21 @@ static s32 command_font(Args *a)
     return 0;
 }
 
-// (<C-l>, as Neovim's, clears what lingers too: that the focused buffer's agent is done or failed)
+// (<C-l>, as Neovim's, clears what lingers too: the search's highlights, what the mouse selected in the app window, and
+// that the focused buffer's agent is done or failed)
 static s32 command_redraw(Args *a)
 {
     activity_mark_seen(app.focused_buffer);
+    normal_search_hide();
+    for (s32 i = 0; i < app.pane_count; i++)
+    {
+        Pane *pane = app.panes[i];
+        if (pane->term && !(normal_on_pane(pane) && normal_selecting())) // (v's stays, as in Neovim)
+        {
+            ghostty_terminal_set(pane->term, GHOSTTY_TERMINAL_OPT_SELECTION, NULL);
+            pane->dirty = true;
+        }
+    }
     app_redraw_all();
     return 0;
 }
