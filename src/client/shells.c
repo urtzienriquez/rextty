@@ -98,7 +98,7 @@ static const char shell_bash_script[] =
 // clang-format on
 
 // rextty's shell integration for zsh: the .zshenv of a folder of rextty's, which zsh starts with as its ZDOTDIR
-// (shell_zsh_command). (clang-format leaves the script as it is.)
+// (shell_kept_options). (clang-format leaves the script as it is.)
 // clang-format off
 static const char shell_zsh_script[] =
     "# rextty's shell integration for zsh (rextty.opt.shell_integration), as Ghostty's. rextty starts zsh with ZDOTDIR\n"
@@ -298,8 +298,8 @@ static bool shell_zsh_rc(char *dir, u64 n)
            shell_zsh_dir(dir, n);
 }
 
-// what /bin/sh runs to start zsh with rextty's integration, as JSON strings each after a comma: sh puts the user's
-// ZDOTDIR aside (the integration puts it back) and points ZDOTDIR at rextty's folder
+// what /bin/sh runs to start zsh with rextty's integration after something else (shell_launch), as JSON strings each
+// after a comma: sh puts the user's ZDOTDIR aside (the integration puts it back) and points ZDOTDIR at rextty's folder
 static void shell_zsh_arguments(Buffer *b, const char *dir)
 {
     const char *sh = shell_effective();
@@ -354,50 +354,44 @@ static void shell_launch(Buffer *b, char *argv0, u64 n)
     }
 }
 
-// a shell with rextty's integration (bash's, zsh's): its options, without the shell's own startup (false: none)
-static bool shell_integration(Buffer *b)
+// The options that Rex keeps for when it brings a session back (after a restart of the computer, say): then it starts
+// the shell without its command, and without these it would be the account's shell. They are the configured shell, and
+// zsh's integration, which is a variable of its environment. comma: after one; true if anything was written.
+static bool shell_kept_options(Buffer *b, bool comma)
 {
-    const char *sh = shell_effective();
-    char rc[600];
-    if (shell_zsh_rc(rc, sizeof rc))
+    char dir[600];
+    if (app.opt.shell[0])
     {
-        buffer_append_text(b, "\"shell\":\"none\",\"login\":false,\"command\":[\"/bin/sh\"");
-        shell_zsh_arguments(b, rc);
-        buffer_append_byte(b, ']');
-        return true;
+        buffer_append_text(b, comma ? ",\"shell\":" : "\"shell\":");
+        json_quote_str(b, app.opt.shell);
+        comma = true;
     }
-    if (!shell_bash_rc(rc, sizeof rc))
-    {
-        return false;
+    if (shell_zsh_rc(dir, sizeof dir))
+    { // (the user's ZDOTDIR is put aside, for the integration to put back; null: none, whatever the server's has)
+        const char *own = getenv("ZDOTDIR");
+        buffer_append_text(b, comma ? ",\"env\":{\"ZDOTDIR\":" : "\"env\":{\"ZDOTDIR\":");
+        json_quote_str(b, dir);
+        buffer_append_text(b, ",\"REXTTY_ZSH_ZDOTDIR\":");
+        own ? json_quote_str(b, own) : buffer_append_text(b, "null");
+        buffer_append_byte(b, '}');
+        comma = true;
     }
-    buffer_append_text(b, "\"shell\":\"none\",\"login\":false,\"command\":[");
-    json_quote_str(b, sh[0] == '/' ? sh : "bash");
-    buffer_append_text(b, ",\"--rcfile\",");
-    json_quote_str(b, rc);
-    buffer_append_text(b, ",\"-i\"]");
-    return true;
+    return comma;
 }
 
 // a new shell's options: the configured shell (bash or zsh with prompt marks)
 static void shell_options(Buffer *b, bool comma)
 {
-    u64 before = b->len;
-    if (comma)
+    char rc[600];
+    comma = shell_kept_options(b, comma);
+    if (shell_bash_rc(rc, sizeof rc))
     {
-        buffer_append_byte(b, ',');
-    }
-    if (!shell_integration(b))
-    {
-        b->len = before; // (no comma after all)
-        if (app.opt.shell[0])
-        {
-            if (comma)
-            {
-                buffer_append_byte(b, ',');
-            }
-            buffer_append_text(b, "\"shell\":");
-            json_quote_str(b, app.opt.shell);
-        }
+        const char *sh = shell_effective();
+        buffer_append_text(b, comma ? ",\"login\":false,\"command\":[" : "\"login\":false,\"command\":[");
+        json_quote_str(b, sh[0] == '/' ? sh : "bash");
+        buffer_append_text(b, ",\"--rcfile\",");
+        json_quote_str(b, rc);
+        buffer_append_text(b, ",\"-i\"]");
     }
 }
 
@@ -414,14 +408,10 @@ static void shell_block(Buffer *b, const char *cwd, const char *program)
     if (program && *program)
     { // a program in place of the shell, as Neovim's :terminal runs one: by sh (its quotes and pipes), once the
       // user's shell has read its startup files (the PATH they set)
-        buffer_append_text(b,
-                           b->len > start ? ",\"command\":[\"/bin/sh\",\"-c\"," : "\"command\":[\"/bin/sh\",\"-c\",");
+        bool comma = shell_kept_options(b, b->len > start);
+        buffer_append_text(b, comma ? ",\"command\":[\"/bin/sh\",\"-c\"," : "\"command\":[\"/bin/sh\",\"-c\",");
         json_quote_str(b, program);
         buffer_append_byte(b, ']');
-        if (app.opt.shell[0])
-        {
-            json_kv(b, "shell", app.opt.shell);
-        }
     }
     else
     {

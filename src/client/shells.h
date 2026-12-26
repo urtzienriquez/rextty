@@ -6,6 +6,9 @@
 static void shell_bash_integration_file(void);
 // a shell block's command when it starts something first: its argv as JSON strings, each after a comma
 static void shell_launch(Buffer *b, char *argv0, u64 n);
+// the options of a shell block that Rex keeps for when it brings a session back: the shell, without its command (comma:
+// after one; true if anything was written)
+static bool shell_kept_options(Buffer *b, bool comma);
 // a new shell's options (after a comma)
 static void shell_options(Buffer *b, bool comma);
 // program: a command line to run in place of the shell (NULL: the shell)

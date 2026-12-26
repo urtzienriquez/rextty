@@ -21,7 +21,8 @@ a third one. So |:clients| lists rextty on both. Another client that shows it
 meanwhile gets its own sizes; yours come back when you do.
 
 Rex keeps live sessions by itself: after a restart of the server, they come
-back with what Program Resume can restart (|program-resume|). Not after
+back with what Program Resume can restart (|program-resume|), and else with
+your shell (|'shell'|) in the same folder. Not after
 `:serverstop` (`ZQ`), which closes them all first. To keep one for later, even
 after you close it, save it.
 

@@ -64,18 +64,21 @@ static void restore_block(const Json *b, const char *dir, Buffer *j)
     }
     if (sb && !strchr(sb, '/') && access(file, R_OK) == 0 && access("/bin/bash", X_OK) == 0)
     {
-        if (j->len > start)
+        char argv0[128];
+        Buffer args = {0};
+        shell_launch(&args, argv0, sizeof argv0);
+        if (shell_kept_options(j, j->len > start))
         {
             buffer_append_byte(j, ',');
         }
-        char argv0[128];
-        buffer_append_text(
-            j, "\"shell\":\"none\",\"login\":false,\"command\":[\"/bin/bash\",\"--noprofile\",\"--norc\",\"-c\",");
+        if (!strcmp(argv0, "bash"))
+        { // (its startup file, rextty's, reads what a login shell does)
+            buffer_append_text(j, "\"login\":false,");
+        }
+        buffer_append_text(j, "\"command\":[\"/bin/bash\",\"--noprofile\",\"--norc\",\"-c\",");
         json_quote_str(j, REPLAY);
         buffer_append_text(j, ",\"rextty\",");
         json_quote_str(j, file);
-        Buffer args = {0};
-        shell_launch(&args, argv0, sizeof argv0);
         buffer_append_byte(j, ',');
         json_quote_str(j, argv0);
         buffer_append(j, args.p, args.len);

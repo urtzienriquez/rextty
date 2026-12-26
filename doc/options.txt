@@ -157,7 +157,10 @@ Windows and sessions
         Ask before `:sessionclose` and `:serverstop`.
 
 'shell'                 text (default "": your login shell)               *'shell'*
-        What new shells run, as a path: `"/usr/bin/fish"`.
+        What new shells run, as a path: `"/usr/bin/fish"`. A shell that Rex
+        brings back after a restart is the one its window was opened with. Of
+        rextty's prompt marks, zsh's come back with it; for bash's, load
+        them in your `~/.bashrc` (|shell-integration|).
 
 'shell_integration'     boolean (default true)              *'shell_integration'*
         New bash and zsh shells get rextty's prompt marks and directory
