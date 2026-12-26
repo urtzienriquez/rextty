@@ -249,7 +249,7 @@ and what they do, like mini.clue. `+name` marks a group of more keys.
 | `[[ ]]` | the shell prompt before or after (needs shell integration, OSC 133) |
 | `/ ?`, `n N`, `* #` | search forward or back (incremental, every match highlighted; a capital typed makes the case count) |
 | `zz zt zb` | the cursor's line in the middle, top or bottom |
-| `m{a-z}`, `m{A-Z}`, `'{mark}` `` `{mark} `` | set a mark of the buffer, or a global one (any buffer, any session, kept for the next start); go to its line or its place (`''` back where the last jump came from; `:marks`, `:markdelete`) |
+| `m{a-z}`, `m{A-Z}`, `'{mark}` `` `{mark} `` | set a mark of the buffer, or a global one (any buffer, any session), both kept for the next start; go to its line or its place (`''` back where the last jump came from; `:marks`, `:markdelete`) |
 | `ctrl+o`, `ctrl+i` (`tab`) | back and forward along the jump list (`gg G`, searches, marks, and going to another window, tab or session, as Neovim's); `:jumps` |
 | `v V ctrl+v`, `o` | select characters, lines or a block; jump to the other end |
 | `iw aw iW aW ip ap io ao i" a" i' i( a( i[ i{ i< …` | text objects, after `v` or `y` |

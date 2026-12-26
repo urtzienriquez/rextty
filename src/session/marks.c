@@ -5,7 +5,7 @@
 // A place is a cell of a pane's text. While its pane is here a tracked reference of libghostty keeps it on its text
 // (output that scrolls the oldest away, a new width); when the pane goes (closed, its session left, rextty ended) it
 // keeps the start of its line's text and how far it was from the end, and finds its line again by them when it is
-// used. The global marks are written to the data folder, as Neovim's shada, for the next start.
+// used. The marks a-z and A-Z are written to the data folder, as Neovim's shada, for the next start.
 
 static struct
 {
@@ -16,8 +16,7 @@ static struct
     MarkPlace jumps[JUMP_MAX];
     s32 jump_count, jump_index; // jump_index: the place shown (jump_count: the newest, not stored yet)
     bool moving;                // going to a place: focus leaving a pane isn't a jump of its own
-    bool globals_read;
-    u32 globals_changed; // the letters set or deleted here (bit 0: A)
+    bool file_was_read;
     // a jump waiting for its pane
     struct
     {
@@ -38,6 +37,7 @@ enum
     MARK_ROWS_MAX =
         5000, // (a line that moved is looked for this far on each side: a whole long history takes too long)
     MARK_COUNT_MAX = 2000, // (then the oldest of a buffer that isn't here goes)
+    MARK_SAVED_MAX = 500,  // (a-z in the file, all buffers together: the newest)
 };
 
 // the order :marks lists them in, as Neovim's
@@ -52,6 +52,12 @@ static bool mark_is_global(u32 name)
 static bool mark_is_local(u32 name)
 {
     return (name >= 'a' && name <= 'z') || name == '"' || name == '[' || name == ']' || name == '<' || name == '>';
+}
+
+// the ones kept for the next start
+static bool mark_is_saved(u32 name)
+{
+    return mark_is_global(name) || (name >= 'a' && name <= 'z');
 }
 
 // ---------------------------------------------------------------------------
@@ -310,9 +316,11 @@ static void mark_pane_gone(Pane *pane)
     }
     for (s32 i = 0; i < mark_state.mark_count; i++)
     {
-        if (!strcmp(mark_state.marks[i].place.block_id, pane->block_id))
+        Mark *mark = &mark_state.marks[i];
+        if (!strcmp(mark->place.block_id, pane->block_id))
         {
-            mark_place_detach(&mark_state.marks[i].place, pane->term);
+            mark->changed |= mark->place.ref != NULL; // (where it is now is known: written, for the next start)
+            mark_place_detach(&mark->place, pane->term);
         }
     }
     for (s32 i = 0; i < mark_state.jump_count; i++)
@@ -334,18 +342,58 @@ static void mark_pane_gone(Pane *pane)
 }
 
 // ---------------------------------------------------------------------------
-// the global marks in the data folder (marks.json): {"marks": [{name, session, pane, x, from_end, line}]}
+// the marks in the data folder (marks.json): {"marks": [{name, session, pane, x, from_end, line}]}, the oldest first
 
-static bool mark_global_is_changed(char name)
+// an entry of the file is the mark here: a letter A-Z, or a-z of the same buffer
+static bool mark_is_entry(const Mark *mark, const char *name, const char *block_id)
 {
-    return mark_state.globals_changed >> (name - 'A') & 1;
+    return mark->name == name[0] && (mark_is_global((u32)name[0]) || !strcmp(mark->place.block_id, block_id));
+}
+
+static bool mark_entry_is_changed(const char *name, const char *block_id)
+{
+    for (s32 i = 0; i < mark_state.mark_count; i++)
+    {
+        if (mark_state.marks[i].changed && mark_is_entry(&mark_state.marks[i], name, block_id))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void mark_write_entry(Buffer *b, const Mark *mark)
+{
+    MarkPlace kept = mark->place;
+    Pane *pane = mark_pane(&kept);
+    Point at;
+    if (pane && pane->term && mark_place_tracked(&kept, &at))
+    {
+        mark_place_keep(&kept, pane->term, at);
+    }
+    char name[2] = {mark->name, 0};
+    buffer_append_text(b, "{\"name\":");
+    json_quote_str(b, name);
+    json_kv(b, "session", kept.session_id);
+    json_kv(b, "pane", kept.block_id);
+    buffer_printf(b, ",\"x\":%d,\"from_end\":%d", kept.x, kept.rows_from_end);
+    json_kv(b, "line", kept.line);
+    buffer_append_byte(b, '}');
 }
 
 // the marks changed here, among the file's others (another rextty may have written it since we read it)
-static void mark_globals_write(void)
+static void mark_file_write(void)
 {
     char dir[512], path[600];
-    if (app_clean || !mark_state.globals_changed || !data_dir("", dir, sizeof dir))
+    s32 changed_count = 0, local_count = 0;
+    for (s32 i = 0; i < mark_state.mark_count; i++)
+    {
+        const Mark *mark = &mark_state.marks[i];
+        bool changed = mark->changed && mark_is_saved((u32)mark->name);
+        changed_count += changed;
+        local_count += changed && !mark->deleted && mark_is_local((u32)mark->name);
+    }
+    if (app_clean || !changed_count || !data_dir("", dir, sizeof dir))
     {
         return;
     }
@@ -354,46 +402,46 @@ static void mark_globals_write(void)
     s32 lock = file_lock(path);
     ArenaTemp scratch = scratch_begin(NULL);
     Buffer b = {.arena = scratch.arena};
-    buffer_append_text(&b, "{\"marks\":[");
-    bool first = true;
     u64 size = 0;
     const char *text = file_read(scratch.arena, path, &size);
     Json *root = text ? json_parse(text, size) : NULL;
+    const Json **kept = arena_push_array(scratch.arena, const Json *, size / 2 + 1); // (an entry is more than 2 bytes)
+    s32 kept_count = 0;
     for (const Json *m = json_first(root, "marks"); m; m = m->next)
     {
         const char *name = json_get_str(m, "name", "");
-        if (strlen(name) == 1 && mark_is_global((u32)name[0]) && !mark_global_is_changed(name[0]))
+        if (strlen(name) == 1 && mark_is_saved((u32)name[0]) &&
+            !mark_entry_is_changed(name, json_get_str(m, "pane", "")))
         {
-            buffer_append_text(&b, first ? "" : ",");
-            json_write(&b, m);
-            first = false;
+            kept[kept_count++] = m;
+            local_count += mark_is_local((u32)name[0]);
         }
+    }
+    s32 excess = local_count - MARK_SAVED_MAX; // (so many a-z go, the oldest)
+    bool first = true;
+    buffer_append_text(&b, "{\"marks\":[");
+    for (s32 i = 0; i < kept_count; i++)
+    {
+        if (mark_is_local((u32)json_get_str(kept[i], "name", "")[0]) && excess-- > 0)
+        {
+            continue;
+        }
+        buffer_append_text(&b, first ? "" : ",");
+        json_write(&b, kept[i]);
+        first = false;
     }
     json_free(root);
     for (s32 i = 0; i < mark_state.mark_count; i++)
     {
-        Mark *mark = &mark_state.marks[i];
-        if (!mark_is_global((u32)mark->name) || !mark_global_is_changed(mark->name))
+        const Mark *mark = &mark_state.marks[i];
+        if (!mark->changed || mark->deleted || !mark_is_saved((u32)mark->name) ||
+            (mark_is_local((u32)mark->name) && excess-- > 0))
         {
             continue;
         }
-        MarkPlace kept = mark->place;
-        Pane *pane = mark_pane(&kept);
-        Point at;
-        if (pane && pane->term && mark_place_tracked(&kept, &at))
-        {
-            mark_place_keep(&kept, pane->term, at);
-        }
-        char name[2] = {mark->name, 0};
-        buffer_append_text(&b, first ? "{" : ",{");
+        buffer_append_text(&b, first ? "" : ",");
+        mark_write_entry(&b, mark);
         first = false;
-        buffer_append_text(&b, "\"name\":");
-        json_quote_str(&b, name);
-        json_kv(&b, "session", kept.session_id);
-        json_kv(&b, "pane", kept.block_id);
-        buffer_printf(&b, ",\"x\":%d,\"from_end\":%d", kept.x, kept.rows_from_end);
-        json_kv(&b, "line", kept.line);
-        buffer_append_byte(&b, '}');
     }
     buffer_append_text(&b, "]}\n");
     if (!data_file_write("marks.json", (const char *)b.p, b.len, path, sizeof path))
@@ -405,6 +453,25 @@ static void mark_globals_write(void)
         close(lock); // (and the lock with it)
     }
     scratch_end(scratch);
+}
+
+// the marks called deleted go, here and from the file
+static void mark_drop_deleted(void)
+{
+    mark_file_write();
+    s32 kept = 0;
+    for (s32 i = 0; i < mark_state.mark_count; i++)
+    {
+        if (mark_state.marks[i].deleted)
+        {
+            mark_place_free(&mark_state.marks[i].place);
+        }
+        else
+        {
+            mark_state.marks[kept++] = mark_state.marks[i];
+        }
+    }
+    mark_state.mark_count = kept;
 }
 
 static Mark *mark_push(void)
@@ -429,14 +496,14 @@ static Mark *mark_push(void)
     return mark;
 }
 
-// the global marks of the last run, once
-static void mark_globals_read(void)
+// the marks of the last run, once
+static void mark_file_read(void)
 {
-    if (mark_state.globals_read)
+    if (mark_state.file_was_read)
     {
         return;
     }
-    mark_state.globals_read = true;
+    mark_state.file_was_read = true;
     char dir[512], path[600];
     if (app_clean || !data_dir("", dir, sizeof dir))
     {
@@ -450,7 +517,7 @@ static void mark_globals_read(void)
     for (const Json *m = json_first(root, "marks"); m; m = m->next)
     {
         const char *name = json_get_str(m, "name", "");
-        if (strlen(name) != 1 || !mark_is_global((u32)name[0]))
+        if (strlen(name) != 1 || !mark_is_saved((u32)name[0]))
         {
             continue;
         }
@@ -476,7 +543,7 @@ static void mark_globals_read(void)
 // mark name of a pane (block_id: any pane, for a global one)
 static Mark *mark_find(u32 name, const char *block_id)
 {
-    mark_globals_read();
+    mark_file_read();
     bool global = mark_is_global(name);
     for (s32 i = 0; i < mark_state.mark_count; i++)
     {
@@ -510,10 +577,10 @@ static s32 mark_set_at(u32 name, Pane *pane, Point at)
     }
     mark_place_free(&mark->place);
     mark->place = mark_place_make(pane, true, at);
-    if (mark_is_global(name))
+    mark->changed = true;
+    if (mark_is_saved(name))
     {
-        mark_state.globals_changed |= 1u << (name - 'A');
-        mark_globals_write();
+        mark_file_write();
     }
     return 0;
 }
@@ -818,7 +885,7 @@ static s32 jump_forward(s32 count)
 
 static s32 mark_list(Arena *arena, const char *block_id, MarkInfo **items)
 {
-    mark_globals_read();
+    mark_file_read();
     s32 count = 0;
     *items = arena_push_array(arena, MarkInfo, (u64)mark_state.mark_count + 1);
     for (const char *name = mark_order; *name; name++)
@@ -877,14 +944,36 @@ static bool mark_delete(u32 name, const char *block_id)
     {
         return false;
     }
-    mark_place_free(&mark->place);
-    *mark = mark_state.marks[--mark_state.mark_count];
-    if (mark_is_global(name))
-    {
-        mark_state.globals_changed |= 1u << (name - 'A');
-        mark_globals_write();
-    }
+    mark->changed = mark->deleted = true;
+    mark_drop_deleted();
     return true;
+}
+
+static void mark_session_blocks(const char *session_id, const Json *blocks)
+{
+    mark_file_read();
+    bool any_gone = false;
+    for (s32 i = 0; i < mark_state.mark_count; i++)
+    {
+        Mark *mark = &mark_state.marks[i];
+        if (mark->changed || !mark_is_local((u32)mark->name) || strcmp(mark->place.session_id, session_id) != 0)
+        {
+            continue; // (one set in this run stays: `:undo` can bring its buffer back)
+        }
+        const Json *block = blocks;
+        while (block && strcmp(json_get_str(block, "block_id", ""), mark->place.block_id) != 0)
+        {
+            block = block->next;
+        }
+        if (!block)
+        {
+            mark->changed = mark->deleted = any_gone = true;
+        }
+    }
+    if (any_gone)
+    {
+        mark_drop_deleted();
+    }
 }
 
 #define MARK_ROW_TITLES " line:col\tbuffer\ttext"
@@ -1071,7 +1160,7 @@ static s32 command_jumpclear(Args *a)
 
 static void mark_free(void)
 {
-    mark_globals_write();
+    mark_file_write();
     for (s32 i = 0; i < mark_state.mark_count; i++)
     {
         mark_place_free(&mark_state.marks[i].place);

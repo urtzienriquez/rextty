@@ -118,7 +118,9 @@ s32 main(void)
     mark_pane_gone(&pane);
     mark_free();
     expect(!mark_state.mark_count, "mark_free frees them");
-    expect(mark_find('A', "") != NULL && mark_find('a', "block:one") == NULL, "a global mark is read again");
+    expect(mark_find('A', "") && mark_find('a', "block:one"), "the marks are read again");
+    expect(!strcmp(mark_find('a', "block:one")->place.line, "line 120") && !mark_find('a', "block:two"),
+           "a-z are their buffer's still");
     Mark *global = mark_find('A', "");
     expect(global && !strcmp(global->place.line, "line 120") && global->place.x == 3 &&
                !strcmp(global->place.block_id, "block:one"),
@@ -126,6 +128,37 @@ s32 main(void)
     expect(mark_delete('A', "") && !mark_find('A', ""), "a global mark is deleted");
     mark_free();
     expect(mark_find('A', "") == NULL, "and stays deleted");
+    mark_free();
+
+    // a session opens: the marks of the run before on buffers it no longer has go, the others stay
+    expect(mark_find('a', "block:one") && !mark_set_at('"', &pane, (Point){0, row}), "a-z outlast A's end");
+    mark_free();
+    Json *blocks = json_parse("[{\"block_id\":\"block:one\"}]", 26);
+    mark_session_blocks("session:test", blocks->child);
+    expect(mark_find('a', "block:one") && !mark_find('"', "block:one"),
+           "a buffer still there: a-z stay, \" isn't kept");
+    mark_session_blocks("session:other", NULL);
+    expect(mark_find('a', "block:one") != NULL, "another session's buffers say nothing of it");
+    mark_session_blocks("session:test", NULL);
+    expect(!mark_find('a', "block:one"), "its buffer is gone: so is the mark");
+    mark_free();
+    expect(!mark_find('a', "block:one"), "and from the file");
+    mark_set_at('c', &pane, (Point){0, row});
+    mark_session_blocks("session:test", NULL);
+    expect(mark_find('c', "block:one") != NULL, "one set in this run stays (:undo)");
+    json_free(blocks);
+
+    // so many a-z in the file: the newest
+    for (s32 i = 0; i < MARK_SAVED_MAX + 3; i++)
+    {
+        snprintf(pane.buffer_id, sizeof pane.buffer_id, "block:%d", i);
+        mark_set_at('d', &pane, (Point){0, row});
+    }
+    copy_text(pane.buffer_id, sizeof pane.buffer_id, "block:one");
+    mark_free();
+    mark_file_read();
+    expect(mark_state.mark_count == MARK_SAVED_MAX && !mark_find('d', "block:2") && mark_find('d', "block:3"),
+           "the oldest go");
     mark_free();
 
     // another rextty's marks, written after this one read the file, stay in it

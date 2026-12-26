@@ -20,6 +20,8 @@ typedef struct
 typedef struct
 {
     char name;
+    bool changed; // set, moved or deleted since the file was read: written to it (a-z and A-Z)
+    bool deleted; // (going: mark_drop_deleted)
     MarkPlace place;
 } Mark;
 
@@ -67,11 +69,13 @@ static s32 mark_list(Arena *arena, const char *block_id, MarkInfo **items);
 static s32 jump_list(Arena *arena, MarkInfo **items, s32 *current);
 // true if the mark was set (a-z and " < > [ ]: block_id's)
 static bool mark_delete(u32 name, const char *block_id);
+// a session opened, with these blocks (Rex's list): the marks of a run before on buffers it no longer has go
+static void mark_session_blocks(const char *session_id, const Json *blocks);
 static s32 command_marks(Args *a);
 static s32 command_markdelete(Args *a);
 static s32 command_jumps(Args *a);
 static s32 command_jumpclear(Args *a);
-// the global marks written for the next start; everything freed
+// the marks a-z and A-Z written for the next start; everything freed
 static void mark_free(void);
 
 #endif

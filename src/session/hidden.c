@@ -120,6 +120,10 @@ static void hidden_take(s64 request_id)
         LOG("hidden panes: %s", error_message());
         clear_error(); // (none known: the next view asks again)
     }
+    else
+    {
+        mark_session_blocks(app.session_id, json_first(reply, "blocks"));
+    }
     hidden_set(reply);
     json_free(reply);
 }
