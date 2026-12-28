@@ -246,45 +246,51 @@ static void screen_contrast_cell(ScreenCell *c, const GhosttyRenderStateColors *
     }
 }
 
-static void screen_mark(Screen *s, const Pane *pane, s32 x, s32 y, u32 color)
+static void screen_mark(Screen *s, const Pane *pane, s32 row, u16 style, u32 color)
 {
-    if (x < 0 || y < 0 || x >= s->cols || y >= s->rows)
-    {
-        return;
-    }
     screen_unmark(s, pane);
-    ScreenCell *cell = &s->cur[(u64)y * (u64)s->cols + (u64)x];
-    *arena_array_push(s->arena, s->marks, s->mark_count, s->mark_capacity) = (ScreenMark){pane->gen, x, y, *cell};
-    cell->attrs = (u16)((cell->attrs & ~GHOSTTY_STYLE_UNDERLINE_MASK) | (1u << GHOSTTY_STYLE_UNDERLINE_SHIFT));
-    cell->ul = color;
+    s32 y = pane->y + row;
+    for (s32 x = MAX(pane->x, 0); x < MIN(pane->x + pane->w, s->cols) && y >= 0 && y < s->rows; x++)
+    {
+        ScreenCell *cell = &s->cur[(u64)y * (u64)s->cols + (u64)x];
+        *arena_array_push(s->arena, s->marks, s->mark_count, s->mark_capacity) =
+            (ScreenMark){pane->gen, row, x, y, *cell};
+        cell->attrs =
+            (u16)((cell->attrs & ~GHOSTTY_STYLE_UNDERLINE_MASK) | ((u32)style << GHOSTTY_STYLE_UNDERLINE_SHIFT));
+        cell->ul = color;
+    }
 }
 
 static bool screen_unmark(Screen *s, const Pane *pane)
 {
+    s32 kept = 0;
     for (s32 i = 0; i < s->mark_count; i++)
     {
-        if (s->marks[i].pane_gen == pane->gen)
+        ScreenMark mark = s->marks[i];
+        if (mark.pane_gen == pane->gen)
         {
-            ScreenMark mark = s->marks[i];
             s->cur[(u64)mark.y * (u64)s->cols + (u64)mark.x] = mark.under;
-            s->marks[i] = s->marks[--s->mark_count];
-            return true;
+        }
+        else
+        {
+            s->marks[kept++] = mark;
         }
     }
-    return false;
+    bool any = kept < s->mark_count;
+    s->mark_count = kept;
+    return any;
 }
 
-static bool screen_marked(const Screen *s, const Pane *pane, s32 *x, s32 *y)
+static s32 screen_marked(const Screen *s, const Pane *pane)
 {
     for (s32 i = 0; i < s->mark_count; i++)
     {
         if (s->marks[i].pane_gen == pane->gen)
         {
-            *x = s->marks[i].x, *y = s->marks[i].y;
-            return true;
+            return s->marks[i].row;
         }
     }
-    return false;
+    return -1;
 }
 
 // the row the iterator is on, into at most w cells of line; how many there were

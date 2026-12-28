@@ -9,7 +9,8 @@ Options are read and set through `rextty.opt`, as Neovim's `vim.opt`: >
 <
 Set them in init.lua, or now with |:set|. A wrong value is an error that
 names what is allowed. `false` turns off what can be off (|'bar'|,
-|'clue_delay_ms'|, |'timeout_ms'|, |'window_dim_unfocused'|, |'undo_seconds'|,
+|'clue_delay_ms'|, |'timeout_ms'|, |'window_dim_unfocused'|,
+|'window_cursor_unfocused'|, |'undo_seconds'|,
 |'yank_highlight_ms'|, |'theme'|, |'remote_control'|).
 
 :se[t]                  Every option and its value; enter types `:set` *:se* *:set*
@@ -109,6 +110,14 @@ The screen
 'window_dim_unfocused'    0 to 1, or false (default 0.4)      *'window_dim_unfocused'*
         How much the windows without the focus fade, text and background.
         0 or false: not at all.
+
+                                                  *'window_cursor_unfocused'*
+'window_cursor_unfocused'  "dashed", "dotted", "underline" or false
+                           (default "dashed")
+        In a window without the focus, the line where the cursor will be when
+        you go there is underlined, across the window. false: not at all, as
+        in Neovim. (A terminal that doesn't know dashed or dotted underlines
+        may show a plain one, or none: "underline" works in any.)
 
 'minimum_contrast'      1 to 21, or false (default 1)          *'minimum_contrast'*
         The least contrast of text with its background, as WCAG measures it

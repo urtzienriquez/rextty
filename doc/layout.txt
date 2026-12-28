@@ -132,7 +132,8 @@ In normal mode the cursor goes to Neovim's in the window it moved to, and
 stays with it until a key moves it. A selection stays as it is.
 
 Borders are |'window_borders'|; the windows without the focus fade by
-|'window_dim_unfocused'|.
+|'window_dim_unfocused'|, and mark the line the cursor will be on
+(|'window_cursor_unfocused'|).
 
 ==============================================================================
 Floats                                                       *float* *floats*

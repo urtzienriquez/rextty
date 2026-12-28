@@ -46,6 +46,7 @@ typedef struct
     char shell[256];                    // the shell for new panes ("": the account's login shell)
     s32 window_borders;                 // BORDERS_HEAVY "┃" or BORDERS_THIN "│" between panes
     s32 minibuffer_lines;               // the minibuffer's most lines of choices
+    s32 window_cursor_unfocused;        // the mark on the cursor's line in a pane without the focus (0: none)
     f64 window_dim_unfocused;           // how much the panes without the focus fade (0: not at all)
     s32 bar_right_ref;                  // Lua function: text at the bar's right end (0: none)
     s32 tab_title_ref;                  // Lua function(win) -> title (0: built in)

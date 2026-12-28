@@ -6,6 +6,7 @@
 
 #define WRITE_CHUNK 16384 // bytes of input per block.method write
 #define SYNC_HOLD_MS 150  // longest we wait for a pane's synchronized update
+#define MARK_SETTLE_MS 16 // how long the mark of a cursor's row waits to move (a frame)
 #define PING_MS 20000
 
 // the client's own arena, for as long as it runs: the arrays that grow with the panes, titles and activity it has

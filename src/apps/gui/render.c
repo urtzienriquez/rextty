@@ -114,42 +114,6 @@ static Cursor gui_find_cursor(void)
     return c;
 }
 
-// The panes without the focus: a hollow box where NORMAL's cursor was kept (pane_cursor_unfocused), unless a floating
-// layer in front of the pane or the box over the panes hides that cell
-static void gui_pane_cursors_push(void)
-{
-    for (s32 i = 0; i < app.pane_count; i++)
-    {
-        Pane *pane = app.panes[i];
-        s32 x, y;
-        if (!pane_cursor_unfocused(pane, &x, &y))
-        {
-            continue;
-        }
-        x += pane->x, y += pane->y;
-        // (under the minibuffer, or a box over the panes)
-        bool hidden = x >= app.scr.cols || y >= picker_top() || screen_covers(&app.scr, x, y);
-        for (s32 f = pane->z; f < app.float_count && !hidden; f++)
-        { // (layer f + 1 and those after it are in front)
-            const FloatLayer *layer = &app.floats[f];
-            hidden = x >= layer->x && x < layer->x + layer->w && y >= layer->y && y < layer->y + layer->h;
-        }
-        if (hidden)
-        {
-            continue;
-        }
-        bool wide = app.scr.cur[(u64)y * (u64)app.scr.cols + (u64)x].width == 2;
-        CellText text;
-        Row one = {.text = &text, .cap = 1};
-        gui_cells_put_glyph(&one, font_deco(DECO_CURSOR_HOLLOW, wide ? 2 : 1), x, y, 0, app.theme.cursor, 255,
-                            GLYPH_IS_CURSOR);
-        if (one.n)
-        {
-            gui_frame_push(&text, 1);
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
 // A pane's scrollbar, as Ghostty's: while its view is scrolled back, and a moment after it moved
 
@@ -468,7 +432,6 @@ static gboolean gui_on_render(GtkGLArea *area, GdkGLContext *ctx, gpointer user_
     {
         gui_frame_push(&ct, 1);
     }
-    gui_pane_cursors_push();
     s32 pad_left, pad_top;
     gui_grid_padding(&pad_left, &pad_top);
     GhosttyColorRgb ctext = app.theme.has_cursor_text ? app.theme.cursor_text : app.theme.background;

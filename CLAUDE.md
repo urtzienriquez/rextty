@@ -346,7 +346,7 @@ lines. An action is run by `:action NAME` and `rextty.action.run`, for what only
 ### Options (`rextty.opt`)
 
 Named object first, then what they set, with the unit where there is one:
-`tab_base_index`, `window_resize_step`, `window_borders`, `hidden`, `window_dim_unfocused`,
+`tab_base_index`, `window_resize_step`, `window_borders`, `hidden`, `window_dim_unfocused`, `window_cursor_unfocused`,
 `undo_seconds`, `clue_delay_ms`, `timeout_ms`, `minibuffer_lines`, `scroll_enters_normal`,
 `yank_enters_terminal`, `yank_highlight_ms`, `bar`, `activity_marks`, `activity_agents`, `bar_right`, `tab_title`, `notify_desktop`,
 `notify_command_seconds`, `remote_control`, `shell`, `shell_integration`, `start_mode`, `leader`, `mouse`,
@@ -357,7 +357,7 @@ range or words, whether `false` turns it off, what it changes); reading, setting
 completion go through that table, and `:set` (Neovim's: `name?`, `name=value`, `name`, `noname`)
 too. Defaults are in `options_default()` only; README and
 `examples/init.lua` list them all. `false` turns off what can be off (`bar`,
-`clue_delay_ms`, `timeout_ms`, `window_dim_unfocused`, `undo_seconds`, `yank_highlight_ms`, `theme`, `remote_control`,
+`clue_delay_ms`, `timeout_ms`, `window_dim_unfocused`, `window_cursor_unfocused`, `undo_seconds`, `yank_highlight_ms`, `theme`, `remote_control`,
 `notify_command_seconds`, `minimum_contrast`).
 
 ### Command line (`rextty ...`)

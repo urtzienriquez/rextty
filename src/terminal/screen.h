@@ -20,11 +20,12 @@ typedef struct
     char text[24]; // UTF-8 (a longer grapheme keeps its first codepoint)
 } ScreenCell;
 
-// a cell painted as a pane's cursor (screen_mark), and what was there
+// a cell of a row marked in a pane (screen_mark), and what was there
 typedef struct
 {
     u64 pane_gen;
-    s32 x, y;
+    s32 row;  // the pane's
+    s32 x, y; // on the screen
     ScreenCell under;
 } ScreenMark;
 
@@ -39,7 +40,7 @@ typedef struct
     bool cursor_on;
     s32 cursor_x, cursor_y, cursor_shape;
     s32 cover_x, cover_y, cover_w, cover_h; // a box over the panes this frame: a pane's cursor under it isn't shown
-    // the cursors of the panes without the focus, painted in their cells (the host shows one cursor): in arena
+    // the cells of the rows marked in the panes without the focus: in arena
     ScreenMark *marks;
     s32 mark_count, mark_capacity;
 } Screen;
@@ -53,12 +54,12 @@ static bool screen_covers(const Screen *s, s32 x, s32 y);
 // dim: 0, or how far (0-1) to fade its colors toward its background (an unfocused pane)
 // contrast: the least contrast (WCAG ratio) of its text with the background (1: any)
 static bool screen_draw_pane(Screen *s, Pane *pane, bool full, f64 dim, f64 contrast);
-// A pane's cursor painted in its cell x, y (on the screen), underlined in colour (a pane without the focus: the host
-// shows one cursor); screen_unmark puts back what was there, before the pane is drawn again (false: none painted).
-// screen_marked: where a pane's is (false: none).
-static void screen_mark(Screen *s, const Pane *pane, s32 x, s32 y, u32 color);
+// A row of a pane marked, across its width: an underline of a style (GHOSTTY_SGR_UNDERLINE_*) and colour.
+// screen_unmark puts back what was there, before the pane is drawn again (false: none marked); screen_marked: the row
+// (-1: none).
+static void screen_mark(Screen *s, const Pane *pane, s32 row, u16 style, u32 color);
 static bool screen_unmark(Screen *s, const Pane *pane);
-static bool screen_marked(const Screen *s, const Pane *pane, s32 *x, s32 *y);
+static s32 screen_marked(const Screen *s, const Pane *pane);
 static void screen_fill(Screen *s, s32 x, s32 y, s32 w, s32 h, u32 fg, u32 bg);
 // a frame with round corners on the edge of the rectangle; what is inside stays
 static void screen_frame(Screen *s, s32 x, s32 y, s32 w, s32 h, u32 fg, u32 bg);

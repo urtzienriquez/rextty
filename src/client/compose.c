@@ -59,37 +59,74 @@ static f64 pane_contrast(void)
     return app_theme_known() ? app.opt.minimum_contrast : 1;
 }
 
-// The cursor a pane without the focus shows, in its view (false: none): in NORMAL mode, where NORMAL's cursor was kept
-// there (normal_place_in_view: it is there again when the pane has the focus). The program's isn't shown, as Neovim's
-// and tmux's windows don't: it moves with each step of the output (a REPL sent a line from an editor), and keys don't
-// go there.
-static bool pane_cursor_unfocused(Pane *pane, s32 *x, s32 *y)
+// Where the cursor will be when a pane without the focus gets it, in its view (false: not in view): in NORMAL mode, the
+// place kept there (normal_place_restore), else the program's cursor (which TERMINAL mode shows only if the program
+// does).
+static bool pane_cursor_place(Pane *pane, s32 *x, s32 *y)
 {
-    if (!pane->term || !pane->rs || pane->in_other_tab || !strcmp(pane->block_id, app.focused) ||
-        app.mode != MODE_NORMAL || !pane->normal_kept || pane->normal_follow)
+    GhosttyTerminalScrollbar rows = {0};
+    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &rows);
+    if (app.mode == MODE_NORMAL && pane->normal_kept && !pane->normal_follow &&
+        (pane->normal_bottom || !normal_place_is_lost(pane, rows.total)))
+    {
+        if (normal_place_in_view(pane, x, y))
+        {
+            return viewport_to_window(pane, x, y);
+        }
+        if (rows.offset + rows.len < rows.total)
+        {
+            return false; // (in the scrollback: NORMAL comes back on the view's nearest row, not the program's)
+        }
+    }
+    GhosttyRenderStateCursor cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
+    if (ghostty_render_state_get(pane->rs, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor) != GHOSTTY_SUCCESS ||
+        !cursor.viewport_has_value || (!cursor.visible && app.mode != MODE_NORMAL))
     {
         return false;
     }
-    GhosttyTerminalScrollbar rows = {0};
-    ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &rows);
-    return (pane->normal_bottom || !normal_place_is_lost(pane, rows.total)) && normal_place_in_view(pane, x, y) &&
-           viewport_to_window(pane, x, y);
+    *x = cursor.viewport_x - (cursor.wide_tail && cursor.viewport_x > 0 ? 1 : 0);
+    *y = cursor.viewport_y;
+    return viewport_to_window(pane, x, y);
 }
 
-// a pane without the focus: its cursor painted in its cell, where the front end draws in cells (the host terminal has
-// one cursor, the focused pane's)
+// The row marked for it (window_cursor_unfocused), -1: none. The mark goes there a moment later, in one step: a REPL
+// sent a line from an editor moves its cursor to the next line, runs, then prints its prompt.
+static s32 pane_cursor_mark(Pane *pane)
+{
+    if (!app.opt.window_cursor_unfocused || !pane->term || !pane->rs || pane->in_other_tab ||
+        !strcmp(pane->block_id, app.focused))
+    {
+        pane->mark_on = false, pane->mark_moved_at = 0;
+        return -1;
+    }
+    s32 x, y;
+    y = pane_cursor_place(pane, &x, &y) ? y : -1;
+    f64 now = time_now_ms();
+    if (pane->mark_on && y != pane->mark_y && pane->mark_y < pane->h &&
+        (!pane->mark_moved_at || now - pane->mark_moved_at < MARK_SETTLE_MS))
+    {
+        pane->mark_moved_at = pane->mark_moved_at ? pane->mark_moved_at : now;
+        return pane->mark_y;
+    }
+    pane->mark_on = y >= 0, pane->mark_moved_at = 0;
+    pane->mark_y = y;
+    return y;
+}
+
 static void pane_cursor_paint(Pane *pane)
 {
-    s32 x, y;
-    if (!frontend_draws_pixels() && pane_cursor_unfocused(pane, &x, &y))
+    static const u16 styles[] = {GHOSTTY_SGR_UNDERLINE_NONE, GHOSTTY_SGR_UNDERLINE_DASHED, GHOSTTY_SGR_UNDERLINE_DOTTED,
+                                 GHOSTTY_SGR_UNDERLINE_SINGLE}; // (by the option's words)
+    s32 y = pane_cursor_mark(pane);
+    if (y >= 0)
     {
-        screen_mark(&app.scr, pane, pane->x + x, pane->y + y,
+        screen_mark(&app.scr, pane, y, styles[app.opt.window_cursor_unfocused],
                     app_theme_known() ? theme_color(app.theme.cursor) : COLOR_DEFAULT);
     }
 }
 
 // compose what changed into app.scr; true if anything did. *held: a pane is in
-// a synchronized update (compose again soon).
+// a synchronized update, or a mark waits to move (compose again soon).
 static bool app_compose(bool *held_out)
 {
     if (app.hold_until)
@@ -104,7 +141,6 @@ static bool app_compose(bool *held_out)
     }
     normal_sync(); // (NORMAL mode follows the focus)
     normal_place_before_frame();
-    bool marks = !frontend_draws_pixels();
     for (s32 i = 0; i < app.pane_count; i++) // (the focus moved: the panes that fade or come back)
     {
         Pane *pane = app.panes[i];
@@ -112,10 +148,7 @@ static bool app_compose(bool *held_out)
         {
             pane->dirty = true;
         }
-        s32 x, y, marked_x, marked_y;
-        bool wanted = marks && pane_cursor_unfocused(pane, &x, &y);
-        bool marked = marks && screen_marked(&app.scr, pane, &marked_x, &marked_y);
-        if (wanted != marked || (wanted && (pane->x + x != marked_x || pane->y + y != marked_y)))
+        if (pane_cursor_mark(pane) != screen_marked(&app.scr, pane))
         {
             pane->dirty = true; // (its cursor came, went or moved without new output: the focus, NORMAL's place)
         }
@@ -204,6 +237,10 @@ static bool app_compose(bool *held_out)
             draw_dividers(f + 1);
         }
         any = true;
+    }
+    for (s32 i = 0; i < app.pane_count; i++)
+    { // (with this frame's cursor, which wasn't read yet above)
+        held |= pane_cursor_mark(app.panes[i]) >= 0 && app.panes[i]->mark_moved_at;
     }
     *held_out = held;
     if (app.pick.on)
