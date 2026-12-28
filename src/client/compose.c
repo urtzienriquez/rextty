@@ -59,38 +59,21 @@ static f64 pane_contrast(void)
     return app_theme_known() ? app.opt.minimum_contrast : 1;
 }
 
-// The cursor a pane without the focus shows, in its view (false: none), as Ghostty's unfocused splits: in NORMAL mode,
-// where NORMAL's cursor was kept there (normal_place_in_view: it is there again when the pane has the focus); else,
-// or when the kept one is on the program's or out of a view at the bottom, the program's cursor if it shows one.
+// The cursor a pane without the focus shows, in its view (false: none): in NORMAL mode, where NORMAL's cursor was kept
+// there (normal_place_in_view: it is there again when the pane has the focus). The program's isn't shown, as Neovim's
+// and tmux's windows don't: it moves with each step of the output (a REPL sent a line from an editor), and keys don't
+// go there.
 static bool pane_cursor_unfocused(Pane *pane, s32 *x, s32 *y)
 {
-    if (!pane->term || !pane->rs || pane->in_other_tab || !strcmp(pane->block_id, app.focused))
+    if (!pane->term || !pane->rs || pane->in_other_tab || !strcmp(pane->block_id, app.focused) ||
+        app.mode != MODE_NORMAL || !pane->normal_kept || pane->normal_follow)
     {
         return false;
     }
     GhosttyTerminalScrollbar rows = {0};
     ghostty_terminal_get(pane->term, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &rows);
-    if (app.mode == MODE_NORMAL && pane->normal_kept && !pane->normal_follow &&
-        (pane->normal_bottom || !normal_place_is_lost(pane, rows.total)))
-    {
-        if (normal_place_in_view(pane, x, y))
-        {
-            return viewport_to_window(pane, x, y);
-        }
-        if (rows.offset + rows.len < rows.total)
-        {
-            return false; // (in the scrollback: NORMAL comes back on the view's nearest row, not the program's)
-        }
-    }
-    GhosttyRenderStateCursor cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
-    if (ghostty_render_state_get(pane->rs, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor) != GHOSTTY_SUCCESS ||
-        !cursor.visible || !cursor.viewport_has_value)
-    {
-        return false;
-    }
-    *x = cursor.viewport_x - (cursor.wide_tail && cursor.viewport_x > 0 ? 1 : 0);
-    *y = cursor.viewport_y;
-    return viewport_to_window(pane, x, y);
+    return (pane->normal_bottom || !normal_place_is_lost(pane, rows.total)) && normal_place_in_view(pane, x, y) &&
+           viewport_to_window(pane, x, y);
 }
 
 // a pane without the focus: its cursor painted in its cell, where the front end draws in cells (the host terminal has

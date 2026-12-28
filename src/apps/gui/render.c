@@ -114,8 +114,8 @@ static Cursor gui_find_cursor(void)
     return c;
 }
 
-// The panes without the focus: a hollow box where each one's cursor is (pane_cursor_unfocused), as Ghostty's splits
-// show theirs, unless a floating layer in front of the pane or the box over the panes hides that cell
+// The panes without the focus: a hollow box where NORMAL's cursor was kept (pane_cursor_unfocused), unless a floating
+// layer in front of the pane or the box over the panes hides that cell
 static void gui_pane_cursors_push(void)
 {
     for (s32 i = 0; i < app.pane_count; i++)
