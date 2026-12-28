@@ -89,39 +89,47 @@ static bool pane_cursor_place(Pane *pane, s32 *x, s32 *y)
     return viewport_to_window(pane, x, y);
 }
 
-// The row marked for it (window_cursor_unfocused), -1: none. The mark goes there a moment later, in one step: a REPL
-// sent a line from an editor moves its cursor to the next line, runs, then prints its prompt.
-static s32 pane_cursor_mark(Pane *pane)
+// The first cell of the mark there (window_cursor_unfocused: the cursor's line, or its cell), false: none. The mark
+// moves a moment later, in one step: a REPL sent a line from an editor moves its cursor to the next line, runs, then
+// prints its prompt.
+static bool pane_cursor_mark(Pane *pane, s32 *x, s32 *y)
 {
     if (!app.opt.window_cursor_unfocused || !pane->term || !pane->rs || pane->in_other_tab ||
         !strcmp(pane->block_id, app.focused))
     {
         pane->mark_on = false, pane->mark_moved_at = 0;
-        return -1;
+        return false;
     }
-    s32 x, y;
-    y = pane_cursor_place(pane, &x, &y) ? y : -1;
+    bool on = pane_cursor_place(pane, x, y);
+    *x = app.opt.window_cursor_unfocused == CURSOR_MARK_LINE ? 0 : *x;
     f64 now = time_now_ms();
-    if (pane->mark_on && y != pane->mark_y && pane->mark_y < pane->h &&
-        (!pane->mark_moved_at || now - pane->mark_moved_at < MARK_SETTLE_MS))
+    if (pane->mark_on && (!on || *x != pane->mark_x || *y != pane->mark_y) && pane->mark_x < pane->w &&
+        pane->mark_y < pane->h && (!pane->mark_moved_at || now - pane->mark_moved_at < MARK_SETTLE_MS))
     {
         pane->mark_moved_at = pane->mark_moved_at ? pane->mark_moved_at : now;
-        return pane->mark_y;
+        *x = pane->mark_x, *y = pane->mark_y;
+        return true;
     }
-    pane->mark_on = y >= 0, pane->mark_moved_at = 0;
-    pane->mark_y = y;
-    return y;
+    pane->mark_on = on, pane->mark_moved_at = 0;
+    pane->mark_x = *x, pane->mark_y = *y;
+    return on;
 }
 
 static void pane_cursor_paint(Pane *pane)
 {
-    static const u16 styles[] = {GHOSTTY_SGR_UNDERLINE_NONE, GHOSTTY_SGR_UNDERLINE_DASHED, GHOSTTY_SGR_UNDERLINE_DOTTED,
-                                 GHOSTTY_SGR_UNDERLINE_SINGLE}; // (by the option's words)
-    s32 y = pane_cursor_mark(pane);
-    if (y >= 0)
+    s32 x, y;
+    if (!pane_cursor_mark(pane, &x, &y))
     {
-        screen_mark(&app.scr, pane, y, styles[app.opt.window_cursor_unfocused],
-                    app_theme_known() ? theme_color(app.theme.cursor) : COLOR_DEFAULT);
+        return;
+    }
+    u32 color = app_theme_known() ? theme_color(app.theme.cursor) : COLOR_DEFAULT;
+    if (app.opt.window_cursor_unfocused == CURSOR_MARK_LINE)
+    {
+        screen_mark_line(&app.scr, pane, y, color);
+    }
+    else
+    {
+        screen_mark_cell(&app.scr, pane, x, y, color);
     }
 }
 
@@ -148,7 +156,9 @@ static bool app_compose(bool *held_out)
         {
             pane->dirty = true;
         }
-        if (pane_cursor_mark(pane) != screen_marked(&app.scr, pane))
+        s32 x, y, marked_x, marked_y;
+        bool wanted = pane_cursor_mark(pane, &x, &y), marked = screen_marked(&app.scr, pane, &marked_x, &marked_y);
+        if (wanted != marked || (wanted && (x != marked_x || y != marked_y)))
         {
             pane->dirty = true; // (its cursor came, went or moved without new output: the focus, NORMAL's place)
         }
@@ -240,7 +250,8 @@ static bool app_compose(bool *held_out)
     }
     for (s32 i = 0; i < app.pane_count; i++)
     { // (with this frame's cursor, which wasn't read yet above)
-        held |= pane_cursor_mark(app.panes[i]) >= 0 && app.panes[i]->mark_moved_at;
+        s32 x, y;
+        held |= pane_cursor_mark(app.panes[i], &x, &y) && app.panes[i]->mark_moved_at;
     }
     *held_out = held;
     if (app.pick.on)

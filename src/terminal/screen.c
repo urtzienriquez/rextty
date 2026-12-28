@@ -246,17 +246,46 @@ static void screen_contrast_cell(ScreenCell *c, const GhosttyRenderStateColors *
     }
 }
 
-static void screen_mark(Screen *s, const Pane *pane, s32 row, u16 style, u32 color)
+// a cell of a pane, to be changed for a mark (NULL: off the screen)
+static ScreenCell *screen_mark_take(Screen *s, const Pane *pane, s32 x, s32 y)
+{
+    s32 column = pane->x + x, row = pane->y + y;
+    if (column < 0 || row < 0 || column >= s->cols || row >= s->rows || x >= pane->w)
+    {
+        return NULL;
+    }
+    ScreenCell *cell = &s->cur[(u64)row * (u64)s->cols + (u64)column];
+    *arena_array_push(s->arena, s->marks, s->mark_count, s->mark_capacity) = (ScreenMark){pane->gen, x, y, cell, *cell};
+    return cell;
+}
+
+static void screen_mark_line(Screen *s, const Pane *pane, s32 y, u32 color)
 {
     screen_unmark(s, pane);
-    s32 y = pane->y + row;
-    for (s32 x = MAX(pane->x, 0); x < MIN(pane->x + pane->w, s->cols) && y >= 0 && y < s->rows; x++)
+    for (s32 x = 0; x < pane->w; x++)
     {
-        ScreenCell *cell = &s->cur[(u64)y * (u64)s->cols + (u64)x];
-        *arena_array_push(s->arena, s->marks, s->mark_count, s->mark_capacity) =
-            (ScreenMark){pane->gen, row, x, y, *cell};
-        cell->attrs =
-            (u16)((cell->attrs & ~GHOSTTY_STYLE_UNDERLINE_MASK) | ((u32)style << GHOSTTY_STYLE_UNDERLINE_SHIFT));
+        ScreenCell *cell = screen_mark_take(s, pane, x, y);
+        if (cell)
+        {
+            cell->attrs = (u16)((cell->attrs & ~GHOSTTY_STYLE_UNDERLINE_MASK) |
+                                (GHOSTTY_SGR_UNDERLINE_DASHED << GHOSTTY_STYLE_UNDERLINE_SHIFT));
+            cell->ul = color;
+        }
+    }
+}
+
+static void screen_mark_cell(Screen *s, const Pane *pane, s32 x, s32 y, u32 color)
+{
+    screen_unmark(s, pane);
+    ScreenCell *cell = screen_mark_take(s, pane, x, y);
+    if (cell && frontend_draws_pixels())
+    {
+        cell->attrs |= SCELL_CURSOR;
+    }
+    else if (cell)
+    {
+        cell->attrs = (u16)((cell->attrs & ~GHOSTTY_STYLE_UNDERLINE_MASK) |
+                            (GHOSTTY_SGR_UNDERLINE_SINGLE << GHOSTTY_STYLE_UNDERLINE_SHIFT));
         cell->ul = color;
     }
 }
@@ -269,7 +298,7 @@ static bool screen_unmark(Screen *s, const Pane *pane)
         ScreenMark mark = s->marks[i];
         if (mark.pane_gen == pane->gen)
         {
-            s->cur[(u64)mark.y * (u64)s->cols + (u64)mark.x] = mark.under;
+            *mark.cell = mark.under;
         }
         else
         {
@@ -281,16 +310,17 @@ static bool screen_unmark(Screen *s, const Pane *pane)
     return any;
 }
 
-static s32 screen_marked(const Screen *s, const Pane *pane)
+static bool screen_marked(const Screen *s, const Pane *pane, s32 *x, s32 *y)
 {
     for (s32 i = 0; i < s->mark_count; i++)
     {
         if (s->marks[i].pane_gen == pane->gen)
         {
-            return s->marks[i].row;
+            *x = s->marks[i].x, *y = s->marks[i].y;
+            return true;
         }
     }
-    return -1;
+    return false;
 }
 
 // the row the iterator is on, into at most w cells of line; how many there were

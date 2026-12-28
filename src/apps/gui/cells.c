@@ -125,6 +125,10 @@ static void gui_cells_build_row(s32 y, s32 cursor_x, Row *r)
         {
             gui_cells_put_glyph(r, font_deco(DECO_OVERLINE, c->cells), x, y, 0, fg, c->alpha, 0);
         }
+        if (a & SCELL_CURSOR)
+        { // (where the cursor will be in a pane without the focus, as Ghostty's splits)
+            gui_cells_put_glyph(r, font_deco(DECO_CURSOR_HOLLOW, c->cells), x, y, 0, th->cursor, 255, 0);
+        }
         if ((a & GHOSTTY_STYLE_FLAG_INVISIBLE) || !sc->len)
         {
             continue;

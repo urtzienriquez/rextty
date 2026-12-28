@@ -77,8 +77,8 @@ typedef struct Pane
     bool opens_later;    // in a tab not shown: its stream waits for the shown panes' (pane_open_next)
     f64 retry_at;        // when to reopen a dropped stream (0: no plan)
     f64 hold_since;      // when its synchronized update (2026) began
-    bool mark_on;        // without the focus: its cursor's row is marked (pane_cursor_mark), row mark_y
-    s32 mark_y;
+    bool mark_on;        // without the focus: its cursor's place is marked (pane_cursor_mark)
+    s32 mark_x, mark_y;
     f64 mark_moved_at; // since when it is to move (0: it isn't)
     char title[256];   // the program's title (OSC 0/2), via block events
     WebSocket ws;

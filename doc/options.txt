@@ -112,12 +112,12 @@ The screen
         0 or false: not at all.
 
                                                   *'window_cursor_unfocused'*
-'window_cursor_unfocused'  "dashed", "dotted", "underline" or false
-                           (default "dashed")
-        In a window without the focus, the line where the cursor will be when
-        you go there is underlined, across the window. false: not at all, as
-        in Neovim. (A terminal that doesn't know dashed or dotted underlines
-        may show a plain one, or none: "underline" works in any.)
+'window_cursor_unfocused'  "cursor", "line" or false
+                           (default "cursor")
+        What marks, in a window without the focus, where the cursor will be
+        when you go there: a hollow cursor (in a terminal, its cell
+        underlined), or a dashed underline on its line, across the window.
+        false: nothing, as in Neovim.
 
 'minimum_contrast'      1 to 21, or false (default 1)          *'minimum_contrast'*
         The least contrast of text with its background, as WCAG measures it

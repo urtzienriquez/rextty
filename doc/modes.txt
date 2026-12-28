@@ -19,8 +19,8 @@ until a key moves it; going to another window and back doesn't end it.
 Each window keeps its own place, as Neovim's windows do: go to another window and
 back, and the cursor and the view are where you left them. Typing in a window
 (terminal mode) lets go of its place. Only the window with the focus shows a
-cursor; in the others, the line where it will be when you go there has a dashed
-underline (|'window_cursor_unfocused'|).
+cursor; in the others, a mark shows where it will be when you go there: a hollow
+box in the app window, an underline in a terminal (|'window_cursor_unfocused'|).
 
 rextty starts in normal mode (|'start_mode'|). |normal.txt| has its keys.
 

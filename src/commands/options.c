@@ -54,7 +54,7 @@ static const Option options[] = {
     {"window_borders",          OPTION_WORDS,    FIELD(window_borders),             0,    0,      "heavy thin",           false, OPTION_CHANGES_SCREEN},
     {"window_resize_step",      OPTION_INTEGER,  FIELD(window_resize_step),         1,    1000,   NULL,                   false, OPTION_CHANGES_SCREEN},
     {"window_dim_unfocused",    OPTION_NUMBER,   FIELD(window_dim_unfocused),       0,    1,      NULL,                   true,  OPTION_CHANGES_SCREEN},
-    {"window_cursor_unfocused", OPTION_WORDS,    FIELD(window_cursor_unfocused),    0,    0,      "off dashed dotted underline", true, OPTION_CHANGES_SCREEN},
+    {"window_cursor_unfocused", OPTION_WORDS,    FIELD(window_cursor_unfocused),    0,    0,      "off cursor line",      true,  OPTION_CHANGES_SCREEN},
     {"hidden",           OPTION_BOOL,     FIELD(hidden),              0,    0,      NULL,                   false, OPTION_CHANGES_SCREEN},
     {"minibuffer_lines",      OPTION_INTEGER,  FIELD(minibuffer_lines),         1,    50,     NULL,                   false, OPTION_CHANGES_SCREEN},
     {"clue_delay_ms",         OPTION_INTEGER,  FIELD(clue_delay_ms),            -1,   60000,  NULL,                   true,  OPTION_CHANGES_SCREEN},
@@ -105,7 +105,7 @@ static void options_default(void)
     o->window_borders = BORDERS_THIN;
     o->minibuffer_lines = 10;
     o->window_dim_unfocused = 0.40;
-    o->window_cursor_unfocused = 1; // (dashed)
+    o->window_cursor_unfocused = CURSOR_MARK_CELL;
     o->scroll_enters_normal = true;
     o->yank_enters_terminal = false;
     o->yank_highlight_ms = 150; // (Neovim's vim.hl.on_yank)
